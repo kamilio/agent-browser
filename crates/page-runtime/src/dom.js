@@ -1374,6 +1374,13 @@
             }
         }
     }
+    spacingSides['contain-intrinsic-size'] = ['contain-intrinsic-width', 'contain-intrinsic-height'];
+    for (const side of spacingSides['contain-intrinsic-size']) {
+        spacingOwner[side] = 'contain-intrinsic-size';
+        sizeGroups[side] = 6;
+    }
+    sizeGroups['contain-intrinsic-size'] = 6;
+    sizeGroups['contain-intrinsic-inline-size'] = sizeGroups['contain-intrinsic-block-size'] = -6;
     const wideKeyword = /^(?:initial|inherit|unset|revert|revert-layer)$/i;
     function compressSpacing(values) {
         if (values.length === 4 && values[3] === values[1]) values.pop();
@@ -1392,7 +1399,7 @@
         return values.some(v => deferredSpacing.test(v)) ? '' : compressSpacing(values);
     }
     function setDeclaration(map, name, value, priority, parsing) {
-        if (!parsing && (name === 'opacity' || name === 'content-visibility')) {
+        if (!parsing && (name === 'opacity' || name === 'content-visibility' || name === 'contain-intrinsic-inline-size' || name === 'contain-intrinsic-block-size')) {
             if (!host.cssSupports(name, value)) return false;
             value = host.parseDeclarations(name + ':' + value)[0]?.[1];
             if (!value) return false;
@@ -2787,8 +2794,10 @@
         }
         set scrollTop(v) {
             const value = +v, raw = Number.isFinite(value) ? value : 0;
-            if (this.localName === 'html') globalThis.__viewportScrollY = Math.max(0, raw);
-            else {
+            if (this.localName === 'html') {
+                globalThis.__viewportScrollY = Math.max(0, raw);
+                host.setViewportScroll(globalThis.__viewportScrollX, globalThis.__viewportScrollY);
+            } else {
                 host.elementScroll(this[ID], false, raw);
             }
         }
@@ -2801,6 +2810,7 @@
             if (this.localName === 'html') {
                 const rtl = globalThis.__isRtlElement?.(this);
                 globalThis.__viewportScrollX = rtl ? Math.min(0, raw) : Math.max(0, raw);
+                host.setViewportScroll(globalThis.__viewportScrollX, globalThis.__viewportScrollY);
             } else {
                 host.elementScroll(this[ID], true, raw);
             }

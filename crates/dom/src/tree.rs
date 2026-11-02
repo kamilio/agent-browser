@@ -557,6 +557,9 @@ pub struct DocumentTree {
     html_bases: Vec<NodeId>,
     style_nodes: Vec<NodeId>,
     linked_styles: BTreeMap<NodeId, LinkedSheet>,
+    may_remember_sizes: Cell<Option<bool>>,
+    /// Last rendered content size in logical axes, for CSS intrinsic size containment.
+    pub remembered_sizes: BTreeMap<NodeId, [Option<f32>; 2]>,
     canvas_bitmaps: HashMap<NodeId, (u32, u32, Vec<[u8; 4]>)>,
     // Only inline sheets observed by CSSOM need an identity and optional edited source.
     inline_sheets: BTreeMap<NodeId, SheetState>,
@@ -595,6 +598,16 @@ enum AttributeMatch {
     Name,
     Namespace,
     ReplaceNode,
+}
+
+fn mentions_intrinsic_size(css: &str) -> bool {
+    let bytes = css.as_bytes();
+    memchr::memchr2_iter(b'c', b'C', bytes).any(|i| {
+        bytes.get(i..i + 18).is_some_and(|name| {
+            name.eq_ignore_ascii_case(b"contain-intrinsic-")
+                || name.eq_ignore_ascii_case(b"content-visibility")
+        })
+    })
 }
 
 fn remove_indexed_id(index: &mut HashMap<String, BTreeSet<NodeId>>, key: &str, node: NodeId) {
@@ -719,6 +732,8 @@ impl DocumentTree {
             html_bases: Vec::new(),
             style_nodes: Vec::new(),
             linked_styles: BTreeMap::new(),
+            remembered_sizes: BTreeMap::new(),
+            may_remember_sizes: Cell::new(None),
             canvas_bitmaps: HashMap::new(),
             inline_sheets: BTreeMap::new(),
             text_code_units: 0,
@@ -783,6 +798,22 @@ impl DocumentTree {
                     .is_some_and(|head| head.eq_ignore_ascii_case(b"@font-face"))
             })
         }
+        self.any_sheet_source(Some(document), mentions)
+    }
+
+    /// Ordinary pages need no layout at the post-animation-frame intrinsic-size step.
+    /// Cache a negative scan until a stylesheet changes; inline declarations are
+    /// checked on assignment because they do not have a stylesheet node.
+    pub fn may_remember_intrinsic_sizes(&self) -> bool {
+        if let Some(value) = self.may_remember_sizes.get() {
+            return value;
+        }
+        let found = self.any_sheet_source(None, mentions_intrinsic_size);
+        self.may_remember_sizes.set(Some(found));
+        found
+    }
+
+    fn any_sheet_source(&self, document: Option<NodeId>, mentions: impl Fn(&str) -> bool) -> bool {
         self.style_nodes.iter().any(|&id| {
             let Ok(node) = self.get(id) else { return false };
             let found = if let Some(source) = self
@@ -800,7 +831,7 @@ impl DocumentTree {
             } else {
                 false
             };
-            found && self.contains(document, id)
+            found && document.is_none_or(|doc| self.contains(doc, id))
         })
     }
 
@@ -895,6 +926,7 @@ impl DocumentTree {
             ));
         }
         self.text_code_units = self.text_code_units - old + new;
+        if self.may_remember_sizes.get() != Some(true) && mentions_intrinsic_size(&text) { self.may_remember_sizes.set(Some(true)); }
         sheet.source = Some(text);
         self.revision += 1;
         Ok(())
@@ -954,6 +986,10 @@ impl DocumentTree {
     }
 
     fn forget_inline_sheet(&mut self, id: NodeId) {
+        if self.may_remember_sizes.get() == Some(false) && !self.style_nodes.is_empty()
+            && self.nodes.get(&id).is_some_and(|n| n.tag_name == "style") {
+            self.may_remember_sizes.set(None);
+        }
         if let Some(state) = self.inline_sheets.remove(&id) {
             self.text_code_units -= state.source.as_deref().map_or(0, utf16_code_units)
                 + state.media.as_deref().map_or(0, utf16_code_units);
@@ -1043,6 +1079,7 @@ impl DocumentTree {
             let units = utf16_code_units(&text) + href.as_deref().map_or(0, utf16_code_units);
             if units <= self.limits.max_text_code_units - self.text_code_units {
                 self.revision += 1;
+                if self.may_remember_sizes.get() != Some(true) && mentions_intrinsic_size(&text) { self.may_remember_sizes.set(Some(true)); }
                 self.linked_styles.insert(
                     id,
                     LinkedSheet {
@@ -1167,6 +1204,7 @@ impl DocumentTree {
         }
         self.closed = true;
         self.nodes.clear();
+        self.remembered_sizes.clear();
         self.window_name_revision
             .set(self.window_name_revision.get() + 1);
         self.frame_names.clear();
@@ -1764,6 +1802,8 @@ impl DocumentTree {
         self.parsed_documents.insert(doc, (parsed.url, parsed.mode));
         self.html_bases.append(&mut parsed.html_bases);
         self.style_nodes.append(&mut parsed.style_nodes);
+        if parsed.may_remember_sizes.get() == Some(true) { self.may_remember_sizes.set(Some(true)); }
+        else if self.may_remember_sizes.get() != Some(true) { self.may_remember_sizes.set(None); }
         self.script_starts.append(&mut parsed.script_starts);
         self.text_code_units += parsed.text_code_units;
         self.revision += 1;
@@ -2308,6 +2348,9 @@ impl DocumentTree {
                 "DOM text code unit limit exceeded".to_owned(),
             ));
         }
+        if self.may_remember_sizes.get() != Some(true) && attributes.iter().any(|(k,v)| k == "style" && mentions_intrinsic_size(v)) {
+            self.may_remember_sizes.set(Some(true));
+        }
         let node = self.get_mut(id)?;
         debug_assert!(node.tag_name == "input" && node.attributes.is_empty());
         node.attribute_namespaces.resize(attributes.len(), None);
@@ -2635,6 +2678,9 @@ impl DocumentTree {
         }
         if !affected.is_empty() {
             self.finish_radio_move(affected)?;
+        }
+        if normalized_name == "style" && self.may_remember_sizes.get() != Some(true) && mentions_intrinsic_size(value) {
+            self.may_remember_sizes.set(Some(true));
         }
         if is_html && normalized_name == "media" {
             self.set_sheet_media(element, None, None)?;

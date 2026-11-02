@@ -9,6 +9,10 @@ pub struct StyleProperties {
     pub(crate) percentage_spacing: Option<Box<crate::style::PercentageSpacing>>,
     pub(crate) used_spacing: u8,
     pub(crate) has_stretch_size: bool,
+    pub(crate) intrinsic_width: crate::style::IntrinsicWidth,
+    pub(crate) size_containment: bool,
+    pub(crate) skips_auto: bool,
+    pub(crate) remember_axes: u8,
     pub(crate) has_overflow: bool,
     custom: Arc<BTreeMap<String, String>>,
 }
@@ -86,6 +90,10 @@ impl StyleProperties {
             percentage_spacing: None,
             used_spacing: 0,
             has_stretch_size: false,
+            intrinsic_width: Default::default(),
+            size_containment: false,
+            skips_auto: false,
+            remember_axes: 0,
             has_overflow: false,
         }
     }

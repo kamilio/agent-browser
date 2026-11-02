@@ -197,6 +197,15 @@ pub(crate) struct PercentageSpacing {
     used: std::sync::OnceLock<(EdgeSizes, EdgeSizes, u8)>,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum IntrinsicWidth {
+    #[default]
+    None,
+    Min,
+    Max,
+    Fit,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ComputedStyle {
     pub display: Display,
@@ -472,6 +481,8 @@ impl ComputedStyle {
 
     fn physical_property<'a>(&self, name: &'a str) -> &'a str {
         let (horizontal, vertical) = match name {
+            "contain-intrinsic-inline-size" => ("contain-intrinsic-width", "contain-intrinsic-height"),
+            "contain-intrinsic-block-size" => ("contain-intrinsic-height", "contain-intrinsic-width"),
             "inline-size" => ("width", "height"),
             "block-size" => ("height", "width"),
             "min-inline-size" => ("min-width", "min-height"),
@@ -507,6 +518,12 @@ impl ComputedStyle {
         let key = ascii_lowercase(trimmed);
         let key = self.physical_property(canonical_css_property(&key));
         match key {
+            "contain-intrinsic-size" => {
+                let w = self.get_property_value("contain-intrinsic-width");
+                let h = self.get_property_value("contain-intrinsic-height");
+                return if w == h { w } else { format!("{w} {h}") };
+            }
+            "contain-intrinsic-height" | "contain-intrinsic-width" => return self.properties.get(key).cloned().unwrap_or_else(|| "none".into()),
             "opacity" => return self.opacity.to_string(),
             "content-visibility" => return match self.content_visibility {
                 ContentVisibility::Visible => "visible", ContentVisibility::Auto => "auto", ContentVisibility::Hidden => "hidden",
@@ -552,11 +569,12 @@ impl ComputedStyle {
             return values.join(" ");
         }
         // Without a used box (e.g. display:none), CSSOM still resolves lengths to pixels.
-        match key {
-            "width" if let Some(px) = self.width => return format!("{px}px"),
-            "height" if let Some(px) = self.height => return format!("{px}px"),
-            _ => {}
-        }
+        let dimension = match key {
+            "width" => self.width,
+            "height" => self.height,
+            _ => None,
+        };
+        if let Some(px) = dimension { return format!("{px}px"); }
         if let Some(val) = self.properties.get(key) {
             if key == "text-decoration-color" {
                 return if val.eq_ignore_ascii_case("currentcolor") { self.color.clone() } else { normalize_color(val, Some(&self.color)) };
@@ -581,12 +599,7 @@ impl ComputedStyle {
                 Position::Sticky => "sticky".to_owned(),
             },
             "font-size" => format!("{}px", self.font_size),
-            "width" => self
-                .width
-                .map_or_else(|| "auto".to_owned(), |w| format!("{w}px")),
-            "height" => self
-                .height
-                .map_or_else(|| "auto".to_owned(), |h| format!("{h}px")),
+            "width" | "height" => "auto".into(),
             "overflow-x" | "overflow-y" => self
                 .properties
                 .get("overflow")
@@ -1757,6 +1770,7 @@ fn cascade_declarations(
     }
 
     let mut background = None;
+    let mut intrinsic_mask = 0u8;
     let mut spacing_mask = 0u8;
     let mut spacing = |style: &mut ComputedStyle, key: &'static str, value: &str| {
         let (base, names) = if key.starts_with("padding-") { (4, PADDINGS) } else { (0, MARGINS) };
@@ -1777,6 +1791,27 @@ fn cascade_declarations(
             return;
         }
         if !important && important_props.contains(prop) {
+            return;
+        }
+        if let Some(axis) = prop.strip_prefix("contain-intrinsic-") {
+            let (begin, end) = match axis { "size" => (0,2), "width" => (0,1), "height" => (1,2), _ => return };
+            let resolved;
+            let val = if val.contains("var(") { resolved = resolve_css_variables(val, style.properties.custom()); resolved.as_str() } else { val };
+            let lower = ascii_lowercase(val);
+            let values = if matches!(lower.as_ref(), "initial" | "unset" | "inherit" | "revert" | "revert-layer") {
+                vec![lower.into_owned()]
+            } else {
+                let Some(parts) = crate::spacing_components(prop, val) else { return; };
+                parts
+            };
+            for i in begin..end {
+                let key = ["contain-intrinsic-width", "contain-intrinsic-height"][i];
+                if !important && important_props.contains(key) { continue; }
+                if important { important_props.insert(key); }
+                let value = values.get(i-begin).unwrap_or(&values[0]);
+                style.properties.insert(key.into(), value.clone());
+                intrinsic_mask |= 1 << i;
+            }
             return;
         }
         if matches!(prop, "inset-inline" | "inset-block") {
@@ -1948,6 +1983,28 @@ fn cascade_declarations(
     // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
     for (prop, val, important) in &inline {
         cascade(style, prop.as_str(), val.as_str(), *important);
+    }
+
+    let force_auto = style.content_visibility == ContentVisibility::Auto;
+    if force_auto { intrinsic_mask = 3; }
+    while intrinsic_mask != 0 {
+        let i = intrinsic_mask.trailing_zeros() as usize;
+        intrinsic_mask &= intrinsic_mask - 1;
+        let key = ["contain-intrinsic-width","contain-intrinsic-height"][i];
+        let value = style.properties.get(key).map_or("none", String::as_str);
+        let mut computed = if value == "inherit" {
+            parent_style.map_or_else(|| "none".into(), |p| p.get_property_value(key))
+        } else {
+            let (prefix, size) = value.strip_prefix("auto ").map_or(("", value), |v| ("auto ",v));
+            let size = parse_px_with_viewport(size, style.font_size,viewport_w,viewport_h)
+                .map_or_else(|| "none".into(), |n| format!("{}px",n.max(0.)));
+            format!("{prefix}{size}")
+        };
+        if force_auto && !computed.starts_with("auto ") {
+            computed.insert_str(0, "auto ");
+        }
+        if computed.starts_with("auto ") { style.properties.remember_axes |= 1 << i; }
+        style.properties.insert(key.into(), computed);
     }
 
     // Font-relative edges use the winning font size, even if it was declared later.
@@ -2273,6 +2330,7 @@ fn apply_declaration_with_viewport(
     {
         style.properties.has_stretch_size = true;
     }
+    if matches!(prop, "contain" | "container-type") { style.properties.size_containment = true; }
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {
         "display" => {
@@ -2348,6 +2406,12 @@ fn apply_declaration_with_viewport(
             }
         }
         "width" => {
+            style.properties.intrinsic_width = match val {
+                "min-content" => IntrinsicWidth::Min,
+                "max-content" => IntrinsicWidth::Max,
+                "fit-content" => IntrinsicWidth::Fit,
+                _ => IntrinsicWidth::None,
+            };
             if let Some(pct_str) = val.strip_suffix('%') {
                 style.width_pct = pct_str.trim().parse::<f32>().ok();
                 style.width = None;

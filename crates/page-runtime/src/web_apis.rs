@@ -4372,6 +4372,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             globalThis.__viewportScrollX = __clampRootScrollX(xOrOpts);
             globalThis.__viewportScrollY = Math.max(0, Number(y) || 0);
         }
+        host.setViewportScroll(globalThis.__viewportScrollX, globalThis.__viewportScrollY);
         if (typeof document !== 'undefined') {
             document.dispatchEvent(new Event('scroll', { bubbles: false }));
             document.dispatchEvent(new Event('scrollend', { bubbles: false }));
@@ -4389,6 +4390,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             globalThis.__viewportScrollX = __clampRootScrollX(globalThis.__viewportScrollX + (Number(dxOrOpts) || 0));
             globalThis.__viewportScrollY = Math.max(0, globalThis.__viewportScrollY + (Number(dy) || 0));
         }
+        host.setViewportScroll(globalThis.__viewportScrollX, globalThis.__viewportScrollY);
         if (typeof document !== 'undefined') {
             document.dispatchEvent(new Event('scroll', { bubbles: false }));
             document.dispatchEvent(new Event('scrollend', { bubbles: false }));

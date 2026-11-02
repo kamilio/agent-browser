@@ -97,7 +97,7 @@ pub(crate) fn measure_intrinsic_widths(
     generated: Option<(&StylesheetIndex, (f32, f32))>,
     generated_heights: &mut HashMap<NodeId, [f32; 2]>,
 ) -> HashMap<NodeId, IntrinsicWidths> {
-    fn measure(
+    fn measure<const HAS_PSEUDOS: bool>(
         tree: &DocumentTree,
         node: &agent_browser_dom::DocumentNode,
         style: Option<&ComputedStyle>,
@@ -146,6 +146,7 @@ pub(crate) fn measure_intrinsic_widths(
             let mut captions = IntrinsicWidths::default();
             let mut inline_max: f32 = 0.0;
             let pseudo = |pseudo: &str| {
+                if !HAS_PSEUDOS { return None; }
                 let (stylesheet, (viewport_w, viewport_h)) = generated?;
                 let s = stylesheet
                     .pseudo_style(tree, id, style?, pseudo, viewport_w, viewport_h, true)?;
@@ -211,7 +212,7 @@ pub(crate) fn measure_intrinsic_widths(
                         .or_else(|| stretched().map(|h| h - c.margin.vertical()))
                         .map(|h| (c.clamp_height(h, edges) - edges).max(0.))
                 });
-                let mut contribution = measure(
+                let mut contribution = measure::<HAS_PSEUDOS>(
                     tree,
                     child_node,
                     cs,
@@ -309,6 +310,10 @@ pub(crate) fn measure_intrinsic_widths(
                 if nowrap {
                     size.min = size.max;
                 }
+                if let (Some(w), _) = crate::box_model::contained_content_size(tree, node, s, styles) {
+                    size.min = w;
+                    size.max = w;
+                }
                 let edges = s.padding.horizontal() + s.border.horizontal();
                 size.min += edges;
                 size.max += edges;
@@ -335,6 +340,7 @@ pub(crate) fn measure_intrinsic_widths(
     }
     let mut result = HashMap::with_capacity(styles.len());
     if let Ok(node) = tree.get(root) {
+        let measure = if generated.is_some() { measure::<true> } else { measure::<false> };
         measure(
             tree,
             node,

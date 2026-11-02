@@ -51,6 +51,8 @@ pub struct LayoutTree {
     pub boxes: BTreeMap<NodeId, Rect>,
     attribute_dependencies: std::collections::BTreeSet<String>,
     has_percentage_spacing: bool,
+    remember_nodes: Vec<NodeId>,
+    visibility_scroll: (f32, f32),
     stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     paint_order: Vec<NodeId>,
     hit_order: Option<Vec<NodeId>>,
@@ -121,6 +123,56 @@ fn can_skip_contents(
             Display::Table | Display::TableRow | Display::TableCell
         )
         && !non_atomic_inline(node, style, styles)
+}
+
+#[inline]
+pub(crate) fn contained_content_size(
+    tree: &DocumentTree,
+    node: &agent_browser_dom::DocumentNode,
+    style: &ComputedStyle,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+) -> (Option<f32>, Option<f32>) {
+    let skipped =
+        style.properties.skips_auto || style.content_visibility == ContentVisibility::Hidden;
+    if (!skipped && !style.properties.size_containment) || !can_skip_contents(node, style, styles) {
+        return (None, None);
+    }
+    let mut both = skipped;
+    let mut inline = false;
+    for key in ["contain", "container-type"] {
+        if let Some(v) = style.properties.get(key) {
+            for token in v.split_ascii_whitespace() {
+                both |= token.eq_ignore_ascii_case("size")
+                    || key == "contain" && token.eq_ignore_ascii_case("strict");
+                inline |= token.eq_ignore_ascii_case("inline-size");
+            }
+        }
+    }
+    let size = |axis: usize, key| {
+        if skipped
+            && style.properties.remember_axes & (1 << axis) != 0
+            && let Some(sizes) = tree.remembered_sizes.get(&node.id)
+            && let Some(px) = sizes[axis ^ usize::from(style.has_vertical_writing_mode())]
+        {
+            return px;
+        }
+        style
+            .properties
+            .get(key)
+            .and_then(|v| {
+                v.split_ascii_whitespace()
+                    .last()?
+                    .strip_suffix("px")?
+                    .parse::<f32>()
+                    .ok()
+            })
+            .unwrap_or(0.)
+    };
+    let vertical = inline && style.has_vertical_writing_mode();
+    (
+        (both || inline && !vertical).then(|| size(0, "contain-intrinsic-width")),
+        (both || vertical).then(|| size(1, "contain-intrinsic-height")),
+    )
 }
 
 fn shift_subtree(
@@ -222,9 +274,29 @@ impl LayoutTree {
         viewport_width: f32,
         viewport_height: f32,
         fonts: &BTreeMap<u32, crate::font_face::LoadedFont>,
-        mut styles: BTreeMap<NodeId, ComputedStyle>,
+        styles: BTreeMap<NodeId, ComputedStyle>,
         attribute_dependencies: std::collections::BTreeSet<String>,
         stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
+    ) -> Self {
+        let mut layout = Self::layout_contents(
+            tree,
+            root,
+            viewport_width,
+            viewport_height,
+            fonts,
+            styles,
+            attribute_dependencies,
+            stylesheet,
+        );
+        layout.update_auto_visibility(tree, root, fonts, (0., 0.));
+        layout
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn layout_contents(
+        tree: &DocumentTree, root: NodeId, viewport_width: f32, viewport_height: f32,
+        fonts: &BTreeMap<u32, crate::font_face::LoadedFont>, mut styles: BTreeMap<NodeId, ComputedStyle>,
+        attribute_dependencies: std::collections::BTreeSet<String>, stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     ) -> Self {
         let text = crate::font_face::text_metrics(tree,&styles,fonts);
         let mut generated_heights = HashMap::new();
@@ -233,9 +305,11 @@ impl LayoutTree {
         let mut boxes = BTreeMap::new();
         let mut positioned_nodes = Vec::new();
 
+        let mut remember_nodes = Vec::new();
         let mut percentage_nodes = Vec::new();
         let mut percentage_height_ancestors = std::collections::BTreeSet::new();
         for (&id, s) in &styles {
+            if s.properties.remember_axes != 0 { remember_nodes.push(id); }
             if s.has_percentage_spacing() { percentage_nodes.push(id); }
             if s.height_pct.is_some() {
                 let mut parent = tree.get(id).ok().and_then(|n| n.parent);
@@ -321,7 +395,164 @@ impl LayoutTree {
             attribute_dependencies,
             stylesheet,
             has_percentage_spacing: pass.has_percentage_spacing,
+            remember_nodes,
+            visibility_scroll: (0., 0.),
         }
+    }
+
+    /// Scrolling can change the size of a skipped box, moving later siblings.
+    /// Check the new geometry after reflow. A box whose own replacement size
+    /// would toggle it back only changes state once per update.
+    pub fn update_auto_visibility(
+        &mut self,
+        tree: &DocumentTree,
+        root: NodeId,
+        fonts: &BTreeMap<u32, crate::font_face::LoadedFont>,
+        viewport_scroll: (f32, f32),
+    ) -> bool {
+        let mut changed = std::collections::BTreeSet::new();
+        loop {
+            let mut reflow = false;
+            for &id in &self.remember_nodes {
+                let style = &self.styles[&id];
+                if style.content_visibility != ContentVisibility::Auto
+                    || changed.contains(&id)
+                    || !tree
+                        .get(id)
+                        .is_ok_and(|n| can_skip_contents(n, style, &self.styles))
+                {
+                    continue;
+                }
+                let skipped = self.auto_skipped(tree, id, viewport_scroll);
+                if style.properties.skips_auto != skipped {
+                    self.styles.get_mut(&id).unwrap().properties.skips_auto = skipped;
+                    changed.insert(id);
+                    reflow = true;
+                }
+            }
+            if !reflow {
+                self.visibility_scroll = viewport_scroll;
+                return !changed.is_empty();
+            }
+            let offsets = std::mem::take(&mut self.scroll_offsets);
+            // Published styles contain used percentage edges. A replacement box
+            // changes the percentage basis, so resolve those edges afresh.
+            let styles = if self.has_percentage_spacing {
+                let mut styles = BTreeMap::new();
+                crate::style::compute_node_style_recursive::<false>(
+                    tree,
+                    root,
+                    None,
+                    &self.stylesheet,
+                    self.viewport_width,
+                    self.viewport_height,
+                    true,
+                    &mut styles,
+                );
+                for &id in &self.remember_nodes {
+                    if let Some(style) = styles.get_mut(&id) {
+                        style.properties.skips_auto = self.styles[&id].properties.skips_auto;
+                    }
+                }
+                styles
+            } else {
+                std::mem::take(&mut self.styles)
+            };
+            *self = Self::layout_contents(
+                tree,
+                root,
+                self.viewport_width,
+                self.viewport_height,
+                fonts,
+                styles,
+                std::mem::take(&mut self.attribute_dependencies),
+                self.stylesheet.clone(),
+            );
+            for (id, offset) in offsets {
+                self.set_scroll_offset(tree, id, offset);
+            }
+        }
+    }
+
+    /// Clear an axis as soon as a generated box loses its auto keyword. A box
+    /// temporarily suppressed by display:none keeps its previous size.
+    pub fn forget_intrinsic_sizes(&self, tree: &mut DocumentTree) {
+        tree.remembered_sizes.retain(|id, sizes| {
+            if self.boxes.contains_key(id)
+                && let Some(style) = self.styles.get(id)
+                && style.has_principal_box()
+            {
+                let vertical = usize::from(style.has_vertical_writing_mode());
+                for axis in 0..2 {
+                    if style.properties.remember_axes & (1 << axis) == 0 {
+                        sizes[axis ^ vertical] = None;
+                    }
+                }
+            }
+            sizes.iter().any(Option::is_some)
+        });
+    }
+
+    pub fn remember_intrinsic_sizes(&self, tree: &mut DocumentTree) {
+        for &id in &self.remember_nodes {
+            let s = &self.styles[&id];
+            if !self.boxes.contains_key(&id)
+                || !tree
+                    .get(id)
+                    .is_ok_and(|n| can_skip_contents(n, s, &self.styles))
+            {
+                continue;
+            }
+            let mut ancestor = Some(id);
+            while let Some(a) = ancestor {
+                if self.styles.get(&a).is_some_and(|s| {
+                    s.content_visibility == ContentVisibility::Hidden || s.properties.skips_auto
+                }) && tree
+                    .get(a)
+                    .is_ok_and(|n| can_skip_contents(n, &self.styles[&a], &self.styles))
+                {
+                    break;
+                }
+                ancestor = tree.flat_parent(a);
+            }
+            if ancestor.is_some() {
+                continue;
+            }
+            let r = self.grid_or_border_rect(id, self.untranslated_rect_of(id));
+            let padding = s.layout_padding();
+            let size = [
+                (r.width - padding.horizontal() - s.border.horizontal()).max(0.),
+                (r.height - padding.vertical() - s.border.vertical()).max(0.),
+            ];
+            let remembered = tree.remembered_sizes.entry(id).or_default();
+            for (axis, px) in size.into_iter().enumerate() {
+                if s.properties.remember_axes & (1 << axis) != 0 {
+                    remembered[axis ^ usize::from(s.has_vertical_writing_mode())] = Some(px);
+                }
+            }
+        }
+    }
+
+    fn auto_skipped(&self, tree: &DocumentTree, id: NodeId, scroll: (f32, f32)) -> bool {
+        let Some(&rect) = self.boxes.get(&id) else {
+            return false;
+        };
+        let (r, clip) = self.scroll_geometry(id, rect);
+        let (x, y) = if self.is_viewport_fixed(id) {
+            (0., 0.)
+        } else {
+            scroll
+        };
+        (r.right() < x.max(clip[0])
+            || r.x > (x + self.viewport_width).min(clip[2])
+            || r.bottom() < y.max(clip[1])
+            || r.y > (y + self.viewport_height).min(clip[3]))
+            && !tree.focused_element().is_some_and(|f| tree.contains(id, f))
+            && !tree
+                .target_element()
+                .ok()
+                .flatten()
+                .is_some_and(|f| tree.contains(id, f))
     }
 
     pub fn ignores_attribute_write(&self, name: &str) -> bool {
@@ -438,31 +669,9 @@ impl LayoutTree {
                 if s.content_visibility == ContentVisibility::Hidden {
                     return false;
                 }
-                if auto
-                    && s.content_visibility == ContentVisibility::Auto
-                    && let Some(&rect) = self.boxes.get(&current)
-                {
-                    let (r, clip) = self.scroll_geometry(current, rect);
-                    let (x, y) = if self.is_viewport_fixed(current) {
-                        (0., 0.)
-                    } else {
-                        scroll
-                    };
-                    if (r.right() < x.max(clip[0])
-                        || r.x > (x + self.viewport_width).min(clip[2])
-                        || r.bottom() < y.max(clip[1])
-                        || r.y > (y + self.viewport_height).min(clip[3]))
-                        && !tree
-                            .focused_element()
-                            .is_some_and(|focused| tree.contains(current, focused))
-                        && !tree
-                            .target_element()
-                            .ok()
-                            .flatten()
-                            .is_some_and(|target| tree.contains(current, target))
-                    {
-                        return false;
-                    }
+                if auto && s.content_visibility == ContentVisibility::Auto
+                    && (if scroll == self.visibility_scroll { s.properties.skips_auto } else { self.auto_skipped(tree, current, scroll) }) {
+                    return false;
                 }
             }
             let Some(parent) = tree.flat_parent(current) else {
@@ -877,7 +1086,7 @@ fn stacking_paint_order(
                     id, children: None, transparent: false, visible,
                 });
             }
-            if style.content_visibility == ContentVisibility::Hidden && can_skip_contents(node, style, styles) {
+            if (style.content_visibility == ContentVisibility::Hidden || style.properties.skips_auto) && can_skip_contents(node, style, styles) {
                 if fixed { viewport_fixed.insert(id); }
                 continue;
             }
@@ -1190,6 +1399,7 @@ fn layout_node(
             let padding = style.layout_padding();
             let margin = style.layout_margin();
             let sizes = intrinsic[&node_id];
+            let (contained_w, contained_h) = contained_content_size(tree, node, style, styles);
             let intrinsic_content_w = sizes.control_width.max(style.min_width);
 
             let edges_w = padding.horizontal() + style.border.horizontal();
@@ -1217,7 +1427,7 @@ fn layout_node(
             let definite = assigned.and_then(|(_, h)| h).or_else(|| style.height
                 .or_else(|| style.height_pct.zip(available_height).map(|(p,h)| p * h / 100.))
                 .map(|h| style.outer_size(h, edges_h))).or(stretch_h);
-            let child_basis = definite.filter(|_| pass.indefinite_height != Some(node_id));
+            let child_basis = definite.or_else(|| contained_h.map(|h| h + edges_h)).filter(|_| pass.indefinite_height != Some(node_id));
             let ratio = sizes.ratio;
             let explicit_w = resolved_width
                 .or_else(|| {
@@ -1226,6 +1436,8 @@ fn layout_node(
                         .or_else(|| style.width_pct.map(|pct| available_width * (pct / 100.0)))
                         .map(|w| style.outer_size(w, edges_w))
                 }).or(stretch_w)
+                .or_else(|| contained_w.filter(|_| style.display == Display::InlineBlock || matches!(node.tag_name.as_str(),"img"|"canvas"|"iframe"|"video"))
+                    .map(|w| w + edges_w))
                 .or_else(|| ratio.zip(child_basis).map(|(r, h)| {
                     let w = r.width(clamp_height(h), edges_w, edges_h);
                     if sizes.min > w && style.properties.get("min-width").is_none_or(|v| v == "auto")
@@ -1233,10 +1445,10 @@ fn layout_node(
                         w.max(sizes.min)
                     } else { w }
                 }))
-                .or_else(|| match style.properties.get("width")?.as_str() {
-                    "min-content" => Some(sizes.min),
-                    "max-content" => Some(sizes.max),
-                    "fit-content" => Some(sizes.shrink_to_fit((available_width - margin.horizontal()).max(0.))),
+                .or_else(|| match style.properties.intrinsic_width {
+                    crate::style::IntrinsicWidth::Min => Some(sizes.min),
+                    crate::style::IntrinsicWidth::Max => Some(sizes.max),
+                    crate::style::IntrinsicWidth::Fit => Some(sizes.shrink_to_fit((available_width - margin.horizontal()).max(0.))),
                     _ => None,
                 })
                 .or_else(|| {
@@ -1356,7 +1568,7 @@ fn layout_node(
             let mut children_max_right = inner_x;
             let mut children_max_bottom = inner_y;
 
-            let [before, after] = pass.generated_heights.get(&node_id).copied().unwrap_or_default();
+            let [before, after] = if pass.generated_heights.is_empty() { [0.; 2] } else { pass.generated_heights.get(&node_id).copied().unwrap_or_default() };
             let vertical_main = style.display == Display::Flex && (style.flex_direction == FlexDirection::Column) != style.has_vertical_writing_mode();
             if vertical_main {
                 let (right, height) = flex_column::layout(tree, node_id, style, inner_x, inner_y + before, inner_avail_w, child_basis, intrinsic, styles, boxes, positioned_nodes, pass);
@@ -1545,7 +1757,7 @@ fn layout_node(
                     || !matches!(scroll::specified_overflow_axes(style).1, "visible" | "clip")) {
                 intrinsic_media_h
             } else { content_h };
-            let total_h = definite.unwrap_or(auto_h + edges_h);
+            let total_h = definite.unwrap_or(contained_h.unwrap_or(auto_h) + edges_h);
             let total_h = clamp_height(total_h);
 
             let content_w = (children_max_right - inner_x)

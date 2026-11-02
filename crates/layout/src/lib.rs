@@ -2339,7 +2339,7 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
         return true;
     }
     match canonical {
-        name if name.starts_with("margin") || name.starts_with("padding") =>
+        name if name.starts_with("margin") || name.starts_with("padding") || name.starts_with("contain-intrinsic-") =>
             spacing_components(name, val).is_some(),
         "display" => Display::parse(val).is_some(),
         "visibility" => Visibility::parse(val).is_some(),
@@ -2387,6 +2387,10 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "caret-color",
     "clear",
     "color",
+    "contain-intrinsic-block-size",
+    "contain-intrinsic-height",
+    "contain-intrinsic-inline-size",
+    "contain-intrinsic-width",
     "content",
     "content-visibility",
     "cursor",
@@ -2456,6 +2460,7 @@ pub const CSS_SHORTHANDS: &[&str] = &[
     "border-radius",
     "border-style",
     "border-width",
+    "contain-intrinsic-size",
     "flex",
     "flex-flow",
     "gap",
@@ -4233,7 +4238,7 @@ pub fn split_length_components(value: &str) -> Option<Vec<String>> {
     (!parts.is_empty()).then_some(parts)
 }
 
-/// Specified margin/padding components, before expanding a shorthand into its sides.
+/// Validate and normalize specified spacing or intrinsic-size components before shorthand expansion.
 pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
     // Syntax does not depend on the element's font, viewport or containing block.
     fn dimension(token: &str) -> Option<f32> {
@@ -4272,8 +4277,10 @@ pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
         .then(|| css_number(n))?
     }
     let mut parts = split_length_components(value)?;
+    let intrinsic = name.starts_with("contain-intrinsic-");
     let limit = match name {
-        "margin" | "padding" => 4,
+        "margin" | "padding" | "contain-intrinsic-size" => 4,
+        _ if intrinsic => 2,
         "margin-block" | "margin-inline" | "padding-block" | "padding-inline" => 2,
         _ => 1,
     };
@@ -4306,7 +4313,9 @@ pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
                 return None;
             }
             *part = lower;
-        } else if margin && lower == "auto" {
+        } else if intrinsic && lower.contains('%') {
+            return None;
+        } else if margin && lower == "auto" || intrinsic && matches!(lower.as_str(), "none" | "auto") {
             *part = lower;
         } else if is_css_length_math(&lower) {
             evaluate_dimension_math(&lower, dimension)?;
@@ -4319,6 +4328,20 @@ pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
             }
             *part = lower;
         }
+    }
+    if intrinsic {
+        let mut axes = Vec::new();
+        let mut tokens = parts.into_iter();
+        while let Some(mut token) = tokens.next() {
+            if token == "auto" {
+                let length = tokens.next()?;
+                if length == "auto" { return None; }
+                token.push(' ');
+                token.push_str(&length);
+            }
+            axes.push(token);
+        }
+        return (axes.len() <= if name == "contain-intrinsic-size" { 2 } else { 1 }).then_some(axes);
     }
     Some(parts)
 }

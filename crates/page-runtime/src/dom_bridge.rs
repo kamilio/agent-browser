@@ -326,6 +326,7 @@ pub struct DomState {
     pub viewport_height: f32,
     pub evaluated_modules: std::collections::BTreeSet<String>,
     web_fonts: BTreeMap<u32,agent_browser_layout::font_face::LoadedFont>,
+    viewport_scroll: (f32, f32),
     element_scroll: BTreeMap<NodeId, (f32, f32)>,
     frame_layouts: HashMap<NodeId, LayoutTree>,
     frame_layout_key: Option<(u64, u32, u32)>,
@@ -542,6 +543,7 @@ impl DomState {
             viewport_height: 720.0,
             evaluated_modules: std::collections::BTreeSet::new(),
             web_fonts: Default::default(),
+            viewport_scroll: (0., 0.),
             element_scroll: BTreeMap::new(),
             frame_layouts: HashMap::new(),
             frame_layout_key: None,
@@ -591,13 +593,65 @@ impl DomState {
         self.layout_for_viewport(self.viewport_width, self.viewport_height)
     }
 
-    fn restore_element_scroll(&mut self, doc: NodeId, layout: &mut LayoutTree, page_viewport: bool) {
+    fn restore_element_scroll(
+        &mut self,
+        doc: NodeId,
+        layout: &mut LayoutTree,
+        page_viewport: bool,
+    ) {
+        let viewport = if doc == self.tree.root() {
+            self.viewport_scroll
+        } else {
+            (0., 0.)
+        };
+        if self.element_scroll.is_empty() && viewport == (0., 0.) {
+            return;
+        }
         self.element_scroll.retain(|&id, offset| {
-            if self.tree.node_document(id) != doc { return true; }
+            if self.tree.node_document(id) != doc {
+                return true;
+            }
             let clamped = layout.set_scroll_offset(&self.tree, id, *offset);
-            if page_viewport { *offset = clamped; }
+            if page_viewport {
+                *offset = clamped;
+            }
             *offset != (0., 0.)
         });
+        if layout.update_auto_visibility(&self.tree, doc, &self.web_fonts, viewport)
+            && page_viewport
+        {
+            self.element_scroll.retain(|&id, offset| {
+                if self.tree.node_document(id) == doc {
+                    *offset = layout.scroll_offset(id);
+                }
+                *offset != (0., 0.)
+            });
+        }
+    }
+
+    fn update_scroll_visibility(&mut self, doc: NodeId) {
+        let main = doc == self.tree.root();
+        let layout = if main {
+            self.cached_layout.as_mut().map(|c| &mut c.3)
+        } else {
+            self.frame_layouts.get_mut(&doc)
+        };
+        if let Some(layout) = layout
+            && layout.update_auto_visibility(
+                &self.tree,
+                doc,
+                &self.web_fonts,
+                if main { self.viewport_scroll } else { (0., 0.) },
+            )
+        {
+            self.resize_revision = None;
+            self.element_scroll.retain(|&id, offset| {
+                if self.tree.node_document(id) == doc {
+                    *offset = layout.scroll_offset(id);
+                }
+                *offset != (0., 0.)
+            });
+        }
     }
 
     fn ensure_frame_layout(&mut self, id: NodeId) -> Option<NodeId> {
@@ -648,6 +702,7 @@ impl DomState {
                 let height = (r.height - s.padding.vertical() - s.border.vertical()).max(0.);
                 let mut layout = LayoutTree::compute_document_on_screen(&self.tree, child, width, height, self.screen);
                 self.restore_element_scroll(child, &mut layout, true);
+                layout.forget_intrinsic_sizes(&mut self.tree);
                 self.frame_layouts.insert(child, layout);
             }
         }
@@ -681,6 +736,7 @@ impl DomState {
             };
             let mut computed = reused.unwrap_or_else(|| LayoutTree::compute_with_fonts(&self.tree, self.tree.root(), width, height, self.screen, &self.web_fonts));
             self.restore_element_scroll(self.tree.root(), &mut computed, width == self.viewport_width && height == self.viewport_height);
+            if width == self.viewport_width && height == self.viewport_height { computed.forget_intrinsic_sizes(&mut self.tree); }
             self.cached_layout = Some((rev, vw_bits, vh_bits, computed));
         }
         &self.cached_layout.as_ref().unwrap().3
@@ -1151,7 +1207,8 @@ impl DomState {
         let revision = self.tree.revision();
         let dirty = (self.tree.focused_element().is_some()
             && self.focus_checked_revision != Some(revision))
-            || (self.resize_delivery.is_some() && self.resize_revision != Some(revision));
+            || (self.resize_revision != Some(revision) && (self.resize_delivery.is_some()
+                || self.tree.may_remember_intrinsic_sizes()));
         let (due, cutoff) = match self.render_frame_due {
             Some(frame) => frame,
             None if dirty => {
@@ -1185,6 +1242,29 @@ impl DomState {
             return None;
         }
         self.resize_revision = Some(revision);
+        if !self.tree.may_remember_intrinsic_sizes() {
+            return self.resize_delivery.clone();
+        }
+        self.layout();
+        self.cached_layout
+            .as_ref()
+            .unwrap()
+            .3
+            .remember_intrinsic_sizes(&mut self.tree);
+        let docs: Vec<_> = self.current_documents.values().copied().collect();
+        for doc in docs {
+            if let Some(id) = self.ensure_frame_layout(doc) {
+                self.frame_layouts[&id].remember_intrinsic_sizes(&mut self.tree);
+            }
+        }
+        if !self.tree.remembered_sizes.is_empty() {
+            let mut sizes = std::mem::take(&mut self.tree.remembered_sizes);
+            sizes.retain(|id, _| {
+                self.tree.contains(self.tree.node_document(*id), *id)
+                    && self.active_event_target(EventTargetId::Node(*id))
+            });
+            self.tree.remembered_sizes = sizes;
+        }
         self.resize_delivery.clone()
     }
 
@@ -6387,6 +6467,15 @@ pub fn install_dom_bindings<'js>(
             })?,
         )?;
         let st = state.clone();
+        host.set("setViewportScroll", Function::new(ctx.clone(), move |x: f32, y: f32| {
+            let mut dom = st.borrow_mut();
+            if dom.viewport_scroll != (x, y) {
+                dom.viewport_scroll = (x, y);
+                let root = dom.tree.root();
+                dom.update_scroll_visibility(root);
+            }
+        })?)?;
+        let st = state.clone();
         host.set(
             "elementScroll",
             Function::new(ctx.clone(), move |id: u64, horizontal: bool, value: Option<f32>| {
@@ -6399,6 +6488,10 @@ pub fn install_dom_bindings<'js>(
                 let offset = layout.set_scroll_offset(tree, id, if horizontal { (value, y) } else { (x, value) });
                 if offset == (0., 0.) { dom.element_scroll.remove(&id); }
                 else { dom.element_scroll.insert(id, offset); }
+                if offset != (x, y) {
+                    let doc = dom.tree.node_document(id);
+                    dom.update_scroll_visibility(doc);
+                }
                 if horizontal { offset.0 } else { offset.1 }
             })?,
         )?;
