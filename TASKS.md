@@ -565,6 +565,15 @@
   passed. In 15 pinned groups of four release runs, median ms were tone capture
   39.3→37.6, PCM 15.2→14.8, sine 10.0→10.0 and gallery 11.4→11.4;
   end-to-end gallery time was 71.91→71.80 ms on this workload.
+  At `7571fc4`, adding the AudioParam suite brings the offline comparison to
+  117/167→128/167 passing pages (2385/2634 assertions). Linear and exponential
+  ramps preserve coincident steps and drive oscillator phase per sample and buffer
+  playback per quantum. Selectable automationRate and changes during suspension
+  still fail. All 38 audio lifecycle, 14 media integration, six video/color and 66
+  isolated Zoom checks passed. In 15 pinned groups of four release runs, median
+  ms were PCM 16.4→14.0, sine 11.0→10.8, tone capture 40.2→38.6, and 960
+  gallery tile writes 34.2→5.6. The 18 upstream canvas putImageData pages need
+  static response headers that the offline runner does not serve.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
