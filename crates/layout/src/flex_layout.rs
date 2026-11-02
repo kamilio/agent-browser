@@ -225,7 +225,7 @@ pub(crate) fn resolve_rows(
     intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
     reverse: bool,
     gap: f32,
-) -> Vec<Vec<(NodeId, FlexLineResolvedItem)>> {
+) -> Vec<Vec<FlexLineResolvedItem>> {
     let inputs: Vec<_> = children
         .iter()
         .map(|child| {
@@ -287,18 +287,17 @@ pub(crate) fn resolve_rows(
             }
         })
         .collect();
-    resolve_lines(children, &inputs, style, width, gap, true, reverse)
+    resolve_lines(&inputs, style, width, gap, true, reverse)
 }
 
 pub(crate) fn resolve_lines(
-    children: &[NodeId],
     inputs: &[FlexLineItemInput],
     style: &ComputedStyle,
     main_size: f32,
     gap: f32,
     horizontal: bool,
     reverse: bool,
-) -> Vec<Vec<(NodeId, FlexLineResolvedItem)>> {
+) -> Vec<Vec<FlexLineResolvedItem>> {
     let raw = style
         .properties
         .get("justify-content")
@@ -340,19 +339,11 @@ pub(crate) fn resolve_lines(
     // Collect lines using hypothetical outer sizes before flexing, as in the
     // TypeScript reference. Shrinking all items first would suppress wrapping.
     let line = |start: usize, end: usize| {
-        resolve_items(
-            &inputs[start..end],
-            main_size,
-            gap,
-            justify,
-            safe_start_at_end,
-        )
-        .into_iter()
-        .map(|mut item| {
-            item.index += start;
-            (children[item.index], item)
-        })
-        .collect()
+        let mut items = resolve_items(&inputs[start..end], main_size, gap, justify, safe_start_at_end);
+        if start != 0 {
+            for item in &mut items { item.index += start; }
+        }
+        items
     };
     if inputs.is_empty() {
         return Vec::new();

@@ -62,7 +62,7 @@ pub struct LayoutTree {
     viewport_fixed: std::collections::BTreeSet<NodeId>,
     offset_origins: BTreeMap<NodeId, (Option<NodeId>, f32, f32)>,
     caption_heights: BTreeMap<NodeId, (f32, f32)>,
-    columns: BTreeMap<NodeId, grid::Columns>,
+    columns: BTreeMap<NodeId, std::sync::Arc<grid::Columns>>,
     untranslated_boxes: BTreeMap<NodeId, Rect>,
 }
 
@@ -80,10 +80,12 @@ struct LayoutPass {
     text: BTreeMap<NodeId, crate::font_face::TextMetrics>,
     viewport: (f32, f32),
     intrinsic_heights: BTreeMap<NodeId, IntrinsicHeight>,
-    measuring_row: Option<NodeId>,
+    measuring_item: Option<NodeId>,
+    measured_lines: BTreeMap<NodeId, flex_row::MeasuredLines>,
+    tracks: grid::TrackCache,
     percentage_height_ancestors: std::collections::BTreeSet<NodeId>,
     has_percentage_spacing: bool,
-    columns: BTreeMap<NodeId, grid::Columns>,
+    columns: BTreeMap<NodeId, std::sync::Arc<grid::Columns>>,
     caption_heights: BTreeMap<NodeId, (f32, f32)>,
 }
 
@@ -210,7 +212,7 @@ impl LayoutTree {
         let mut pass = LayoutPass {
             text,
             viewport: (viewport_width, viewport_height), has_percentage_spacing: !percentage_nodes.is_empty(),
-            columns: BTreeMap::new(), caption_heights: BTreeMap::new(), intrinsic_heights: BTreeMap::new(), measuring_row: None, percentage_height_ancestors,
+            columns: BTreeMap::new(), caption_heights: BTreeMap::new(), intrinsic_heights: BTreeMap::new(), measuring_item: None, measured_lines: BTreeMap::new(), tracks: Default::default(), percentage_height_ancestors,
         };
         layout_node(
             tree,
@@ -336,7 +338,7 @@ impl LayoutTree {
     }
 
     pub fn resolved_grid_columns(&self, id: NodeId) -> Option<String> {
-        self.columns.get(&id).map(grid::Columns::css_text)
+        self.columns.get(&id).map(|c| c.css_text())
     }
 
     pub fn rect_of(&self, node_id: NodeId) -> Rect {
@@ -1122,9 +1124,9 @@ fn layout_node(
                 }
             } else if style.display == Display::Grid {
                 let vertical = style.has_vertical_writing_mode();
-                let columns = style.properties.get("grid-template-columns")
-                    .filter(|_| !vertical)
-                    .and_then(|raw| grid::resolve(raw, inner_avail_w, style.column_gap, style.font_size, pass.viewport));
+                let measuring = pass.measuring_item == Some(node_id);
+                let columns = style.properties.get("grid-template-columns").filter(|_| !vertical)
+                    .and_then(|raw| pass.tracks.resolve(raw, inner_avail_w, style.column_gap, style.font_size, pass.viewport));
                 let cols = columns.as_ref().map_or(style.grid_columns.max(1), |c| c.tracks.len());
                 let equal_width = ((inner_avail_w - style.column_gap * (cols - 1) as f32) / cols as f32).max(32.);
                 let justify_items = style.properties.get("justify-items").map_or("normal", String::as_str);
@@ -1161,28 +1163,41 @@ fn layout_node(
                     let assigned = (!is_oof && !vertical && cs.width.is_none() && cs.width_pct.is_none()
                         && !matches!(align, "normal" | "stretch" | "legacy"))
                         .then(|| (intrinsic[&child].shrink_to_fit((cell_avail_w - margins.horizontal()).max(0.)), None));
+                    let stretchable = !is_oof && !vertical && cs.height.is_none() && cs.height_pct.is_none()
+                        && !cs.auto_margins[0] && !cs.auto_margins[2]
+                        && cs.properties.get("height").is_none_or(|v| v == "auto")
+                        && match item_alignment(Some(cs), style) {
+                            "stretch" => true,
+                            "normal" => !matches!(tree.get(child).unwrap().tag_name.as_str(),
+                                "img" | "canvas" | "video" | "iframe" | "svg" | "object" | "embed"),
+                            _ => false,
+                        };
+                    let nested = stretchable && (cs.display == Display::Grid && !cs.has_vertical_writing_mode()
+                        || cs.display == Display::Flex && (cs.flex_direction == FlexDirection::Row) != cs.has_vertical_writing_mode());
                     let cached = pass.intrinsic_heights.get(&child).filter(|m| m.available == cell_avail_w).copied();
                     let (mut child_rect, content) = if let Some(m) = cached {
                         let relative = cs.position == Position::Relative;
                         let dx = margins.left + if relative { cs.left.unwrap_or(0.) } else { 0. };
                         let dy = margins.top + if relative { cs.top.unwrap_or(0.) } else { 0. };
                         (Rect {x: cell_x + dx, y: row_y + dy, width: m.width, height: m.height}, m.content)
-                    } else { layout_node(
-                        tree,
-                        child,
-                        cell_x,
-                        if is_oof { inner_y } else { row_y },
-                        cell_avail_w,
-                        assigned,
-                        intrinsic,
-                        styles,
-                        boxes,
-                        positioned_nodes,
-                        pass,
-                    ) };
+                    } else if measuring && !is_oof && cs.display != Display::Table && let Some(h) = cs.height {
+                        // The width is already assigned to the measured grid.
+                        // Only this item's outer height can affect its row.
+                        let edges = cs.layout_padding().vertical() + cs.border.vertical();
+                        (Rect { height: cs.clamp_height(cs.outer_size(h, edges), edges), ..Rect::default() }, 0.)
+                    } else {
+                        let previous = pass.measuring_item;
+                        if nested { pass.measuring_item = Some(child); }
+                        let measured = layout_node(
+                            tree, child, cell_x, if is_oof { inner_y } else { row_y }, cell_avail_w,
+                            assigned, intrinsic, styles, boxes, positioned_nodes, pass,
+                        );
+                        pass.measuring_item = previous;
+                        measured
+                    };
                     if !is_oof {
                         let mut origin_x = cell_x;
-                        if !vertical && (is_rtl || align != "normal" || cs.auto_margins[3]) {
+                        if !measuring && !vertical && (is_rtl || align != "normal" || cs.auto_margins[3]) {
                             let dx = grid::justify_offset(cs, area_width - margins.horizontal() - child_rect.width, align, safe, is_rtl);
                             if dx != 0. {
                                 if cached.is_none() { shift_subtree(tree, child, dx, 0., boxes); }
@@ -1190,17 +1205,14 @@ fn layout_node(
                                 child_rect.x += dx;
                             }
                         }
-                        if !vertical && cs.height.is_none() && cs.height_pct.is_none()
-                            && cs.properties.get("height").is_none_or(|v| v == "auto")
-                            && !cs.auto_margins[0] && !cs.auto_margins[2]
-                        {
-                            let align = item_alignment(Some(cs), style);
-                            if align == "stretch" || align == "normal" && !matches!(tree.get(child).unwrap().tag_name.as_str(),
-                                "img" | "canvas" | "video" | "iframe" | "svg" | "object" | "embed")
-                            {
+                        if stretchable {
+                            let natural = IntrinsicHeight {available: cell_avail_w, width: child_rect.width, height: child_rect.height, content};
+                            if (measuring || nested) && cached.is_none() {
+                                pass.intrinsic_heights.insert(child, natural);
+                            }
+                            if !measuring {
                                 stretch.push(grid::StretchItem {
-                                    id: child, origin: (origin_x, row_y), cached: cached.is_some(),
-                                    natural: IntrinsicHeight { available: cell_avail_w, width: child_rect.width, height: child_rect.height, content },
+                                    id: child, origin: (origin_x, row_y), cached: cached.is_some() || nested, natural,
                                 });
                             }
                         }
@@ -1219,6 +1231,7 @@ fn layout_node(
                 }
                 grid::stretch_row(&mut stretch, row_h, tree, intrinsic, styles, boxes, positioned_nodes, pass);
                 if let Some(columns) = columns { pass.columns.insert(node_id, columns); }
+                else { pass.columns.remove(&node_id); }
             } else {
                 // Flow layout: inline/inline-block children share lines until wrap; block children stack vertically
                 let mut line_x = inner_x;

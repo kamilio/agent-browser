@@ -177,6 +177,35 @@ pub(super) fn justify_offset(
     if right { free } else { 0. }
 }
 
+// A grid template can be shared by many elements in one page. Viewport units
+// are constant for the pass; available width, gap and font size can vary.
+#[derive(Default)]
+pub(super) struct TrackCache {
+    templates: BTreeMap<String, ([u32; 3], Option<std::sync::Arc<Columns>>)>,
+}
+
+impl TrackCache {
+    pub(super) fn resolve(
+        &mut self,
+        template: &str,
+        width: f32,
+        gap: f32,
+        font: f32,
+        viewport: (f32, f32),
+    ) -> Option<std::sync::Arc<Columns>> {
+        let inputs = [width.to_bits(), gap.to_bits(), font.to_bits()];
+        if let Some((prior, columns)) = self.templates.get(template)
+            && *prior == inputs
+        {
+            return columns.clone();
+        }
+        let columns = resolve(template, width, gap, font, viewport).map(std::sync::Arc::new);
+        self.templates
+            .insert(template.to_owned(), (inputs, columns.clone()));
+        columns
+    }
+}
+
 pub(super) fn resolve(
     template: &str,
     width: f32,

@@ -193,14 +193,14 @@ pub(super) fn layout(
             (parent.clamp_height(natural + edges, edges) - edges).max(0.)
         }
     });
-    let lines = resolve_lines(&children, &inputs, parent, height, gap, false, reverse);
+    let lines = resolve_lines(&inputs, parent, height, gap, false, reverse);
     let mut line_widths = Vec::new();
     let mut total = 0.;
     if wraps {
         for line in &lines {
             let w = line
                 .iter()
-                .map(|(_, i)| {
+                .map(|i| {
                     let (_, w, margin) = measured[i.index];
                     w + margin
                 })
@@ -223,7 +223,8 @@ pub(super) fn layout(
         } else {
             offset
         };
-        for (child, item) in items {
+        for item in items {
+            let child = children[item.index];
             let cs = styles.get(&child);
             let m = cs.map(|s| s.layout_margin()).unwrap_or_default();
             let (prior_box, item_w, _) = measured[item.index];

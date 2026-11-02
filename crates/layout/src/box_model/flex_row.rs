@@ -2,6 +2,16 @@
 //! item at the cross size assigned to its line.
 use super::*;
 
+// Move the measured lines into the final pass if their available width holds.
+// Percentage heights and out-of-flow anchors require a fresh pass.
+pub(super) struct MeasuredLines {
+    width: f32,
+    children: Vec<NodeId>,
+    lines: Vec<Vec<crate::FlexLineResolvedItem>>,
+    heights: Vec<f32>,
+    natural: f32,
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn layout(
     tree: &DocumentTree,
@@ -23,12 +33,22 @@ pub(super) fn layout(
     } else {
         (style.row_gap, style.column_gap)
     };
-    let children = crate::flex_layout::ordered_items(tree, id, styles, |child| {
-        layout_node(
-            tree, child, x, y, width, None, intrinsic, styles, boxes, positioned, pass,
-        );
-    });
-    let lines = resolve_rows(&children, style, width, styles, intrinsic, reverse_x, gap);
+    let previous = pass.measured_lines.remove(&id).filter(|r| r.width == width);
+    let reused = previous.is_some();
+    let mut has_anchors = false;
+    let (children, lines, mut heights, mut natural) = if let Some(r) = previous {
+        (r.children, r.lines, r.heights, r.natural)
+    } else {
+        let children = crate::flex_layout::ordered_items(tree, id, styles, |child| {
+            has_anchors = true;
+            layout_node(
+                tree, child, x, y, width, None, intrinsic, styles, boxes, positioned, pass,
+            );
+        });
+        let lines = resolve_rows(&children, style, width, styles, intrinsic, reverse_x, gap);
+        let gaps = cross_gap * lines.len().saturating_sub(1) as f32;
+        (children, lines, Vec::new(), gaps)
+    };
     let edges = style.layout_padding().vertical() + style.border.vertical();
     let definite = definite.map(|h| (style.clamp_height(h, edges) - edges).max(0.));
     let single = definite.filter(|_| !wraps(style));
@@ -44,13 +64,15 @@ pub(super) fn layout(
             .or_else(|| s.height_pct.zip(definite).map(|(p, h)| h * p / 100.))
             .map(|h| s.outer_size(h, s.layout_padding().vertical() + s.border.vertical()))
     };
-    let mut heights = Vec::new();
     let mut measured = Vec::new();
-    let mut natural = cross_gap * lines.len().saturating_sub(1) as f32;
-    if single.is_none() {
+    if single.is_some() {
+        natural = 0.;
+    }
+    if single.is_none() && !reused {
         for items in &lines {
             let mut height: f32 = 0.;
-            for &(child, item) in items {
+            for item in items {
+                let child = children[item.index];
                 let cs = styles.get(&child);
                 let m = cs.map(|s| s.layout_margin()).unwrap_or_default();
                 let w = item.border_box_size as f32;
@@ -75,14 +97,14 @@ pub(super) fn layout(
                             && (s.flex_direction == FlexDirection::Row)
                                 != s.has_vertical_writing_mode()
                     });
-                    let previous = pass.measuring_row;
+                    let previous = pass.measuring_item;
                     if row {
-                        pass.measuring_row = Some(child);
+                        pass.measuring_item = Some(child);
                     }
                     let (r, content) = layout_node(
                         tree,
                         child,
-                        item_x(&item, m.left),
+                        item_x(item, m.left),
                         y,
                         width,
                         Some((w, None)),
@@ -92,8 +114,10 @@ pub(super) fn layout(
                         positioned,
                         pass,
                     );
-                    pass.measuring_row = previous;
-                    if tree.get(child).is_ok_and(|n| !n.children.is_empty()) {
+                    pass.measuring_item = previous;
+                    if (!row || !pass.measured_lines.contains_key(&child))
+                        && tree.get(child).is_ok_and(|n| !n.children.is_empty())
+                    {
                         pass.intrinsic_heights.insert(
                             child,
                             IntrinsicHeight {
@@ -116,7 +140,19 @@ pub(super) fn layout(
             natural += height;
         }
     }
-    if pass.measuring_row == Some(id) && single.is_none() {
+    if pass.measuring_item == Some(id) && single.is_none() {
+        if !has_anchors && !pass.percentage_height_ancestors.contains(&id) {
+            pass.measured_lines.insert(
+                id,
+                MeasuredLines {
+                    width,
+                    children,
+                    lines,
+                    heights,
+                    natural,
+                },
+            );
+        }
         return (x + width, natural);
     }
     let cross =
@@ -137,7 +173,8 @@ pub(super) fn layout(
         } else {
             cursor
         };
-        for &(child, item) in items {
+        for item in items {
+            let child = children[item.index];
             let cs = styles.get(&child);
             let m = cs.map(|s| s.layout_margin()).unwrap_or_default();
             let assigned = cs.and_then(|s| {
@@ -161,7 +198,7 @@ pub(super) fn layout(
                     layout_node(
                         tree,
                         child,
-                        item_x(&item, m.left),
+                        item_x(item, m.left),
                         line_y,
                         width,
                         Some((item.border_box_size as f32, assigned)),
