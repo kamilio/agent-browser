@@ -517,10 +517,10 @@ fn stacking_paint_order(
     root: NodeId,
     styles: &BTreeMap<NodeId, ComputedStyle>,
 ) -> Vec<NodeId> {
-    let mut pending = vec![(root, Vec::<(i32, usize)>::new())];
+    let mut pending = vec![(root, Vec::<(i64, usize)>::new(), None)];
     let mut entries = Vec::new();
     let mut tree_order = 0usize;
-    while let Some((id, mut context)) = pending.pop() {
+    while let Some((id, mut context, mut positioned_group)) = pending.pop() {
         let Ok(node) = tree.get(id) else { continue };
         let index = tree_order;
         tree_order += 1;
@@ -555,21 +555,30 @@ fn stacking_paint_order(
                     .is_some_and(|value| value == "isolate");
             let mut key;
             if creates_context {
-                context.push((if positioned_z { z.unwrap() } else { 0 }, index));
+                // In-flow content occupies level 0; positioned auto and z-index:0
+                // share the following level, in tree order.
+                let z = if positioned_z { i64::from(z.unwrap()) } else { 0 };
+                context.push((if z < 0 { z } else { z + 1 }, index));
+                positioned_group = None;
                 key = context.clone();
-                key.push((i32::MIN, 0));
+                key.push((i64::MIN, 0));
             } else {
+                // A positioned auto box paints its in-flow subtree together, but
+                // descendant stacking contexts still belong to the real parent.
+                if style.position != Position::Static { positioned_group = Some(index); }
                 key = context.clone();
+                if let Some(group) = positioned_group { key.push((1, group)); }
                 key.push((0, index));
             }
             entries.push((key, id));
         } else if node.kind.is_text() {
             let mut key = context.clone();
+            if let Some(group) = positioned_group { key.push((1, group)); }
             key.push((0, index));
             entries.push((key, id));
         }
         for &child in node.children.iter().rev() {
-            pending.push((child, context.clone()));
+            pending.push((child, context.clone(), positioned_group));
         }
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));

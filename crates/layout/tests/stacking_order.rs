@@ -58,3 +58,10 @@ fn z_index_on_an_ordinary_static_block_does_not_create_a_context() {
         [255, 0, 0, 255],
     );
 }
+
+#[test]
+fn positioned_auto_paints_above_flow_without_trapping_positioned_descendants() {
+    let html = "<body style='margin:0'><div style='position:absolute;width:80px;height:80px;background:red'><div id='inside' style='width:80px;height:80px;background:blue'></div><div id='raised' style='position:absolute;left:0;top:0;width:20px;height:20px;background:green;z-index:2'></div></div><div style='width:80px;height:80px;background:white'></div><div style='position:absolute;left:0;top:0;width:20px;height:20px;background:black;z-index:1'></div></body>";
+    assert_top(html, "#inside", (40, 40), [0, 0, 255, 255]);
+    assert_top(html, "#raised", (10, 10), [0, 128, 0, 255]);
+}
