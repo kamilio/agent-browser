@@ -702,6 +702,13 @@
   per gallery (explicit and implicit grid tracks), median resize, recascade,
   pointer dispatch and canvas fill times held steady. All 67 offline media checks,
   two Rust Zoom shell tests and 11 viewport tests passed.
+  Visibility and opacity (`f08f6fa5`, `2bb881dc`) pass all 21 checkVisibility
+  cases. Across 408 static CSS pages, passes rose from 2,620 to 2,708/4,969
+  with no losses; exact pixel matches rose from 305 to 306/539, none lost.
+  In 21 paired gallery runs, resize, recascade, hit testing and canvas fills
+  had zero median change. All 67 offline Zoom media checks, two Rust Zoom
+  shell tests and 11 viewport tests passed. Offscreen auto containment still
+  sizes the inline-size containment probe at 500 px wide instead of 123 px.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
