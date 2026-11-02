@@ -433,6 +433,15 @@
   (30.8→26.4 with a fresh computed style each time). Offline Zoom/media and
   screenshot checks passed. Subgrid, intrinsic tracks, vertical grids, web fonts,
   full WPT, broader performance and live Zoom remain open.
+  Prototype `e999425` exposes editable CSSFontFaceRule descriptors. Against
+  `f2b4a18d`, 12 offline font pages rose from 0 to 247/248 assertions; the
+  remaining case expects both identical 20deg oblique angles to be serialized.
+  Related CSSOM tests rose from 188 to 194/304; AudioBuffer held at 133/138.
+  In 63 paired release runs, 16-tile resizes held near 19.9 ms and stereo PCM
+  writes fell from 123.5 to 107.9 ms with the typed-array length change `4c35d53`.
+  Three offline Zoom page checks and 66 media checks passed; two socket checks
+  did not run successfully. Reference Chrome aborted on about:blank. Font
+  fetching, document.fonts.ready, full WPT, broad performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
