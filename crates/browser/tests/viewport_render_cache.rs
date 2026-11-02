@@ -189,6 +189,21 @@ fn inline_edit_recomputes_percentage_spacing_in_resized_sibling() {
 }
 
 #[test]
+fn repeated_grid_templates_use_their_own_width_gap_and_font() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content("<style>main{display:grid;grid-template-columns:2em 1fr;width:100px;gap:4px;font-size:10px}#other{width:160px;font-size:15px;gap:10px}</style><main><b></b><b></b></main><main id=other><b></b><b></b></main>").unwrap();
+    assert_eq!(
+        page.evaluate(r#"
+            const widths = () => Array.from(document.querySelectorAll('b'), el => el.offsetWidth).join(',');
+            const initial = widths();
+            document.querySelector('main').style.fontSize = '12px';
+            [initial,widths()].join(';')
+        "#).unwrap(),
+        "20,76,30,120;24,72,30,120"
+    );
+}
+
+#[test]
 fn inline_custom_property_changes_cross_only_inheriting_subtrees() {
     let page = agent_browser::PlaywrightBrowser::launch().new_page();
     page.set_content("<style>b{display:block;width:var(--size)}</style><main style='--size:10px'><section><b></b></section><aside style='--size:20px'><section><b></b></section></aside></main>").unwrap();

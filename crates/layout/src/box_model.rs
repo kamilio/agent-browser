@@ -1160,9 +1160,22 @@ fn layout_node(
                         .filter(|v| *v != "auto").map_or(justify_items, String::as_str);
                     let safe = align.starts_with("safe ");
                     let align = align.trim_start_matches("unsafe ").trim_start_matches("safe ");
-                    let assigned = (!is_oof && !vertical && cs.width.is_none() && cs.width_pct.is_none()
-                        && !matches!(align, "normal" | "stretch" | "legacy"))
-                        .then(|| (intrinsic[&child].shrink_to_fit((cell_avail_w - margins.horizontal()).max(0.)), None));
+                    let auto_width = !is_oof && !vertical && cs.width.is_none() && cs.width_pct.is_none();
+                    let room = (cell_avail_w - margins.horizontal()).max(0.);
+                    let assigned = if auto_width && !matches!(align, "normal" | "stretch" | "legacy") {
+                        Some((intrinsic[&child].shrink_to_fit(room), None))
+                    } else if auto_width && matches!(cs.display, Display::Inline | Display::InlineBlock)
+                        && !cs.auto_margins[1] && !cs.auto_margins[3]
+                        && (align == "stretch" || !matches!(tree.get(child).unwrap().tag_name.as_str(),
+                            "img" | "canvas" | "video" | "audio" | "iframe" | "input" | "object" | "embed" | "svg"))
+                    {
+                        // An in-flow inline grid item is blockified. Its automatic
+                        // width fills the track under normal/stretch alignment.
+                        let edges = cs.layout_padding().horizontal() + cs.border.horizontal();
+                        let w = room.min(cs.max_width.map_or(f32::INFINITY, |v| cs.outer_size(v, edges)))
+                            .max(cs.outer_size(cs.min_width, edges));
+                        Some((w, None))
+                    } else { None };
                     let stretchable = !is_oof && !vertical && cs.height.is_none() && cs.height_pct.is_none()
                         && !cs.auto_margins[0] && !cs.auto_margins[2]
                         && cs.properties.get("height").is_none_or(|v| v == "auto")
