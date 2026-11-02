@@ -556,6 +556,15 @@
   native media integration and 66 isolated Zoom checks passed. In-page medians
   (ms) were PCM 2.33→2.33, sine 1.67→1.67, gallery writes 2.00→2.00 and tone
   capture 30.00→28.33. End-to-end gallery time rose from 18.99 to 20.48 ms.
+  At `77b6283`, all eight Biquad modes and both IIR comparisons pass; the same
+  offline corpus improved from 92/123 to 107/123 pages (1900/1984 assertions).
+  Biquad linear ramps and parameter changes during offline suspension remain open.
+  The modulation fixture reads a detached buffer view in its reference calculation;
+  reacquiring the view in a diagnostic copy made that comparison pass.
+  All 35 audio lifecycle, 13 native media integration and 66 isolated Zoom checks
+  passed. In 15 pinned groups of four release runs, median ms were tone capture
+  39.3→37.6, PCM 15.2→14.8, sine 10.0→10.0 and gallery 11.4→11.4;
+  end-to-end gallery time was 71.91→71.80 ms on this workload.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
