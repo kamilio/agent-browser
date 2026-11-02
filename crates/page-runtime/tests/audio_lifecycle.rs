@@ -673,3 +673,28 @@ fn stereo_pan_combines_automation_and_connected_control_samples() {
         "ok"
     );
 }
+
+#[test]
+fn playback_completion_uses_acquired_duration_for_immediate_and_future_starts() {
+    let mut page = page();
+    page.evaluate(r#"
+        const c = new AudioContext({sampleRate: 16000});
+        const b = c.createBuffer(1, 1600, 16000);
+        Object.defineProperty(b, 'duration', { get() { throw Error('consulted page duration'); } });
+        globalThis.completed = [];
+        for (const [name, when] of [['now', 0], ['later', c.currentTime + 0.5]]) {
+            const s = new AudioBufferSourceNode(c, {buffer: b});
+            s.onended = () => completed.push(name);
+            s.start(when);
+        }
+    "#, "schedule.js", Duration::from_secs(2)).unwrap();
+    for (advance, expected) in [(250, "now"), (500, "now,later")] {
+        page.advance_timers(Duration::from_millis(advance), Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(
+            page.evaluate_to_string("completed.join()", "ended.js", Duration::from_secs(2))
+                .unwrap(),
+            expected
+        );
+    }
+}

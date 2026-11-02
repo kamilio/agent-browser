@@ -1967,6 +1967,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     }
     const audioChannel = AudioBuffer.prototype.getChannelData;
+    const audioDuration = Object.getOwnPropertyDescriptor(AudioBuffer.prototype, 'duration').get;
     globalThis.AudioBuffer = AudioBuffer;
 
     function dispatchAudioEnded(source) {
@@ -2434,8 +2435,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 return;
             }
             if (this.#buffer) this.#acquire();
-            const delaySec = Math.max(0, when - this.context.currentTime);
-            const durSec = (this.buffer && Number(this.buffer.duration) > 0) ? Number(this.buffer.duration) : 0.05;
+            const delaySec = when === 0 ? 0 : Math.max(0, when - this.context.currentTime);
+            const durSec = this.#buffer ? audioDuration.call(this.#buffer) : 0.05;
             // Completion follows the audio clock for every document, including
             // the meeting source and its separate recording target.
             const totalMs = Math.max(1, Math.round((delaySec + durSec) * 1000));
