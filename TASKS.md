@@ -462,6 +462,16 @@
   54.5→52.0, ordinary array reads 31.0→26.0 and byte reads 32.5→25.5.
   Three offline Zoom page tests and 66 media checks passed. Live Zoom on this
   build, font shaping/paint, full WPT and broader performance remain unverified.
+  Dedicated workers now own a font set and resolve font URLs against their script
+  (`9f5191ae`). At `b05966edb`, the two mixed document/worker pages rose from
+  3/28 to 28/28, bringing the 22 font-loading pages to 74/74. All 730 CSS Grid
+  reports and six AudioBuffer reports were unchanged. With `d9b9f07`, 25 groups
+  of four pinned release runs measured 17.0→17.0 ms for gallery resizes and
+  52.5→52.0 ms for stereo PCM; 100 worker echoes held at 46 ms on the harness
+  clock. Three offline Zoom page tests and 66 media checks passed. Reference
+  Chrome still aborts on about:blank (no usable sandbox). Dedicated workers share
+  the page's QuickJS context. Four of the five remaining AudioBuffer assertions
+  reject because AudioBufferSourceNode has no exposed constructor.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
