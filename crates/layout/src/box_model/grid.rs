@@ -172,46 +172,11 @@ pub(super) fn justify_offset(
 
 // A grid template can be shared by many elements in one page. Viewport units
 // are constant for the pass; available width, gap and font size can vary.
-#[derive(Default)]
-pub(super) struct TrackCache {
-    templates: BTreeMap<String, ([u32; 3], Option<std::sync::Arc<Columns>>)>,
-}
+pub(super) type TrackCache = BTreeMap<String, ([u32; 3], std::sync::Arc<Columns>)>;
 
-impl TrackCache {
-    pub(super) fn resolve(
-        &mut self,
-        template: &str,
-        width: f32,
-        gap: f32,
-        font: f32,
-        viewport: (f32, f32),
-    ) -> Option<std::sync::Arc<Columns>> {
-        let inputs = [width.to_bits(), gap.to_bits(), font.to_bits()];
-        if let Some((prior, columns)) = self.templates.get(template)
-            && *prior == inputs
-        {
-            return columns.clone();
-        }
-        let columns = resolve(template, width, gap, font, viewport).map(std::sync::Arc::new);
-        self.templates
-            .insert(template.to_owned(), (inputs, columns.clone()));
-        columns
-    }
-}
-
-pub(super) fn resolve(
-    template: &str,
-    width: f32,
-    gap: f32,
-    font: f32,
-    viewport: (f32, f32),
-) -> Option<Columns> {
-    let (definitions, lines, fit) = template_tracks(template, Some(width), gap, font, viewport)?;
-    if !fit.is_empty() {
-        return None;
-    }
-    let definitions: Vec<_> = definitions
-        .into_iter()
+fn simple_track_sizes(tracks: &[Track], width: f32, gap: f32) -> Option<Vec<GridResolvedTrack>> {
+    let definitions: Vec<_> = tracks
+        .iter()
         .map(|t| match (t.min, t.max) {
             (Breadth::Length(a), Breadth::Length(b)) if a == b => {
                 Some(GridTrackDefinition::Fixed(a.into()))
@@ -220,11 +185,7 @@ pub(super) fn resolve(
             _ => None,
         })
         .collect::<Option<_>>()?;
-    Some(Columns {
-        subgrid: false,
-        tracks: resolve_grid_tracks(&definitions, width.into(), gap.into()).ok()?,
-        lines,
-    })
+    resolve_grid_tracks(&definitions, width.into(), gap.into()).ok()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1039,7 +1000,7 @@ pub(super) fn row_contribution(
 
 // Place items before sizing intrinsic and implicit columns: unlike lanes, an
 // auto-placed item contributes only to the columns it actually occupies.
-pub(super) fn item_columns(
+fn item_columns(
     tree: &DocumentTree,
     plan: Option<&super::grid_placement::Placement>,
     children: &[NodeId],
@@ -1048,7 +1009,8 @@ pub(super) fn item_columns(
     styles: &BTreeMap<NodeId, ComputedStyle>,
     intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     viewport: (f32, f32),
-) -> Option<Columns> {
+    cache: &mut TrackCache,
+) -> Option<std::sync::Arc<Columns>> {
     let template = s
         .properties
         .get("grid-template-columns")
@@ -1069,7 +1031,32 @@ pub(super) fn item_columns(
         })
     };
     let (mut tracks, mut lines, fit) = if let Some(v) = template {
-        template_tracks(v, Some(width), s.column_gap, s.font_size, viewport)?
+        let inputs = [
+            width.to_bits(),
+            s.column_gap.to_bits(),
+            s.font_size.to_bits(),
+        ];
+        if plan.is_none()
+            && let Some((prior, columns)) = cache.get(v)
+            && inputs == *prior
+        {
+            return Some(columns.clone());
+        }
+        let (defs, lines, fit) =
+            template_tracks(v, Some(width), s.column_gap, s.font_size, viewport)?;
+        if plan.is_none()
+            && fit.is_empty()
+            && let Some(tracks) = simple_track_sizes(&defs, width, s.column_gap)
+        {
+            let columns = std::sync::Arc::new(Columns {
+                subgrid: false,
+                tracks,
+                lines,
+            });
+            cache.insert(v.clone(), (inputs, columns.clone()));
+            return Some(columns);
+        }
+        (defs, lines, fit)
     } else {
         Default::default()
     };
@@ -1158,11 +1145,11 @@ pub(super) fn item_columns(
         s.column_gap,
         align,
     );
-    Some(Columns {
+    Some(std::sync::Arc::new(Columns {
         subgrid: false,
         tracks,
         lines,
-    })
+    }))
 }
 
 pub(super) fn distribute_spans(
@@ -1387,30 +1374,18 @@ pub(super) fn layout(
             }
         }
     }
-    let mut columns = subcols.clone().or_else(|| {
-        style
-            .properties
-            .get("grid-template-columns")
-            .filter(|_| !vertical && plan.is_none())
-            .and_then(|raw| {
-                pass.tracks.resolve(
-                    raw,
-                    inner_avail_w,
-                    style.column_gap,
-                    style.font_size,
-                    pass.viewport,
-                )
-            })
-    });
-    if columns.is_none()
-        && !vertical
-        && (plan.is_some()
-            || style.properties.get("grid-auto-columns").is_some()
-            || style
-                .properties
-                .get("grid-template-columns")
-                .is_some_and(|s| s != "none"))
-        && let Some(sized) = item_columns(
+    let columns = subcols.clone().or_else(|| {
+        if vertical
+            || plan.is_none()
+                && style.properties.get("grid-auto-columns").is_none()
+                && style
+                    .properties
+                    .get("grid-template-columns")
+                    .is_none_or(|v| v == "none")
+        {
+            return None;
+        }
+        item_columns(
             tree,
             plan.as_ref(),
             &node.children,
@@ -1419,10 +1394,9 @@ pub(super) fn layout(
             styles,
             intrinsic,
             pass.viewport,
+            &mut pass.tracks,
         )
-    {
-        columns = Some(std::sync::Arc::new(sized));
-    }
+    });
     let cols = columns
         .as_ref()
         .map_or(style.grid_columns.max(1), |c| c.tracks.len());
