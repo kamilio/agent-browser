@@ -272,6 +272,7 @@ pub(super) fn scroll_direction(s: &ComputedStyle) -> (bool, bool) {
 }
 
 pub(super) fn specified_overflow_axes(s: &ComputedStyle) -> (&str, &str) {
+    if !s.properties.has_overflow { return ("visible", "visible"); }
     let mut shorthand = s
         .properties
         .get("overflow")
@@ -286,7 +287,7 @@ pub(super) fn specified_overflow_axes(s: &ComputedStyle) -> (&str, &str) {
     (x,y)
 }
 
-pub(super) fn overflow_axes(s: &ComputedStyle) -> (&str, &str) {
+pub(crate) fn overflow_axes(s: &ComputedStyle) -> (&str, &str) {
     let (x,y) = specified_overflow_axes(s);
     let compute = |a, b| {
         if !matches!(b, "visible" | "clip") {

@@ -145,6 +145,20 @@ pub(super) fn layout_positioned(
             && style.display != Display::Table
             && (align == "stretch" || matches!(align, "auto" | "normal") && !transfer)
     };
+    let anchor = boxes[&id];
+    let stretch_basis = |extent: f32, start: Option<f32>, end: Option<f32>, static_start: f32| {
+        extent - if start.is_none() && end.is_none() {
+            static_start
+        } else {
+            start.unwrap_or(0.) + end.unwrap_or(0.)
+        }
+    };
+    let sw = stretch_basis(cb.width, left, right, anchor.x - cb.x);
+    let sh = stretch_basis(cb.height, top, bottom, anchor.y - cb.y);
+    let stretched = |name: &str| style.properties.has_stretch_size
+        && style.properties.get(name).is_some_and(|v| v.eq_ignore_ascii_case("stretch"));
+    let stretch_w = (sw - margin.horizontal()).max(ew);
+    let stretch_h = (sh - margin.vertical()).max(eh);
     let room =
         (cb.width - left.unwrap_or(0.) - right.unwrap_or(0.) - ml.unwrap_or(0.) - mr.unwrap_or(0.))
             .max(0.);
@@ -152,6 +166,7 @@ pub(super) fn layout_positioned(
         .height
         .or_else(|| style.height_pct.map(|p| cb.height * p / 100.))
         .map(|h| style.outer_size(h, eh))
+        .or_else(|| stretched("height").then_some(stretch_h))
         .or_else(|| {
             stretches(true).then_some(
                 (cb.height - top? - bottom? - mt.unwrap_or(0.) - mb.unwrap_or(0.)).max(eh),
@@ -163,7 +178,9 @@ pub(super) fn layout_positioned(
         .or_else(|| style.width_pct.map(|p| cb.width * p / 100.))
         .map(|w| style.outer_size(w, ew))
         .unwrap_or_else(|| {
-            if let Some((r, h)) = intrinsic[&id].ratio.zip(height) {
+            if stretched("width") {
+                stretch_w
+            } else if let Some((r, h)) = intrinsic[&id].ratio.zip(height) {
                 r.width(h, ew, eh)
             } else if left.is_some() && right.is_some() && stretches(false) {
                 room.max(ew)
@@ -171,6 +188,8 @@ pub(super) fn layout_positioned(
                 intrinsic[&id].shrink_to_fit(room)
             }
         });
+    if stretched("max-width") { width = width.min(stretch_w); }
+    if stretched("min-width") { width = width.max(stretch_w); }
     if let Some(max) = style.max_width {
         width = width.min(style.outer_size(max, ew));
     }
@@ -197,7 +216,6 @@ pub(super) fn layout_positioned(
         .ok()
         .map(|s| s.offset as f32)
     };
-    let anchor = boxes[&id];
     let x = axis(false, width).map_or(anchor.x + ml.unwrap_or(0.), |dx| cb.x + dx);
     let y = axis(true, height.unwrap_or(0.)).map_or(anchor.y + mt.unwrap_or(0.), |dy| cb.y + dy);
     let (r, _) = layout_node(
@@ -205,8 +223,8 @@ pub(super) fn layout_positioned(
         id,
         x,
         y,
-        cb.width,
-        None,
+        if style.properties.has_stretch_size { sw } else { cb.width },
+        style.properties.has_stretch_size.then_some(sh),
         Some((width, height)),
         intrinsic,
         styles,

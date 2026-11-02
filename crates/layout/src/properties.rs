@@ -8,6 +8,8 @@ pub struct StyleProperties {
     ordinary: BTreeMap<String, String>,
     pub(crate) percentage_spacing: Option<Box<crate::style::PercentageSpacing>>,
     pub(crate) used_spacing: u8,
+    pub(crate) has_stretch_size: bool,
+    pub(crate) has_overflow: bool,
     custom: Arc<BTreeMap<String, String>>,
 }
 
@@ -32,6 +34,7 @@ impl StyleProperties {
             }
             Arc::make_mut(&mut self.custom).insert(name, value)
         } else {
+            self.has_overflow |= matches!(name.as_str(), "overflow" | "overflow-x" | "overflow-y");
             self.ordinary.insert(name, value)
         }
     }
@@ -82,6 +85,8 @@ impl StyleProperties {
             custom: parent.custom.clone(),
             percentage_spacing: None,
             used_spacing: 0,
+            has_stretch_size: false,
+            has_overflow: false,
         }
     }
 }

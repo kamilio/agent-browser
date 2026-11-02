@@ -470,7 +470,8 @@ impl ComputedStyle {
             "max-inline-size" => ("max-width", "max-height"),
             "max-block-size" => ("max-height", "max-width"),
             "margin-inline-start" | "margin-inline-end" | "margin-block-start" | "margin-block-end"
-            | "padding-inline-start" | "padding-inline-end" | "padding-block-start" | "padding-block-end" => {
+            | "padding-inline-start" | "padding-inline-end" | "padding-block-start" | "padding-block-end"
+            | "inset-inline-start" | "inset-inline-end" | "inset-block-start" | "inset-block-end" => {
                 let mode = self.properties.get("writing-mode").map(String::as_str).unwrap_or("horizontal-tb");
                 let block = name.contains("-block-");
                 let rtl = self.properties.get("direction").is_some_and(|v| v == "rtl");
@@ -480,7 +481,7 @@ impl ComputedStyle {
                     if rtl { 1 } else { 3 }
                 } else if rtl != (mode == "sideways-lr") { 2 } else { 0 };
                 let side = if name.ends_with("-end") { (start + 2) % 4 } else { start };
-                return if name.starts_with("margin-") { MARGINS[side] } else { PADDINGS[side] };
+                return if name.starts_with("margin-") { MARGINS[side] } else if name.starts_with("padding-") { PADDINGS[side] } else { ["top", "right", "bottom", "left"][side] };
             }
             _ => return name,
         };
@@ -1746,6 +1747,27 @@ fn cascade_declarations(
         if !important && important_props.contains(prop) {
             return;
         }
+        if matches!(prop, "inset-inline" | "inset-block") {
+            let resolved;
+            let val = if val.contains("var(") {
+                resolved = resolve_css_variables(val, style.properties.custom());
+                resolved.as_str()
+            } else { val };
+            let mut parts = box_components(val);
+            let Some(start) = parts.next() else { return };
+            let end = parts.next().unwrap_or(start);
+            if parts.next().is_some() { return; }
+            let keys = if prop == "inset-inline" { ["inset-inline-start", "inset-inline-end"] }
+                       else { ["inset-block-start", "inset-block-end"] };
+            for (key, value) in keys.into_iter().zip([start, end]) {
+                let key = style.physical_property(key);
+                if important || !important_props.contains(key) {
+                    if important { important_props.insert(key); }
+                    apply_declaration_with_viewport(style, parent_style, key, value, viewport_w, viewport_h);
+                }
+            }
+            return;
+        }
         if prop.starts_with("margin") || prop.starts_with("padding") {
             if let Some(sides) = spacing_sides(prop) {
                 let resolved;
@@ -2229,6 +2251,11 @@ fn apply_declaration_with_viewport(
         style.properties.insert(prop.to_owned(), style.color.clone());
         return;
     }
+    if val.eq_ignore_ascii_case("stretch")
+        && matches!(prop, "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height")
+    {
+        style.properties.has_stretch_size = true;
+    }
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {
         "display" => {
@@ -2439,10 +2466,10 @@ fn apply_declaration_with_viewport(
     }
 }
 
-pub(crate) fn box_sides(value: &str) -> Option<[&str; 4]> {
+fn box_components(value: &str) -> impl Iterator<Item = &str> {
     let mut depth = 0;
-    let mut parts = value
-        .split(|c: char| {
+    value
+        .split(move |c: char| {
             if c == '(' {
                 depth += 1;
             }
@@ -2451,7 +2478,11 @@ pub(crate) fn box_sides(value: &str) -> Option<[&str; 4]> {
             }
             depth == 0 && c.is_ascii_whitespace()
         })
-        .filter(|s| !s.is_empty());
+        .filter(|s| !s.is_empty())
+}
+
+pub(crate) fn box_sides(value: &str) -> Option<[&str; 4]> {
+    let mut parts = box_components(value);
     let top = parts.next()?;
     let right = parts.next().unwrap_or(top);
     let bottom = parts.next().unwrap_or(top);

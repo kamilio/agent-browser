@@ -46,7 +46,7 @@ fn float_line_room(
     (left as f32, right as f32, top as f32)
 }
 
-fn flow_root(style: &ComputedStyle) -> bool {
+pub(super) fn flow_root(style: &ComputedStyle) -> bool {
     matches!(
         style.display,
         Display::Flex

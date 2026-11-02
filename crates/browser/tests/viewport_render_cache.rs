@@ -253,3 +253,20 @@ fn stretched_canvas_reflows_its_sibling_without_resizing_its_bitmap() {
         "70,54,30,30,48px,24px,20,10;110,94,50,50,88px,44px,20,10"
     );
 }
+
+#[test]
+fn positioned_stretch_tracks_logical_insets_after_direction_and_width_changes() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content("<style>main{position:relative;width:80px;height:40px;padding:5px}aside{position:absolute;inset-inline:6px 12px;width:stretch;margin:0 2px;border:1px solid}</style><main><aside></aside></main>").unwrap();
+    assert_eq!(
+        page.evaluate(r#"
+            const cb = document.querySelector('main'), item = cb.firstElementChild;
+            const bounds = () => [item.offsetLeft, item.offsetWidth].join(',');
+            const first = bounds();
+            cb.style.direction = 'rtl';
+            cb.style.width = '100px';
+            [first,bounds()].join(';')
+        "#).unwrap(),
+        "8,68;14,88"
+    );
+}

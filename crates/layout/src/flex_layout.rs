@@ -67,6 +67,7 @@ pub(crate) struct IntrinsicWidths {
     pub(crate) media: (f32, f32),
     pub(crate) ratio: Option<AspectRatio>,
     pub(crate) control_width: f32,
+    pub(crate) grid_column_min: f32,
 }
 
 impl IntrinsicWidths {
@@ -136,6 +137,10 @@ pub(crate) fn measure_intrinsic_widths(
                     && (s.flex_direction == FlexDirection::Row) != s.has_vertical_writing_mode()
             });
             let single_row = style.filter(|s| row && height.is_some() && !wraps(s));
+            let auto_column = style.is_some_and(|s| s.display == Display::Grid && s.grid_columns <= 1
+                && !s.has_vertical_writing_mode()
+                && s.properties.get("grid-template-columns").is_none_or(|v| matches!(v.as_str(), "none" | "auto"))
+                && s.properties.get("grid-auto-columns").is_none_or(|v| v == "auto"));
             let mut captions = IntrinsicWidths::default();
             let mut inline_max: f32 = 0.0;
             let pseudo = |pseudo: &str| {
@@ -217,6 +222,17 @@ pub(crate) fn measure_intrinsic_widths(
                     contribution.min = contribution.max;
                 }
                 let margin = cs.map_or(0.0, |s| s.margin.horizontal());
+                // The implicit auto track can exceed its container. Stretch
+                // bounds resolve against the finished track, not during this pass.
+                if auto_column && let Some(item) = cs {
+                    let mut min = if item.width.is_some() { contribution.max } else { contribution.min };
+                    if min + margin > size.grid_column_min
+                        && (item.properties.get("min-width").is_some_and(|v| v != "auto")
+                            || !matches!(crate::box_model::scroll::overflow_axes(item).0, "visible" | "clip")) {
+                        min = item.outer_size(item.min_width, item.padding.horizontal() + item.border.horizontal());
+                    }
+                    size.grid_column_min = size.grid_column_min.max(min + margin);
+                }
                 if cs.is_some_and(|s| s.display == Display::TableCaption)
                     && style.is_some_and(|s| s.display == Display::Table)
                 {
