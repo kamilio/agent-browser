@@ -2212,6 +2212,67 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.AudioParam = AudioParam;
 
+    function filterCoefficients(sequence) {
+        if (sequence === null || (typeof sequence !== 'object' && typeof sequence !== 'function'))
+            throw new TypeError('Expected a sequence of filter coefficients');
+        const values = [];
+        for (const coefficient of sequence) {
+            const value = audioDouble(coefficient);
+            // Finish Web IDL conversion even if the sequence is too long.
+            if (values.length <= 20) values.push(value);
+        }
+        return values;
+    }
+    function polynomialAt(coefficients, x, y) {
+        let real = coefficients[coefficients.length - 1], imag = 0;
+        for (let k = coefficients.length - 2; k >= 0; --k) {
+            const r = x * real - y * imag + coefficients[k];
+            imag = y * real + x * imag;
+            real = r;
+        }
+        return [real, imag];
+    }
+    let iirInfo;
+    class IIRFilterNode extends AudioNode {
+        #feedforward;
+        #feedback;
+        static { iirInfo = node => ({feedforward:node.#feedforward, feedback:node.#feedback}); }
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context, options);
+            const a = filterCoefficients(options?.feedback), b = filterCoefficients(options?.feedforward);
+            if (!a.length || !b.length || a.length > 20 || b.length > 20)
+                throw new DOMException('Expected 1 to 20 filter coefficients', 'NotSupportedError');
+            if (!a[0] || !b.some(v => v !== 0))
+                throw new DOMException('Invalid filter coefficients', 'InvalidStateError');
+            this.#feedback = a;
+            this.#feedforward = b;
+        }
+        get numberOfInputs() { return 1; }
+        get numberOfOutputs() { return 1; }
+        getFrequencyResponse(frequencyHz, magResponse, phaseResponse) {
+            let b = this.#feedforward, a = this.#feedback;
+            const freq = audioSamples(frequencyHz), mag = audioSamples(magResponse), phase = audioSamples(phaseResponse);
+            if (freq.length !== mag.length || freq.length !== phase.length)
+                throw new DOMException('Response lengths must match', 'InvalidAccessError');
+            const scale = a[0];
+            if (scale !== 1) {
+                b = b.map(v => v / scale);
+                a = a.map(v => v / scale);
+            }
+            const nyquist = this.context.sampleRate / 2;
+            for (let i = 0; i < freq.length; ++i) {
+                const f = freq[i];
+                if (!(f >= 0 && f <= nyquist)) { mag[i] = phase[i] = NaN; continue; }
+                const w = -Math.PI * f / nyquist, x = Math.cos(w), y = f === nyquist ? 0 : Math.sin(w);
+                const [br, bi] = polynomialAt(b, x, y), [ar, ai] = polynomialAt(a, x, y);
+                mag[i] = Math.hypot(br, bi) / Math.hypot(ar, ai);
+                const angle = Math.atan2(bi, br) - Math.atan2(ai, ar);
+                phase[i] = angle > Math.PI ? angle - 2*Math.PI : angle < -Math.PI ? angle + 2*Math.PI : angle;
+            }
+        }
+    }
+    globalThis.IIRFilterNode = IIRFilterNode;
     let waveShaperInfo;
     class WaveShaperNode extends AudioNode {
         #curve = null;
@@ -2900,6 +2961,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         createConvolver() { return new ConvolverNode(this); }
         createChannelMerger(numberOfInputs = 6) { return new ChannelMergerNode(this, {numberOfInputs}); }
         createChannelSplitter(numberOfOutputs = 6) { return new ChannelSplitterNode(this, {numberOfOutputs}); }
+        createIIRFilter(feedforward, feedback) {
+            if (!isAudioContext(this)) throw new TypeError('Expected an audio context');
+            return new IIRFilterNode(this, {feedforward:filterCoefficients(feedforward), feedback});
+        }
         createBiquadFilter() {
             const node = new AudioNode(this);
             node.type = 'lowpass';
@@ -3084,6 +3149,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         if (node instanceof GainNode) {
                             addInputs(node.gain, 1);
                             description = {kind:'gain', inputs, ...parameterTimeline(node.gain)};
+                        } else if (node instanceof IIRFilterNode) {
+                            description = {kind:'iir', inputs, ...iirInfo(node)};
                         } else if (node instanceof WaveShaperNode) {
                             description = {kind:'shaper', inputs, ...waveShaperInfo(node)};
                         } else if (node instanceof DelayNode) {

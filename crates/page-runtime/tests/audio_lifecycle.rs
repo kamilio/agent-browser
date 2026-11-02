@@ -1075,3 +1075,32 @@ fn tone_capture_tracks_media_element_destinations_as_they_change() {
     )
     .unwrap();
 }
+
+#[test]
+fn iir_snapshots_iterables_and_preserves_double_precision_feedback() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(1, 257, 16000);
+        const feedback = [1, -0.99999999], calls = [];
+        function* coefficients(tag, values) { calls.push(tag); yield* values; }
+        const f = c.createIIRFilter(coefficients('b', [1]), coefficients('a', feedback));
+        if (calls.join() !== 'b,a') throw Error('argument conversion order');
+        feedback[1] = 0;
+        const mag = new Float32Array(1);
+        f.getFrequencyResponse(new Float32Array([0]), mag, new Float32Array(1));
+        if (Math.abs(mag[0] - 1e8) > 8) throw Error('DC response: ' + mag[0]);
+        c.createIIRFilter([1e308, 1e308], [1e308]).getFrequencyResponse(
+            new Float32Array([0]), mag, new Float32Array(1));
+        if (mag[0] !== 2) throw Error('scaled DC response: ' + mag[0]);
+        const s = c.createBufferSource(); s.buffer = c.createBuffer(1, 1, c.sampleRate);
+        s.buffer.getChannelData(0)[0] = 1; s.connect(f).connect(c.destination); s.start();
+        c.startRendering().then(b => {
+            if (b.getChannelData(0)[256] !== Math.fround(0.99999999 ** 256)) throw Error('tail');
+        }).then(()=>globalThis.outcome='ok', e=>globalThis.outcome=String(e));
+        "#,
+        "iir.js",
+        Duration::from_secs(2),
+    ).unwrap();
+    assert_eq!(page.evaluate_to_string("outcome", "iir.js", Duration::from_secs(2)).unwrap(), "ok");
+}

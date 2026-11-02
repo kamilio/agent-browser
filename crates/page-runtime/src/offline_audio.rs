@@ -163,6 +163,25 @@ pub(super) fn render<'js>(
                     item.get("discrete")?,
                 )
                 .map_err(error)?,
+            "iir" => {
+                let coeff = |key| -> Result<Vec<f64>> {
+                    let values: Array = item.get(key)?;
+                    if !(1..=20).contains(&values.len()) {
+                        return Err(error("Expected 1 to 20 IIR coefficients".into()));
+                    }
+                    values.iter().collect()
+                };
+                let b = coeff("feedforward")?;
+                let a = coeff("feedback")?;
+                let taps = b.len().max(a.len());
+                remaining = remaining
+                    .checked_sub(
+                        32 * (size_of::<Vec<f64>>() + taps * size_of::<f64>())
+                            + taps * size_of::<(f64, f64)>(),
+                    )
+                    .ok_or_else(|| error("Offline IIR filter exceeds page memory budget".into()))?;
+                graph.create_iir_filter(&b, &a).map_err(error)?
+            }
             "shaper" => {
                 if pcm.len() > 1 {
                     return Err(error("Expected one shaping curve".into()));
@@ -182,7 +201,7 @@ pub(super) fn render<'js>(
         };
         if matches!(
             kind.as_str(),
-            "delay" | "gain" | "stereoPanner" | "convolver" | "shaper" | "destination"
+            "delay" | "gain" | "stereoPanner" | "convolver" | "iir" | "shaper" | "destination"
         ) {
             graph
                 .set_input_channels(id, item.get("count")?, item.get("discrete")?)

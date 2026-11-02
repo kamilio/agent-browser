@@ -312,3 +312,20 @@ fn seek_preserves_the_oversampling_filter_tail_on_each_channel() {
         .fold(0.0f32, f32::max);
     assert!(residual <= f32::EPSILON, "stereo residual: {residual}");
 }
+
+#[test]
+fn seek_reconstructs_separate_iir_tails_after_the_stereo_source_ends() {
+    use agent_browser_media::NativeAudioGraph;
+    let mut graph = NativeAudioGraph::new(8192).unwrap();
+    let source = graph.create_buffer_source().unwrap();
+    graph.set_buffer(source, vec![vec![1.], vec![-0.5]], 8192).unwrap();
+    graph.start(source, 127. / 8192., 0., None).unwrap();
+    let filter = graph.create_iir_filter(&[0.5, 1.], &[2., -1.98]).unwrap();
+    graph.connect(source, filter).unwrap();
+    let tail = graph.render_quantum(filter, 289).unwrap();
+    for i in 0..128 {
+        let expected = ((0.5 + 0.25 * 0.99) * 0.99_f64.powi(161 + i as i32)) as f32;
+        assert_eq!(tail[0][i], expected);
+        assert_eq!(tail[1][i], -0.5 * expected);
+    }
+}

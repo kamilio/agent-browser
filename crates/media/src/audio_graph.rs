@@ -364,6 +364,7 @@ pub enum AudioNodeKind {
     Gain,
     StereoPanner,
     WaveShaper,
+    IirFilter,
     Delay,
     Buffer,
     Destination,
@@ -441,6 +442,7 @@ impl GraphNode {
 struct RenderHistory {
     filters: BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
     waves: BTreeMap<AudioNodeId, (usize, Vec<f64>)>,
+    iir: BTreeMap<AudioNodeId, Vec<Vec<f64>>>,
     shapers: BTreeMap<AudioNodeId, crate::waveshaper::Oversampler>,
     delays: BTreeMap<AudioNodeId, crate::delay::DelayLine>,
 }
@@ -448,6 +450,7 @@ struct RenderHistory {
 pub struct NativeAudioGraph {
     pub sample_rate: u32,
     nodes: BTreeMap<AudioNodeId, GraphNode>,
+    iir_taps: BTreeMap<AudioNodeId, Vec<(f64, f64)>>,
     next_id: u64,
     node_limit: usize,
     edges: usize,
@@ -466,6 +469,7 @@ impl NativeAudioGraph {
         Ok(Self {
             sample_rate,
             nodes: BTreeMap::new(),
+            iir_taps: BTreeMap::new(),
             next_id: 1,
             node_limit,
             edges: 0,
@@ -547,6 +551,28 @@ impl NativeAudioGraph {
         )
     }
 
+    pub fn create_iir_filter(&mut self, b: &[f64], a: &[f64]) -> Result<AudioNodeId, String> {
+        if !(1..=20).contains(&b.len())
+            || !(1..=20).contains(&a.len())
+            || a[0] == 0.
+            || b.iter().all(|v| *v == 0.)
+            || !a.iter().chain(b).all(|v| v.is_finite())
+        {
+            return Err("Invalid IIR filter coefficients".into());
+        }
+        let id = self.alloc_node(AudioNodeKind::IirFilter, None)?;
+        let taps = (0..a.len().max(b.len()))
+            .map(|k| {
+                (
+                    b.get(k).copied().unwrap_or(0.) / a[0],
+                    a.get(k).copied().unwrap_or(0.) / a[0],
+                )
+            })
+            .collect();
+        self.iir_taps.insert(id, taps);
+        Ok(id)
+    }
+
     pub fn create_wave_shaper(
         &mut self,
         curve: Option<Vec<f32>>,
@@ -606,6 +632,7 @@ impl NativeAudioGraph {
             node.kind,
             AudioNodeKind::WaveShaper
                 | AudioNodeKind::Delay
+                | AudioNodeKind::IirFilter
                 | AudioNodeKind::Gain
                 | AudioNodeKind::StereoPanner
                 | AudioNodeKind::Convolver
@@ -675,6 +702,7 @@ impl NativeAudioGraph {
                 node.kind,
                 AudioNodeKind::WaveShaper
                     | AudioNodeKind::Delay
+                    | AudioNodeKind::IirFilter
                     | AudioNodeKind::Gain
                     | AudioNodeKind::StereoPanner
                     | AudioNodeKind::Convolver
@@ -1117,11 +1145,19 @@ impl NativeAudioGraph {
         } else {
             order
                 .iter()
-                .map(|(_, node)| match node.kind {
+                .map(|&(current, node)| match node.kind {
                     AudioNodeKind::WaveShaper
                         if node.oversample != 1 && !node.buffer_channels.is_empty() =>
                     {
                         1
+                    }
+                    AudioNodeKind::IirFilter => {
+                        let taps = &self.iir_taps[&current];
+                        if taps[1..].iter().any(|&(_, a)| a != 0.) {
+                            frame / AUDIO_QUANTUM_FRAMES
+                        } else {
+                            (taps.len() - 1).div_ceil(AUDIO_QUANTUM_FRAMES)
+                        }
                     }
                     AudioNodeKind::Delay => node.delay_blocks(self.sample_rate.into()),
                     AudioNodeKind::Convolver => node.buffer_channels.first().map_or(0, |c| {
@@ -1202,6 +1238,19 @@ impl NativeAudioGraph {
                         .unwrap_or(1)
                         .min(node.max_channels.into())
                 });
+                let width = if node.kind == AudioNodeKind::IirFilter {
+                    history
+                        .iir
+                        .get(&node_id)
+                        .and_then(|channels| {
+                            channels
+                                .iter()
+                                .rposition(|state| state.iter().any(|&x| x != 0.))
+                        })
+                        .map_or(width, |last| width.max(last + 1))
+                } else {
+                    width
+                };
                 silence(width)
             }
         };
@@ -1342,6 +1391,7 @@ impl NativeAudioGraph {
             }
             AudioNodeKind::WaveShaper
             | AudioNodeKind::Delay
+            | AudioNodeKind::IirFilter
             | AudioNodeKind::Gain
             | AudioNodeKind::StereoPanner
             | AudioNodeKind::Destination
@@ -1367,6 +1417,22 @@ impl NativeAudioGraph {
                         sum(src, &mut modulation, false);
                     } else {
                         sum(src, &mut pcm, node.discrete);
+                    }
+                }
+                if node.kind == AudioNodeKind::IirFilter {
+                    let taps = &self.iir_taps[&node_id];
+                    let state = history.iir.entry(node_id).or_default();
+                    state.resize_with(pcm.len(), || vec![0.; taps.len()]);
+                    // Transposed direct form II; the final state slot stays zero.
+                    for (channel, delay) in pcm.iter_mut().zip(state) {
+                        for sample in channel {
+                            let x = f64::from(*sample);
+                            let y = taps[0].0 * x + delay[0];
+                            for (k, &(b, a)) in taps.iter().enumerate().skip(1) {
+                                delay[k - 1] = b * x - a * y + delay[k];
+                            }
+                            *sample = y as f32;
+                        }
                     }
                 }
                 if node.kind == AudioNodeKind::WaveShaper
