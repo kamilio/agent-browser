@@ -1,3 +1,4 @@
+mod grid;
 mod positioned;
 
 use std::collections::BTreeMap;
@@ -49,7 +50,15 @@ pub struct LayoutTree {
     paint_order: Vec<NodeId>,
     offset_origins: BTreeMap<NodeId, (Option<NodeId>, f32, f32)>,
     caption_heights: BTreeMap<NodeId, (f32, f32)>,
+    columns: BTreeMap<NodeId, grid::Columns>,
     untranslated_boxes: BTreeMap<NodeId, Rect>,
+}
+
+struct LayoutPass {
+    viewport: (f32, f32),
+    has_percentage_spacing: bool,
+    columns: BTreeMap<NodeId, grid::Columns>,
+    caption_heights: BTreeMap<NodeId, (f32, f32)>,
 }
 
 fn shift_subtree(
@@ -86,11 +95,13 @@ impl LayoutTree {
         let intrinsic = measure_intrinsic_widths(tree, root, &styles);
         let mut boxes = BTreeMap::new();
         let mut positioned_nodes = Vec::new();
-        let mut caption_heights = BTreeMap::new();
 
         let percentage_nodes: Vec<_> = styles.iter().filter(|(_, s)| s.has_percentage_spacing())
             .map(|(&id, _)| id).collect();
-        let spacing_viewport = (!percentage_nodes.is_empty()).then_some((viewport_width, viewport_height));
+        let mut pass = LayoutPass {
+            viewport: (viewport_width, viewport_height), has_percentage_spacing: !percentage_nodes.is_empty(),
+            columns: BTreeMap::new(), caption_heights: BTreeMap::new(),
+        };
         layout_node(
             tree,
             root,
@@ -100,10 +111,9 @@ impl LayoutTree {
             None,
             &intrinsic,
             &styles,
-            spacing_viewport,
             &mut boxes,
             &mut positioned_nodes,
-            &mut caption_heights,
+            &mut pass,
         );
 
         // Nested positioned boxes are discovered while laying out their parents.
@@ -121,10 +131,9 @@ impl LayoutTree {
                 viewport,
                 &intrinsic,
                 &styles,
-                spacing_viewport,
                 &mut boxes,
                 &mut positioned_nodes,
-                &mut caption_heights,
+                &mut pass,
             );
         }
 
@@ -149,7 +158,8 @@ impl LayoutTree {
             paint_order,
             untranslated_boxes,
             offset_origins: BTreeMap::new(),
-            caption_heights,
+            caption_heights: pass.caption_heights,
+            columns: pass.columns,
             attribute_dependencies,
             stylesheet: std::sync::Arc::new(stylesheet),
         }
@@ -205,6 +215,10 @@ impl LayoutTree {
 
     pub fn style_of(&self, node_id: NodeId) -> Option<&ComputedStyle> {
         self.styles.get(&node_id)
+    }
+
+    pub fn resolved_grid_columns(&self, id: NodeId) -> Option<String> {
+        self.columns.get(&id).map(grid::Columns::css_text)
     }
 
     pub fn rect_of(&self, node_id: NodeId) -> Rect {
@@ -594,10 +608,9 @@ fn layout_node(
     assigned: Option<(f32, Option<f32>)>,
     intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
-    spacing_viewport: Option<(f32, f32)>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     positioned_nodes: &mut Vec<NodeId>,
-    caption_heights: &mut BTreeMap<NodeId, (f32, f32)>,
+    pass: &mut LayoutPass,
 ) -> Rect {
     let Ok(node) = tree.get(node_id) else {
         return Rect::default();
@@ -606,7 +619,8 @@ fn layout_node(
     let resolved_width = assigned.map(|(w, _)| w);
     match &node.kind {
         NodeKind::Document | NodeKind::Fragment => {
-            if let Some(viewport) = spacing_viewport {
+            if pass.has_percentage_spacing {
+                let viewport = pass.viewport;
                 for &child in &node.children { resolve_child_spacing(styles, child, available_width, viewport); }
             }
             let mut cursor_y = origin_y;
@@ -621,10 +635,9 @@ fn layout_node(
                     None,
                     intrinsic,
                     styles,
-                    spacing_viewport,
                     boxes,
                     positioned_nodes,
-                    caption_heights,
+                    pass,
                 );
                 cursor_y = cursor_y.max(r.bottom());
                 max_w = max_w.max(r.width);
@@ -779,16 +792,13 @@ fn layout_node(
             };
 
             let inner_avail_w = (content_avail_w - edges_w).max(0.);
-            let cols = style.grid_columns.max(1);
-            let area_width = if style.display == Display::Grid {
-                ((inner_avail_w - style.column_gap * (cols - 1) as f32) / cols as f32).max(32.)
-            } else { inner_avail_w };
-            if let Some(viewport) = spacing_viewport {
+            if pass.has_percentage_spacing && (style.display != Display::Grid || style.has_vertical_writing_mode()) {
+                let viewport = pass.viewport;
                 let basis = if style.has_vertical_writing_mode() {
                     assigned.and_then(|(_, h)| h)
                         .or_else(|| style.height.map(|h| style.outer_size(h, edges_h)))
                         .map(|h| (style.clamp_height(h, edges_h) - edges_h).max(0.))
-                } else { Some(area_width) };
+                } else { Some(inner_avail_w) };
                 if let Some(basis) = basis {
                     for &child in &node.children { resolve_child_spacing(styles, child, basis, viewport); }
                 }
@@ -798,7 +808,7 @@ fn layout_node(
                  y: f32,
                  boxes: &mut BTreeMap<NodeId, Rect>,
                  positioned_nodes: &mut Vec<NodeId>,
-                 caption_heights: &mut BTreeMap<NodeId, (f32, f32)>| {
+                 pass: &mut LayoutPass| {
                     let mut height = 0.0;
                     for &child in &node.children {
                         let Some(cs) = caption(&child) else { continue };
@@ -819,17 +829,16 @@ fn layout_node(
                             None,
                             intrinsic,
                             styles,
-                            spacing_viewport,
                             boxes,
                             positioned_nodes,
-                            caption_heights,
+                            pass,
                         );
                         height += r.height + cs.layout_margin().vertical();
                     }
                     height
                 };
             let top_captions = if captioned_table {
-                layout_captions(false, box_y, boxes, positioned_nodes, caption_heights)
+                layout_captions(false, box_y, boxes, positioned_nodes, pass)
             } else {
                 0.0
             };
@@ -855,10 +864,9 @@ fn layout_node(
                             None,
                             intrinsic,
                             styles,
-                            spacing_viewport,
                             boxes,
                             positioned_nodes,
-                            caption_heights,
+                            pass,
                         );
                     }
                 }
@@ -893,10 +901,9 @@ fn layout_node(
                             Some((item.border_box_size as f32, stretch)),
                             intrinsic,
                             styles,
-                            spacing_viewport,
                             boxes,
                             positioned_nodes,
-                            caption_heights,
+                            pass,
                         );
                         children_max_right = children_max_right.max(rect.right());
                         height = height.max(rect.height + cs.map_or(0.0, |s| s.layout_margin().vertical()));
@@ -983,10 +990,9 @@ fn layout_node(
                         None,
                         intrinsic,
                         styles,
-                        spacing_viewport,
                         boxes,
                         positioned_nodes,
-                        caption_heights,
+                        pass,
                     );
                     if !is_out_of_flow && (child_rect.width > 0.0 || child_rect.height > 0.0) {
                         cur_x = child_rect.right() + style.gap;
@@ -995,45 +1001,71 @@ fn layout_node(
                     }
                 }
             } else if style.display == Display::Grid {
-                let col_w = area_width;
-                let cell_avail_w = if cols >= 3 { col_w.max(200.0) } else { col_w };
+                let vertical = style.has_vertical_writing_mode();
+                let columns = style.properties.get("grid-template-columns")
+                    .filter(|_| !vertical)
+                    .and_then(|raw| grid::resolve(raw, inner_avail_w, style.column_gap, style.font_size, pass.viewport));
+                let cols = columns.as_ref().map_or(style.grid_columns.max(1), |c| c.tracks.len());
+                let equal_width = ((inner_avail_w - style.column_gap * (cols - 1) as f32) / cols as f32).max(32.);
+                let justify_items = style.properties.get("justify-items").map_or("normal", String::as_str);
                 let mut col_idx = 0usize;
                 let mut row_y = inner_y;
                 let mut row_h = 0.0f32;
                 for &child in &node.children {
-                    let is_elem = tree
-                        .get(child)
-                        .ok()
-                        .is_some_and(|n| n.kind == NodeKind::Element);
-                    if !is_elem {
-                        continue;
-                    }
-                    let cs_opt = styles.get(&child);
-                    if cs_opt.is_some_and(|s| s.display == Display::None) {
+                    let Some(cs) = styles.get(&child) else { continue };
+                    if cs.display == Display::None {
                         boxes.insert(child, Rect::default());
                         continue;
                     }
-                    let is_oof = cs_opt.is_some_and(|s| matches!(s.position, Position::Absolute | Position::Fixed));
-                    let cell_x = if is_oof { inner_x } else { inner_x + (col_idx as f32) * (col_w + style.column_gap) };
-                    let child_rect = layout_node(
+                    let is_oof = matches!(cs.position, Position::Absolute | Position::Fixed);
+                    let (offset, area_width, cell_avail_w, next_col) = if let Some(c) = &columns {
+                        let (start, end) = c.area(cs, col_idx);
+                        let first = &c.tracks[start];
+                        let last = &c.tracks[end - 1];
+                        let width = (last.offset + last.size - first.offset) as f32;
+                        (first.offset as f32, width, width, end)
+                    } else {
+                        (col_idx as f32 * (equal_width + style.column_gap), equal_width,
+                            if cols >= 3 { equal_width.max(200.) } else { equal_width }, col_idx + 1)
+                    };
+                    let cell_x = if is_oof { inner_x } else if !vertical && is_rtl { inner_x + inner_avail_w - offset - area_width } else { inner_x + offset };
+                    if pass.has_percentage_spacing && !vertical && !is_oof && cs.has_percentage_spacing() && cs.has_principal_box() {
+                        cs.resolve_percentage_spacing(area_width, pass.viewport);
+                    }
+                    let margins = cs.layout_margin();
+                    let align = cs.properties.get("justify-self")
+                        .filter(|v| *v != "auto").map_or(justify_items, String::as_str);
+                    let safe = align.starts_with("safe ");
+                    let align = align.trim_start_matches("unsafe ").trim_start_matches("safe ");
+                    let assigned = (!is_oof && !vertical && cs.width.is_none() && cs.width_pct.is_none()
+                        && !matches!(align, "normal" | "stretch" | "legacy"))
+                        .then(|| (intrinsic[&child].shrink_to_fit((cell_avail_w - margins.horizontal()).max(0.)), None));
+                    let mut child_rect = layout_node(
                         tree,
                         child,
                         cell_x,
                         if is_oof { inner_y } else { row_y },
                         cell_avail_w,
-                        None,
+                        assigned,
                         intrinsic,
                         styles,
-                        spacing_viewport,
                         boxes,
                         positioned_nodes,
-                        caption_heights,
+                        pass,
                     );
-                    if !is_oof && (child_rect.width > 0.0 || child_rect.height > 0.0) {
-                        row_h = row_h.max(child_rect.height);
+                    if !is_oof {
+                        if !vertical && (is_rtl || align != "normal" || cs.auto_margins[3]) {
+                            let dx = grid::justify_offset(cs, area_width - margins.horizontal() - child_rect.width, align, safe, is_rtl);
+                            if dx != 0. {
+                                shift_subtree(tree, child, dx, 0., boxes);
+                                child_rect.x += dx;
+                            }
+                        }
+                        let outer_height = child_rect.height + margins.vertical();
+                        row_h = row_h.max(outer_height);
                         children_max_right = children_max_right.max(child_rect.right());
-                        children_max_bottom = children_max_bottom.max(child_rect.bottom());
-                        col_idx += 1;
+                        children_max_bottom = children_max_bottom.max(row_y + outer_height);
+                        col_idx = next_col;
                         if col_idx >= cols {
                             col_idx = 0;
                             row_y += row_h + style.row_gap;
@@ -1041,6 +1073,7 @@ fn layout_node(
                         }
                     }
                 }
+                if let Some(columns) = columns { pass.columns.insert(node_id, columns); }
             } else {
                 // Flow layout: inline/inline-block children share lines until wrap; block children stack vertically
                 let mut line_x = inner_x;
@@ -1076,10 +1109,9 @@ fn layout_node(
                             None,
                             intrinsic,
                             styles,
-                            spacing_viewport,
                             boxes,
                             positioned_nodes,
-                            caption_heights,
+                            pass,
                         );
                         if r.width > 0.0 || r.height > 0.0 {
                             let margin = styles.get(&child).map(|s| s.layout_margin()).unwrap_or_default();
@@ -1099,10 +1131,9 @@ fn layout_node(
                                     None,
                                     intrinsic,
                                     styles,
-                                    spacing_viewport,
                                     boxes,
                                     positioned_nodes,
-                                    caption_heights,
+                                    pass,
                                 );
                                 line_x = wrapped.right() + child_margin_right.max(4.0);
                                 line_height = line_height.max((wrapped.bottom() - line_y) + child_margin_bottom);
@@ -1130,10 +1161,9 @@ fn layout_node(
                             None,
                             intrinsic,
                             styles,
-                            spacing_viewport,
                             boxes,
                             positioned_nodes,
-                            caption_heights,
+                            pass,
                         );
                         if !matches!(child_pos, Position::Absolute | Position::Fixed)
                             && (r.width > 0.0 || r.height > 0.0)
@@ -1284,13 +1314,13 @@ fn layout_node(
                     box_y + top_captions + total_h,
                     boxes,
                     positioned_nodes,
-                    caption_heights,
+                    pass,
                 )
             } else {
                 0.0
             };
             if top_captions != 0.0 || bottom_captions != 0.0 {
-                caption_heights.insert(node_id, (top_captions, bottom_captions));
+                pass.caption_heights.insert(node_id, (top_captions, bottom_captions));
             }
             let rect = Rect {
                 x: box_x,

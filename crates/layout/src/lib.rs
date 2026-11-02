@@ -7918,7 +7918,7 @@ pub fn resolve_grid_tracks(
     }
     let remaining = (available_space - total_gaps - base_sum).max(0.0);
     let unit_fr = if flex_sum > 0.0 {
-        remaining / flex_sum
+        remaining / flex_sum.max(1.)
     } else {
         0.0
     };

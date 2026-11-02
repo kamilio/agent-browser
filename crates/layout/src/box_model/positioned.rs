@@ -72,10 +72,9 @@ pub(super) fn layout_positioned(
     viewport: Rect,
     intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
-    spacing_viewport: Option<(f32, f32)>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     positioned_nodes: &mut Vec<NodeId>,
-    caption_heights: &mut BTreeMap<NodeId, (f32, f32)>,
+    pass: &mut super::LayoutPass,
 ) {
     let node = tree.get(id).unwrap();
     let style = &styles[&id];
@@ -93,7 +92,7 @@ pub(super) fn layout_positioned(
             )
         {
             let r = boxes[&pid];
-            let (top, bottom) = caption_heights.get(&pid).copied().unwrap_or_default();
+            let (top, bottom) = pass.caption_heights.get(&pid).copied().unwrap_or_default();
             cb_vertical = s.has_vertical_writing_mode();
             cb = Rect {
                 x: r.x + s.border.left,
@@ -205,10 +204,9 @@ pub(super) fn layout_positioned(
         Some((width, height)),
         intrinsic,
         styles,
-        spacing_viewport,
         boxes,
         positioned_nodes,
-        caption_heights,
+        pass,
     );
     let flex_parent = node
         .parent

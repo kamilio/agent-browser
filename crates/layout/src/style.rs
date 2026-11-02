@@ -478,6 +478,8 @@ impl ComputedStyle {
 
     pub fn get_property_value(&self, name: &str) -> String {
         let trimmed = name.trim();
+        if trimmed.eq_ignore_ascii_case("background-color") { return self.background_color.clone(); }
+        if trimmed.eq_ignore_ascii_case("color") { return self.color.clone(); }
         if trimmed.starts_with("--") {
             return self.properties.get(trimmed).cloned().unwrap_or_default();
         }
@@ -515,8 +517,6 @@ impl ComputedStyle {
                     parts.join(" ")
                 };
             }
-            "color" => return self.color.clone(),
-            "background-color" => return self.background_color.clone(),
             _ => {}
         }
         if let Some(sides) = spacing_sides(key) {
@@ -1387,9 +1387,9 @@ fn compute_node_style_recursive(
     };
 
     if node.kind == NodeKind::Element {
-        let tag = node.tag_name.to_ascii_lowercase();
+        let tag = index_key(&node.tag_name);
         if matches!(
-            tag.as_str(),
+            tag.as_ref(),
             "head" | "meta" | "link" | "script" | "style" | "title" | "noscript" | "template"
         ) {
             let mut hidden_style = default_style_for_tag(&tag, parent_style);
@@ -1740,6 +1740,41 @@ fn cascade_declarations(
                 if important { important_props.insert(key); }
                 spacing(style, key, &parts[0]);
                 return;
+            }
+        }
+        if matches!(prop, "grid" | "grid-template" | "grid-area" | "grid-column" | "grid-row") {
+            let substituted;
+            let value = if val.contains("var(") {
+                substituted = resolve_css_variables(val, style.properties.custom());
+                substituted.as_str()
+            } else { val };
+            let mut apply = |key: &'static str, value: &str| {
+                if important || !important_props.contains(key) {
+                    if important { important_props.insert(key); }
+                    apply_declaration_with_viewport(style, parent_style, key, value, viewport_w, viewport_h);
+                }
+            };
+            if matches!(prop, "grid" | "grid-template") {
+                if !value.contains("auto-flow") && !value.contains(['"', '\'']) {
+                    let mut depth = 0i32;
+                    if let Some(at) = value.char_indices().find_map(|(i, c)| {
+                        match c { '(' => depth += 1, ')' => depth -= 1, '/' if depth == 0 => return Some(i), _ => {} }
+                        None
+                    }) {
+                        apply("grid-template-rows", &value[..at]);
+                        apply("grid-template-columns", &value[at + 1..]);
+                        apply("grid-template-areas", "none");
+                        if prop == "grid" {
+                            apply("grid-auto-columns", "auto");
+                            apply("grid-auto-rows", "auto");
+                            apply("grid-auto-flow", "row");
+                        }
+                    } else if matches!(value, "none" | "initial" | "unset") {
+                        for name in ["grid-template-rows", "grid-template-columns", "grid-template-areas"] { apply(name, "none"); }
+                    }
+                }
+            } else if let Some(parts) = crate::parse_grid_declarations(prop, value) {
+                for (key, part) in parts { apply(key, &part); }
             }
         }
         if prop == "text-decoration" {

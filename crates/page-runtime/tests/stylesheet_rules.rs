@@ -242,3 +242,42 @@ fn percentage_spacing_uses_the_laid_out_containing_block() {
         check(get('overlay').getBoundingClientRect().width, 34);
     "#, "percentage-spacing.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn grid_column_sizes_drive_offsets_spacing_and_resolved_style() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<style>
+          #grid {display:grid;position:relative;width:410px;column-gap:10px;
+                 grid-template-columns:[Start] repeat(2, [a] 50px [b]) 25% 1fr;}
+          #second { padding-left:10%; }
+        </style><div id=grid><div></div><div id=second></div><div></div><div id=last></div></div>"#,
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const grid = document.getElementById('grid'), second = document.getElementById('second'),
+              last = document.getElementById('last'), style = getComputedStyle(grid);
+        const check = (a, b) => { if (a !== b) throw Error(a + ' != ' + b); };
+        check(style.gridTemplateColumns, '[Start a] 50px [b a] 50px [b] 102.5px 177.5px');
+        check(second.offsetLeft, 60); check(second.offsetWidth, 50);
+        check(getComputedStyle(second).paddingLeft, '5px');
+        check(last.getBoundingClientRect().width, 177.5);
+        grid.style.width = '210px'; check(last.getBoundingClientRect().width, 27.5);
+        grid.style.direction = 'rtl'; check(second.offsetLeft, 100);
+        grid.style.gridTemplateColumns = '0px 0.5fr';
+        check(style.gridTemplateColumns, '0px 100px');
+        check(second.offsetWidth, 100);
+        grid.style.direction = 'ltr';
+        grid.style.gridTemplateColumns = '50px 60px 70px';
+        last.style.gridColumn = '-3 / -1';
+        last.style.width = '10px'; last.style.justifySelf = 'end';
+        check(last.offsetLeft, 190);
+        grid.style.gridTemplateColumns = '50px 10px 30px';
+        check(last.offsetLeft, 100);
+        grid.style.gridTemplateColumns = '25vw';
+        __setViewportSize(800, 600);
+        check(style.gridTemplateColumns, '200px');
+        __setViewportSize(400, 600);
+        check(style.gridTemplateColumns, '100px');
+    "#, "used-grid-columns.js", Duration::from_secs(2)).unwrap();
+}

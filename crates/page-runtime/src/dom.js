@@ -1534,6 +1534,9 @@
     }
 
     function readOnlyStyle() { throw new DOMException('Computed style is read only', 'NoModificationAllowedError'); }
+    // A used track list can be much larger than the authored repeat(). Keep its
+    // serialization until the document or viewport changes.
+    const gridColumnValues = new WeakMap();
     const computedDeclaration = {
         readonly: true, parentRule: null,
         get cssText() { return ''; }, set cssText(_) { readOnlyStyle(); },
@@ -1552,14 +1555,27 @@
         getPropertyValue(prop) {
             const {element, id} = this;
             if (!element) return '';
-            if (String(prop) === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
+            if (prop === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
                 return 'none';
             }
-            const val = id ? host.getComputedProperty(id, String(prop), this.pseudo) : null;
+            let val;
+            if (prop === 'grid-template-columns' && id && !this.pseudo) {
+                const rev = host.treeRevision();
+                const cached = this.columnCache || gridColumnValues.get(element);
+                if (cached && cached.rev === rev && cached.viewport === viewport.revision) return cached.value;
+                val = host.getComputedProperty(id, prop, null);
+                if (val && !val.includes('var(')) {
+                    this.columnCache = {rev, viewport: viewport.revision, value: val};
+                    gridColumnValues.set(element, this.columnCache);
+                    return val;
+                }
+            } else {
+                val = id ? host.getComputedProperty(id, prop, this.pseudo) : null;
+            }
             if (val == null || this.pseudo) return val ?? '';
-            if (val && !String(val).includes('var(')) return val;
+            if (val && !val.includes('var(')) return val;
             const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
-                ? element.style.getPropertyValue(String(prop))
+                ? element.style.getPropertyValue(prop)
                 : '';
             if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
             return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
