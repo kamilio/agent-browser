@@ -690,7 +690,7 @@ impl StylesheetIndex {
         tree: &DocumentTree,
         node: &agent_browser_dom::DocumentNode,
         tag: &str,
-    ) -> impl Iterator<Item = &(String, String, bool)> {
+    ) -> Vec<&(String, String, bool)> {
         // Each bucket is already in rule order. Only a union of buckets needs sorting.
         let mut candidate_indices = std::borrow::Cow::Borrowed(self.universal.as_slice());
         let mut add = |rules| {
@@ -730,10 +730,20 @@ impl StylesheetIndex {
 
     fn matched_rules<'a>(
         &'a self, tree: &DocumentTree, id: NodeId, indices: &[usize],
-    ) -> impl Iterator<Item = &'a (String, String, bool)> + use<'a> {
+    ) -> Vec<&'a (String, String, bool)> {
+        let doc = tree.node_document(id);
+        if let [i] = indices && !self.has_revert_layer {
+            let rule = &self.rules[*i];
+            if !matches_complex(tree, id, doc, &rule.selector) { return Vec::new(); }
+            // Within one rule only importance can reorder declarations.
+            let mut declarations: Vec<_> = rule.declarations.iter().collect();
+            if !declarations.is_sorted_by_key(|d| d.2) {
+                declarations.sort_by_key(|d| d.2);
+            }
+            return declarations;
+        }
         // Layer order precedes specificity, and reverses for !important.
         let mut matched = Vec::new();
-        let doc = tree.node_document(id);
         for &rule_idx in indices {
             let rule = &self.rules[rule_idx];
             if matches_complex(tree, id, doc, &rule.selector) {
@@ -760,7 +770,7 @@ impl StylesheetIndex {
             });
             matched.reverse();
         }
-        matched.into_iter().map(|entry| entry.2)
+        matched.into_iter().map(|entry| entry.2).collect()
     }
 
     fn build(rules: Vec<CssRule>) -> Self {
@@ -824,7 +834,7 @@ pub(crate) fn compute_layout_styles(
     }
     let index = StylesheetIndex::build(rules);
     let mut styles = BTreeMap::new();
-    compute_node_style_recursive(tree, root, None, &index, viewport_w, viewport_h, &mut styles);
+    compute_node_style_recursive::<false>(tree, root, None, &index, viewport_w, viewport_h, &mut styles);
     (styles, metadata, index)
 }
 
@@ -1384,7 +1394,7 @@ pub fn serialize_declaration_block(css: &str) -> String {
     out
 }
 
-pub(crate) fn compute_node_style_recursive(
+pub(crate) fn compute_node_style_recursive<const INLINE_EDIT: bool>(
     tree: &DocumentTree,
     node_id: NodeId,
     parent_style: Option<&ComputedStyle>,
@@ -1413,14 +1423,19 @@ pub(crate) fn compute_node_style_recursive(
         }
 
         let style = compute_element_style(tree, node, &tag, parent_style, index, viewport_w, viewport_h);
+        // With only one inline edit, an identical cascade here gives every
+        // descendant the same inheritance and the same matching selectors.
+        if INLINE_EDIT && !node.children.is_empty() && out.get(&node_id) == Some(&style) {
+            return;
+        }
         for &child in &node.children {
-            compute_node_style_recursive(tree, child, Some(&style), index, viewport_w, viewport_h, out);
+            compute_node_style_recursive::<INLINE_EDIT>(tree, child, Some(&style), index, viewport_w, viewport_h, out);
         }
         out.insert(node_id, style);
     } else if !node.children.is_empty() {
         let inherited = parent_style.cloned().unwrap_or_default();
         for &child in &node.children {
-            compute_node_style_recursive(tree, child, Some(&inherited), index, viewport_w, viewport_h, out);
+            compute_node_style_recursive::<INLINE_EDIT>(tree, child, Some(&inherited), index, viewport_w, viewport_h, out);
         }
     }
 }
@@ -1591,7 +1606,7 @@ pub(crate) fn compute_element_style(
     }
 
     let matched: Vec<_> = if index.rules.is_empty() { Vec::new() } else {
-        index.matching_declarations(tree, node, tag).collect()
+        index.matching_declarations(tree, node, tag)
     };
     let hidden = node.get_attribute("hidden").is_some()
         || node.get_attribute("aria-hidden") == Some("true")
@@ -1951,7 +1966,7 @@ impl StylesheetIndex {
         let node = tree.get(id).ok()?;
         let mut style = default_style_for_tag("span", Some(parent));
         let rules = self.pseudos.get(pseudo).map_or(&[][..], Vec::as_slice);
-        let mut matched: Vec<_> = self.matched_rules(tree, id, rules).collect();
+        let mut matched = self.matched_rules(tree, id, rules);
         if pseudo == "marker" {
             // Marker boxes take their display and positioning from the list, not from author rules.
             style.display = if parent

@@ -157,7 +157,7 @@ impl LayoutTree {
         }
         let parent = tree.get(id).ok()?.parent?;
         let parent_style = self.styles.get(&parent)?.clone();
-        crate::style::compute_node_style_recursive(
+        crate::style::compute_node_style_recursive::<true>(
             tree,
             id,
             Some(&parent_style),

@@ -187,3 +187,18 @@ fn inline_edit_recomputes_percentage_spacing_in_resized_sibling() {
         "20px,10px,30px,15px"
     );
 }
+
+#[test]
+fn inline_custom_property_changes_cross_only_inheriting_subtrees() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content("<style>b{display:block;width:var(--size)}</style><main style='--size:10px'><section><b></b></section><aside style='--size:20px'><section><b></b></section></aside></main>").unwrap();
+    assert_eq!(
+        page.evaluate(r#"
+            const widths = () => Array.from(document.querySelectorAll('b'), el => el.offsetWidth).join(',');
+            const initial = widths();
+            document.querySelector('main').style.setProperty('--size','30px');
+            [initial,widths()].join(';')
+        "#).unwrap(),
+        "10,20;30,20"
+    );
+}
