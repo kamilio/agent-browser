@@ -3925,3 +3925,19 @@ fn typed_array_length_observes_the_view_and_current_getter() {
         check(view.length, 0);
     "#).unwrap();
 }
+
+#[test]
+fn float_sample_writes_preserve_coercion_resize_and_rounding() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const ab = new ArrayBuffer(8, {maxByteLength:16}), samples = new Float32Array(ab);
+        samples[0] = -0; samples[1] = 1/3;
+        if (!Object.is(samples[0],-0) || samples[1] !== Math.fround(1/3)) throw Error('rounding');
+        let calls = 0;
+        samples[1] = { valueOf() { calls++; ab.resize(4); return 12; } };
+        ab.resize(8);
+        if (calls !== 1 || samples[1] !== 0) throw Error('stored after shrink');
+        samples[1] = { valueOf() { ab.transfer(); return -1; } };
+        if (samples.length || samples[1] !== undefined) throw Error('detached store');
+    "#).unwrap();
+}

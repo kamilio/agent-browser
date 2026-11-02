@@ -20595,6 +20595,18 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                             sp -= 3;
                             BREAK;
                         }
+                        /* Numeric PCM samples cannot run user code during conversion.
+                           Leave coercion, detached views and immutable buffers to the
+                           ordinary integer-indexed property path. */
+                        if (p->class_id == JS_CLASS_FLOAT32_ARRAY &&
+                            idx < (uint32_t)p->u.array.count && JS_IsNumber(val) &&
+                            !typed_array_is_immutable(p)) {
+                            p->u.array.u.float_ptr[idx] = JS_VALUE_GET_TAG(val) == JS_TAG_INT
+                                ? (double)JS_VALUE_GET_INT(val) : JS_VALUE_GET_FLOAT64(val);
+                            JS_FreeValue(ctx, sp[-3]);
+                            sp -= 3;
+                            BREAK;
+                        }
                         if (likely(p->class_id == JS_CLASS_ARRAY &&
                                    idx == (uint32_t)p->u.array.count &&
                                    p->fast_array &&
