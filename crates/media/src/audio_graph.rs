@@ -594,26 +594,43 @@ impl NativeAudioGraph {
         to: AudioNodeId,
         input: usize,
     ) -> Result<(), String> {
-        let from_kind = self
-            .nodes
-            .get(&from)
-            .ok_or_else(|| "Source node not found".to_owned())?
-            .kind;
         let to_kind = self
             .nodes
             .get(&to)
             .ok_or_else(|| "Destination node not found".to_owned())?
             .kind;
-        if from_kind == AudioNodeKind::Destination
-            || matches!(
-                to_kind,
-                AudioNodeKind::Oscillator | AudioNodeKind::Buffer | AudioNodeKind::Constant
-            )
-        {
+        if matches!(
+            to_kind,
+            AudioNodeKind::Oscillator | AudioNodeKind::Buffer | AudioNodeKind::Constant
+        ) {
             return Err("Audio node has no matching input or output".to_owned());
         }
         if input > usize::from(to_kind == AudioNodeKind::ChannelMerger) {
             return Err("Invalid audio input".to_owned());
+        }
+        self.connect_edge(from, to, input)
+    }
+
+    pub fn connect_constant_offset(
+        &mut self,
+        from: AudioNodeId,
+        to: AudioNodeId,
+    ) -> Result<(), String> {
+        if self.nodes.get(&to).map(|n| n.kind) != Some(AudioNodeKind::Constant) {
+            return Err("Expected a constant offset destination".into());
+        }
+        self.connect_edge(from, to, 0)
+    }
+
+    fn connect_edge(
+        &mut self,
+        from: AudioNodeId,
+        to: AudioNodeId,
+        input: usize,
+    ) -> Result<(), String> {
+        if self.nodes.get(&from).ok_or("Source node not found")?.kind == AudioNodeKind::Destination
+        {
+            return Err("Audio node has no matching input or output".into());
         }
         if self.nodes[&to].inputs.contains(&(from, input)) {
             return Ok(());
@@ -879,10 +896,20 @@ impl NativeAudioGraph {
         match node.kind {
             AudioNodeKind::Constant => {
                 if let (Some(start), Some(offset)) = (node.started, &node.parameter) {
+                    // Parameter inputs are downmixed to mono before adding the intrinsic offset.
+                    for &(source, _) in &node.inputs {
+                        let [left, right] =
+                            self.render_node(source, start_frame, cache, filters)?;
+                        for ((sample, l), r) in ch0.iter_mut().zip(left).zip(right) {
+                            *sample += 0.5 * l + 0.5 * r;
+                        }
+                    }
                     for (i, sample) in ch0.iter_mut().enumerate() {
                         let time = (start_frame + i) as f64 / sr;
                         if time >= start && time < node.stopped {
-                            *sample = offset.at(time) as f32;
+                            *sample += offset.at(time) as f32;
+                        } else {
+                            *sample = 0.;
                         }
                     }
                     ch1.copy_from_slice(&ch0);

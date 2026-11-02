@@ -1996,6 +1996,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._hasActiveSource = true;
         }
         connect(dest, output = 0, input = 0) {
+            const param = dest instanceof AudioParam;
+            if (param) {
+                if (paramContext(dest) !== this.context) throw new DOMException('Different audio contexts', 'InvalidAccessError');
+                if ((output >>> 0) >= (this.numberOfOutputs ?? 1)) invalidAudioChannel();
+                dest._inputs ??= [];
+            } else if (dest instanceof ConstantSourceNode) invalidAudioChannel();
             const ports = dest?._mergerPorts;
             if (ports) {
                 input >>>= 0;
@@ -2008,7 +2014,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (Array.isArray(dest._inputs) && !dest._inputs.includes(this)) dest._inputs.push(this);
                 dest._hasActiveSource = Boolean(this._hasActiveSource);
             }
-            return dest;
+            return param ? undefined : dest;
         }
         disconnect(dest) {
             if (dest) {
@@ -2035,7 +2041,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return value;
     }
     const audioParamKey = Symbol();
-    let bufferRates, constantOffset;
+    let bufferRates, constantOffset, paramContext;
     class AudioParam {
         #value;
         #context;
@@ -2074,6 +2080,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return this;
         }
         static {
+            paramContext = param => param.#context;
             constantOffset = param => ({offset:param.#value, events:param.#events ?? []});
             bufferRates = (rate, detune) => {
                 const a = rate.#events, b = detune.#events;
@@ -2100,7 +2107,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #stop = Infinity;
         #endTimer;
         static {
-            offlineConstantInfo = node => ({kind:'constant', inputs:[], when:node.#when,
+            offlineConstantInfo = node => ({kind:'constant', when:node.#when,
                 stop:node.#stop, ...constantOffset(node.#offset)});
         }
         constructor(context, options) {
@@ -2758,13 +2765,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const inputs = [];
                 let description;
                 if (node instanceof AudioBufferSourceNode) {
+                    if (node.playbackRate._inputs?.length || node.detune._inputs?.length) unsupported();
                     const source = offlineSourceInfo(node);
                     if (source && !Number.isInteger(source.rate)) unsupported();
                     description = {kind:'buffer', inputs, when:0, offset:0, stop:Infinity, channels:[], ...source,
                         rates:bufferRates(node.playbackRate, node.detune), loop:node.loop,
                         loopStart:node.loopStart, loopEnd:node.loopEnd};
                 } else if (node instanceof ConstantSourceNode) {
-                    description = offlineConstantInfo(node);
+                    for (const upstream of node.offset._inputs ?? []) inputs.push([visit(upstream), 0]);
+                    description = {...offlineConstantInfo(node), inputs};
                 } else if (node === this.destination || node._mergerPorts || node instanceof ConvolverNode) {
                     const merger = node._mergerPorts;
                     if (merger && node.numberOfInputs !== 2) unsupported();

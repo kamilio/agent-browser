@@ -409,3 +409,37 @@ fn offline_completion_delivers_one_trusted_event_with_the_rendered_buffer() {
         "ok"
     );
 }
+
+#[test]
+fn audio_rate_offset_sums_connected_inputs_only_while_the_source_plays() {
+    let mut page = page();
+    page.evaluate(r#"
+        const c = new OfflineAudioContext(1, 260, 8192), dc = new ConstantSourceNode(c,{offset:0.5});
+        const b = c.createBuffer(2, 260, 8192);
+        for(let i=0;i<b.length;i++) {
+            b.getChannelData(0)[i] = i;
+            b.getChannelData(1)[i] = -2*i;
+        }
+        const m = new AudioBufferSourceNode(c,{buffer:b}), extra = c.createConstantSource();
+        if (m.connect(dc.offset) !== undefined) throw Error('AudioParam connection result');
+        m.connect(dc.offset);
+        extra.connect(dc.offset);
+        extra.start(128/8192);
+        m.start();
+        dc.start(2/8192); dc.stop(258/8192); dc.connect(c.destination);
+        const removed = new ConstantSourceNode(c,{offset:42});
+        removed.connect(dc.offset); removed.start(); removed.disconnect(dc.offset);
+        c.startRendering().then(b => {
+            const actual=b.getChannelData(0);
+            for(let i=0;i<actual.length;i++) {
+                const expected=i<2 || i>=258 ? 0 : 0.5-i/2+(i>=128 ? 1:0);
+                if(actual[i]!==expected) throw Error([i,actual[i],expected]);
+            }
+        }).then(() => globalThis.outcome='ok',e => globalThis.outcome=String(e));
+    "#, "modulation.js", Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}

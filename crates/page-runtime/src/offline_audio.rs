@@ -129,9 +129,12 @@ pub(super) fn render<'js>(
             let source = ids
                 .get(source)
                 .ok_or_else(|| error("Invalid offline audio connection".into()))?;
-            graph
-                .connect_input(*source, id, edge.get(1)?)
-                .map_err(error)?;
+            if kind == "constant" {
+                graph.connect_constant_offset(*source, id)
+            } else {
+                graph.connect_input(*source, id, edge.get(1)?)
+            }
+            .map_err(error)?;
         }
         ids.push(id);
     }
