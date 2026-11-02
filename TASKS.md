@@ -15,6 +15,13 @@
 
 ## Current status
 
+- Clone/import and same-origin frameElement (`bed3343d`, `1929f314`, local WPT branch):
+  59 offline WPT pages pass 2,441/2,661 assertions (2,396 before; every prior pass held).
+  Cross-document registry imports pass 15/15. Declarative shadow parsing and frame
+  navigation remain open. Across 21 paired release runs, 40 deep imports fell from
+  9 to 6 ms, but 4,000 shallow scoped clones rose from 8 to 9 ms. Keep off main.
+  All 67 offline media, two Zoom shell and 11 viewport checks passed; live Zoom unverified.
+
 - Scoped custom-element registries (`bcfbf766`, local `wpt/deferred-frame-realms`):
   33 upstream registry pages pass 2,240/2,425 reported assertions (2,015/2,223
   before; every previous pass retained). Results on 14 neighboring pages held at
