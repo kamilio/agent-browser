@@ -442,6 +442,17 @@
   Three offline Zoom page checks and 66 media checks passed; two socket checks
   did not run successfully. Reference Chrome aborted on about:blank. Font
   fetching, document.fonts.ready, full WPT, broad performance and live Zoom remain open.
+  Prototype `1a4ec08` loads OpenType/TrueType faces, tracks document.fonts.ready,
+  and measures glyph advances. At WPT `b05966edb`, 45/46 font-loading assertions
+  pass across 20 standalone Window pages; WOFF2 and matching after style changes
+  remain open. Against `e999425`, the same 730 CSS Grid reports ran assertions on
+  722 pages (378 before), rising from 815/4,920 to 1,075/8,871 with no lost passes.
+  All 23 percentage-grid pages waiting on fonts now run (33/332 assertions pass).
+  In 41 paired release runs, gallery resizes held at 19.3→19.2 ms and stereo PCM
+  writes fell from 106.1 to 102.6 ms with `efd177a`. Three offline Zoom page
+  tests and 66 media checks passed. Reference Chromium still aborts before joining
+  (“No usable sandbox”). Font shaping/paint, workers, full WPT, broader
+  performance and live Zoom remain open.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
