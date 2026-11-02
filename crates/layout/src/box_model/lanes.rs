@@ -356,7 +356,13 @@ pub(super) fn layout(
         .get("grid-template-areas")
         .filter(|v| v.as_str() != "none")
     {
-        let n = grid::area_lines(v, rows, placement_lines.to_mut()).unwrap_or(0);
+        let n = grid::area_lines(
+            v,
+            rows,
+            inherited.as_ref().map(|_| tracks.len()),
+            placement_lines.to_mut(),
+        )
+        .unwrap_or(0);
         if n > tracks.len() && inherited.is_none() {
             grid::extend_implicit(
                 &mut tracks,

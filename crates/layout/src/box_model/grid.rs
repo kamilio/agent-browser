@@ -733,6 +733,7 @@ pub(super) fn resolve_rows(
 pub(super) fn area_lines(
     raw: &str,
     rows: bool,
+    limit: Option<usize>,
     names: &mut Vec<(usize, std::sync::Arc<str>)>,
 ) -> Option<usize> {
     let mut parser = cssparser::Parser::new(raw);
@@ -785,13 +786,15 @@ pub(super) fn area_lines(
     {
         return None;
     }
+    // Areas may name the edge of a subgrid, but cannot extend its axis.
+    let limit = limit.unwrap_or(GRID_TRACK_MAX_TRACKS);
     for (name, (r, _)) in areas {
         let i = if rows { 0 } else { 2 };
-        names.push((r[i], format!("{name}-start").into()));
-        names.push((r[i + 1] + 1, format!("{name}-end").into()));
+        names.push((r[i].min(limit), format!("{name}-start").into()));
+        names.push(((r[i + 1] + 1).min(limit), format!("{name}-end").into()));
     }
     names.sort_by_key(|n| n.0);
-    if rows { Some(h) } else { width }
+    (if rows { Some(h) } else { width }).map(|n| n.min(limit))
 }
 
 // Keep signed line positions until implicit tracks before line 1 are known.
@@ -1353,8 +1356,8 @@ pub(super) fn layout(
             .get("grid-template-areas")
             .filter(|v| v.as_str() != "none")
         {
-            nr = nr.max(area_lines(v, true, &mut r).unwrap_or(0));
-            nc = nc.max(area_lines(v, false, &mut c).unwrap_or(0));
+            nr = nr.max(area_lines(v, true, subrows.as_ref().map(|_| nr), &mut r).unwrap_or(0));
+            nc = nc.max(area_lines(v, false, subcols.as_ref().map(|_| nc), &mut c).unwrap_or(0));
         }
         super::grid_placement::place(&node.children, style, [nr, nc], [&r, &c], styles)
     });

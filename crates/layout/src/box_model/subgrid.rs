@@ -145,7 +145,7 @@ fn line_names(
             .get("grid-template-areas")
             .filter(|v| v.as_str() != "none")
     {
-        grid::area_lines(raw, parent_rows, parent_names.to_mut());
+        grid::area_lines(raw, parent_rows, None, parent_names.to_mut());
     }
     let mut used_names: Vec<_> = parent_names
         .iter()
@@ -292,7 +292,7 @@ pub(super) fn contributions(
         .get("grid-template-areas")
         .filter(|v| v.as_str() != "none");
     if let Some(raw) = areas {
-        grid::area_lines(raw, rows, &mut names);
+        grid::area_lines(raw, rows, Some(count), &mut names);
     }
     let children = &tree.get(id).unwrap().children;
     // With no fixed parent position the children contribute to every lane.
@@ -311,7 +311,7 @@ pub(super) fn contributions(
             .unwrap_or_default();
         if let Some(raw) = areas {
             other_count =
-                other_count.max(grid::area_lines(raw, !rows, &mut other_names).unwrap_or(0));
+                other_count.max(grid::area_lines(raw, !rows, None, &mut other_names).unwrap_or(0));
         }
         let (explicit, axes) = if rows {
             (

@@ -757,3 +757,15 @@ fn intrinsic_lane_repeat_counts_use_unplaced_spans_before_final_placement() {
     assert_eq!(tracks("rows", true), "[r] 30px [r] 30px [r] 30px");
     assert_eq!(tracks("floor", false), "0px 0px 0px 0px");
 }
+
+#[test]
+fn subgrid_area_names_stop_at_the_inherited_edge_during_track_sizing() {
+    let tree = parse_html_document(r#"<style>
+        main {display:grid;grid-template-columns:auto auto;justify-content:start}
+        section {display:grid;grid-column:span 2;grid-template-columns:subgrid;grid-template-areas:'. a a a a'}
+        b {grid-column:a-end -1;width:40px;height:10px}
+        </style><main id="grid"><section><b></b></section></main>"#, "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 400., 200.);
+    let id = DocumentQueries::get_element_by_id(&tree, tree.root(), "grid").unwrap().unwrap();
+    assert_eq!(layout.resolved_grid_columns(id).as_deref(), Some("0px 40px"));
+}
