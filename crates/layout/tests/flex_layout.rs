@@ -357,3 +357,56 @@ fn row_cross_size_resolves_auto_margins_before_alignment_and_stretches_descendan
     assert_eq!(rect(&tree, &layout, "stretch").height, 70.0);
     assert_eq!(rect(&tree, &layout, "half").height, 35.0);
 }
+
+#[test]
+fn column_growth_reflows_nested_items_and_reverse_uses_the_end_margin() {
+    let tree = parse_html_document(r#"<style>
+      body { margin:0 } #column { display:flex; flex-flow:column-reverse; width:100px; height:180px; row-gap:10px }
+      #small { flex:1 1 0px; margin-bottom:20px; max-height:40px; background:red }
+      #large { display:flex; flex-flow:column; flex:2 1 0px; }
+      #first, #last {flex:1; background:blue} #last {background:green}
+    </style><div id="column"><div id="small"></div><div id="large"><div id="first"></div><div id="last"></div></div></div>"#,
+    "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 120., 200.);
+    assert_eq!(
+        (
+            rect(&tree, &layout, "small").y,
+            rect(&tree, &layout, "small").height
+        ),
+        (120., 40.)
+    );
+    assert_eq!(rect(&tree, &layout, "large").height, 110.);
+    assert_eq!(
+        (
+            rect(&tree, &layout, "last").y,
+            rect(&tree, &layout, "last").height
+        ),
+        (55., 55.)
+    );
+    let last = DocumentQueries::get_element_by_id(&tree, tree.root(), "last")
+        .unwrap()
+        .unwrap();
+    assert_eq!(layout.element_from_point(5., 56.), Some(last));
+    assert_eq!(
+        render_page_to_framebuffer(&tree, &layout).get_pixel(5, 56),
+        Some([0, 128, 0, 255])
+    );
+}
+
+#[test]
+fn column_shrink_freezes_content_minimum_and_resolves_percent_descendants() {
+    let tree=parse_html_document(r#"<style>
+      body {margin:0} #container {display:flex;flex-direction:column;height:120px;width:100px}
+      #a,#b {height:100px} #a > div {height:80px} #b {min-height:0} #child {height:50%}
+    </style><div id="container"><div id="a"><div></div></div><div id="b"><div id="child"></div></div></div>"#, "about:blank",None).unwrap();
+    let layout = LayoutTree::compute(&tree, 200., 200.);
+    assert_eq!(rect(&tree, &layout, "a").height, 80.);
+    assert_eq!(rect(&tree, &layout, "b").height, 40.);
+    assert_eq!(
+        (
+            rect(&tree, &layout, "child").y,
+            rect(&tree, &layout, "child").height
+        ),
+        (80., 20.)
+    );
+}

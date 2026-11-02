@@ -7535,22 +7535,35 @@ pub fn resolve_flex_line_items(
     } else {
         0.0
     };
-    let mut hypothetical_total = gap_total;
-    let mut hyps = Vec::with_capacity(inputs.len());
-    for item in inputs {
-        let h = item
-            .base_size
-            .min(item.max_size.unwrap_or(f64::INFINITY))
+    struct ItemState {
+        content: f64,
+        frozen: bool,
+        violation: f64,
+    }
+    let clamp = |item: &FlexLineItemInput, size: f64| {
+        size.min(item.max_size.unwrap_or(f64::INFINITY))
             .max(item.min_size)
-            .max(0.0);
-        hyps.push(h);
-        hypothetical_total += h
+            .max(0.0)
+    };
+    let outer = |item: &FlexLineItemInput, content| {
+        content
             + item.border_padding
             + item.margin_start.unwrap_or(0.0)
-            + item.margin_end.unwrap_or(0.0);
+            + item.margin_end.unwrap_or(0.0)
+    };
+    let mut hypothetical_total = gap_total;
+    let mut states = Vec::with_capacity(inputs.len());
+    for item in inputs {
+        let content = clamp(item, item.base_size);
+        hypothetical_total += outer(item, content);
+        states.push(ItemState {
+            content,
+            frozen: false,
+            violation: 0.0,
+        });
     }
-    // CSS flexible-length resolution: freeze constrained items and redistribute
-    // the remaining space. This follows the TypeScript flex-line reference.
+    // Freeze constrained items and redistribute the remaining space, as in
+    // the TypeScript flex-line reference.
     let growing = hypothetical_total < main_size;
     let mode = if growing { "grow" } else { "shrink" };
     let factor = |item: &FlexLineItemInput| {
@@ -7560,79 +7573,60 @@ pub fn resolve_flex_line_items(
             item.shrink.max(0.0)
         }
     };
-    let clamp = |item: &FlexLineItemInput, size: f64| {
-        size.min(item.max_size.unwrap_or(f64::INFINITY))
-            .max(item.min_size)
-            .max(0.0)
-    };
-    let mut frozen = Vec::with_capacity(inputs.len());
-    let mut content_sizes = Vec::with_capacity(inputs.len());
-    for (idx, item) in inputs.iter().enumerate() {
-        let inflexible = factor(item) == 0.0
-            || if growing {
-                item.base_size > hyps[idx]
+    let weight = |item: &FlexLineItemInput| {
+        factor(item)
+            * if growing {
+                1.0
             } else {
-                item.base_size < hyps[idx]
-            };
-        frozen.push(inflexible);
-        content_sizes.push(if inflexible {
-            hyps[idx]
-        } else {
-            item.base_size
-        });
-    }
-    let free_space = |sizes: &[f64], frozen: &[bool]| {
-        main_size
-            - gap_total
-            - inputs
-                .iter()
-                .enumerate()
-                .map(|(idx, item)| {
-                    (if frozen[idx] {
-                        sizes[idx]
-                    } else {
-                        item.base_size
-                    }) + item.border_padding
-                        + item.margin_start.unwrap_or(0.0)
-                        + item.margin_end.unwrap_or(0.0)
-                })
-                .sum::<f64>()
+                item.base_size.max(0.0)
+            }
     };
-    let initial_free_space = free_space(&content_sizes, &frozen);
+    let mut used = 0.0;
+    let mut unfrozen = 0;
+    for (item, state) in inputs.iter().zip(&mut states) {
+        state.frozen = factor(item) == 0.0
+            || if growing {
+                item.base_size > state.content
+            } else {
+                item.base_size < state.content
+            };
+        if !state.frozen {
+            state.content = item.base_size;
+            unfrozen += 1;
+        }
+        used += outer(item, state.content);
+    }
+    let initial_free_space = main_size - gap_total - used;
     let mut work = 0usize;
-    let mut violations = vec![0.0; inputs.len()];
-    while frozen.iter().any(|&value| !value) {
+    while unfrozen > 0 {
         work += inputs.len() * 4;
         if work > FLEX_LINE_MAX_WORK {
             return Err("Flex line work limit exceeded");
         }
-        let factor_sum: f64 = inputs
-            .iter()
-            .enumerate()
-            .filter(|(idx, _)| !frozen[*idx])
-            .map(|(_, item)| factor(item))
-            .sum();
-        let weight = |item: &FlexLineItemInput| {
-            factor(item)
-                * if growing {
-                    1.0
+        let mut used = 0.0;
+        let mut factor_sum = 0.0;
+        let mut weight_sum = 0.0;
+        for (item, state) in inputs.iter().zip(&states) {
+            used += outer(
+                item,
+                if state.frozen {
+                    state.content
                 } else {
-                    item.base_size.max(0.0)
-                }
-        };
-        let weight_sum: f64 = inputs
-            .iter()
-            .enumerate()
-            .filter(|(idx, _)| !frozen[*idx])
-            .map(|(_, item)| weight(item))
-            .sum();
-        let mut remaining = free_space(&content_sizes, &frozen);
+                    item.base_size
+                },
+            );
+            if !state.frozen {
+                factor_sum += factor(item);
+                weight_sum += weight(item);
+            }
+        }
+        let mut remaining = main_size - gap_total - used;
         if factor_sum < 1.0 && (initial_free_space * factor_sum).abs() < remaining.abs() {
             remaining = initial_free_space * factor_sum;
         }
         let mut total_violation = 0.0;
-        for (idx, item) in inputs.iter().enumerate() {
-            if frozen[idx] {
+        for (item, state) in inputs.iter().zip(&mut states) {
+            if state.frozen {
                 continue;
             }
             let ratio = if weight_sum > 0.0 {
@@ -7641,29 +7635,26 @@ pub fn resolve_flex_line_items(
                 0.0
             };
             let raw = item.base_size + (if growing { remaining } else { -remaining.abs() }) * ratio;
-            content_sizes[idx] = clamp(item, raw);
-            violations[idx] = content_sizes[idx] - raw;
-            total_violation += violations[idx];
+            state.content = clamp(item, raw);
+            state.violation = state.content - raw;
+            total_violation += state.violation;
         }
-        for idx in 0..inputs.len() {
-            if total_violation.abs() < 1e-9
-                || (total_violation > 0.0 && violations[idx] > 0.0)
-                || (total_violation < 0.0 && violations[idx] < 0.0)
+        for state in &mut states {
+            if !state.frozen
+                && (total_violation.abs() < 1e-9
+                    || (total_violation > 0.0 && state.violation > 0.0)
+                    || (total_violation < 0.0 && state.violation < 0.0))
             {
-                frozen[idx] = true;
+                state.frozen = true;
+                unfrozen -= 1;
             }
         }
     }
     let used_before_auto = gap_total
         + inputs
             .iter()
-            .enumerate()
-            .map(|(idx, item)| {
-                content_sizes[idx]
-                    + item.border_padding
-                    + item.margin_start.unwrap_or(0.0)
-                    + item.margin_end.unwrap_or(0.0)
-            })
+            .zip(&states)
+            .map(|(item, state)| outer(item, state.content))
             .sum::<f64>();
     let free_before_auto = main_size - used_before_auto;
     let auto_count: usize = inputs
@@ -7709,7 +7700,7 @@ pub fn resolve_flex_line_items(
     for (idx, item) in inputs.iter().enumerate() {
         let ms = item.margin_start.unwrap_or(auto_share);
         let me = item.margin_end.unwrap_or(auto_share);
-        let cs = content_sizes[idx];
+        let cs = states[idx].content;
         let bb = cs + item.border_padding;
         let outer = bb + ms + me;
         let main_offset = cursor + ms;

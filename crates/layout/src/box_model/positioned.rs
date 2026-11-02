@@ -195,7 +195,7 @@ pub(super) fn layout_positioned(
     let anchor = boxes[&id];
     let x = axis(false, width).map_or(anchor.x + ml.unwrap_or(0.), |dx| cb.x + dx);
     let y = axis(true, height.unwrap_or(0.)).map_or(anchor.y + mt.unwrap_or(0.), |dy| cb.y + dy);
-    let r = layout_node(
+    let (r, _) = layout_node(
         tree,
         id,
         x,

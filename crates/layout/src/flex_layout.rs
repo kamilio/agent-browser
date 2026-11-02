@@ -13,6 +13,8 @@ pub(crate) struct IntrinsicWidths {
     // Border-box contributions, using the same eight-pixel text advances as layout.
     pub(crate) min: f32,
     max: f32,
+    pub(crate) media: (f32, f32),
+    pub(crate) control_width: f32,
 }
 
 impl IntrinsicWidths {
@@ -77,7 +79,7 @@ pub(crate) fn measure_intrinsic_widths(
             };
         } else {
             let row = style.is_some_and(|s| {
-                s.display == Display::Flex && s.flex_direction == FlexDirection::Row
+                s.display == Display::Flex && (s.flex_direction == FlexDirection::Row) != s.has_vertical_writing_mode()
             });
             let mut captions = IntrinsicWidths::default();
             let mut inline_max: f32 = 0.0;
@@ -139,8 +141,10 @@ pub(crate) fn measure_intrinsic_widths(
                     }
                     size.max += gap;
                 }
-                let media_width = intrinsic_element_media_size(node).0;
-                let control_width = direct_or_control_text_len(tree, node) as f32 * 8.0;
+                size.media = intrinsic_element_media_size(node);
+                let media_width = size.media.0;
+                size.control_width = direct_or_control_text_len(tree, node) as f32 * 8.;
+                let control_width = size.control_width;
                 size.min = size.min.max(media_width).max(s.min_width);
                 size.max = size.max.max(media_width).max(control_width).max(size.min);
                 if nowrap {
@@ -175,14 +179,7 @@ pub(crate) fn measure_intrinsic_widths(
     result
 }
 
-pub(crate) fn resolve_rows(
-    tree: &DocumentTree,
-    id: NodeId,
-    style: &ComputedStyle,
-    width: f32,
-    styles: &BTreeMap<NodeId, ComputedStyle>,
-    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
-) -> Vec<Vec<(NodeId, FlexLineResolvedItem)>> {
+pub(crate) fn ordered_items(tree: &DocumentTree, id: NodeId, styles: &BTreeMap<NodeId, ComputedStyle>) -> Vec<NodeId> {
     let Ok(node) = tree.get(id) else {
         return Vec::new();
     };
@@ -205,6 +202,20 @@ pub(crate) fn resolve_rows(
             .and_then(|v| v.parse::<i32>().ok())
             .unwrap_or(0)
     });
+    children
+}
+
+pub(crate) fn resolve_rows(
+    tree: &DocumentTree,
+    id: NodeId,
+    style: &ComputedStyle,
+    width: f32,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+    reverse: bool,
+    gap: f32,
+) -> Vec<Vec<(NodeId, FlexLineResolvedItem)>> {
+    let children = ordered_items(tree, id, styles);
     let inputs: Vec<_> = children
         .iter()
         .map(|child| {
@@ -245,6 +256,8 @@ pub(crate) fn resolve_rows(
             } else {
                 automatic_min.max(cs.outer_size(cs.min_width, edges))
             };
+            let left = (!cs.auto_margins[3]).then_some(cs.layout_margin().left as f64);
+            let right = (!cs.auto_margins[1]).then_some(cs.layout_margin().right as f64);
             FlexLineItemInput {
                 // Flex bases are content sizes; padding/borders never shrink away.
                 base_size: (basis.or(specified).unwrap_or(size.max) - edges).max(0.0) as f64,
@@ -259,14 +272,44 @@ pub(crate) fn resolve_rows(
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(1.0),
                 border_padding: edges as f64,
-                margin_start: (!cs.auto_margins[3]).then_some(cs.layout_margin().left as f64),
-                margin_end: (!cs.auto_margins[1]).then_some(cs.layout_margin().right as f64),
+                margin_start: if reverse {right} else {left},
+                margin_end: if reverse {left} else {right},
             }
         })
         .collect();
+    resolve_lines(&children, &inputs, style, width, gap, true, reverse)
+}
+
+pub(crate) fn resolve_lines(
+    children: &[NodeId],
+    inputs: &[FlexLineItemInput],
+    style: &ComputedStyle,
+    main_size: f32,
+    gap: f32,
+    horizontal: bool,
+    reverse: bool,
+) -> Vec<Vec<(NodeId, FlexLineResolvedItem)>> {
     let justify = match style.properties.get("justify-content").map(String::as_str) {
         Some("center") => FlexJustification::Center,
-        Some("end" | "flex-end") => FlexJustification::FlexEnd,
+        Some("flex-end") => FlexJustification::FlexEnd,
+        Some(v @ ("left" | "right")) if horizontal => {
+            if reverse == (v == "left") {
+                FlexJustification::FlexEnd
+            } else {
+                FlexJustification::FlexStart
+            }
+        }
+        Some(v @ ("start" | "left" | "right" | "end")) => {
+            let flipped = style
+                .properties
+                .get("flex-direction")
+                .is_some_and(|d| d.ends_with("-reverse"));
+            if flipped != (v == "end") {
+                FlexJustification::FlexEnd
+            } else {
+                FlexJustification::FlexStart
+            }
+        }
         Some("space-between") => FlexJustification::SpaceBetween,
         Some("space-around") => FlexJustification::SpaceAround,
         Some("space-evenly") => FlexJustification::SpaceEvenly,
@@ -274,7 +317,22 @@ pub(crate) fn resolve_rows(
     };
     // Collect lines using hypothetical outer sizes before flexing, as in the
     // TypeScript reference. Shrinking all items first would suppress wrapping.
-    let mut ranges = Vec::new();
+    let line = |start: usize, end: usize| {
+        resolve_items(&inputs[start..end], main_size, gap, justify)
+            .into_iter()
+            .map(|mut item| {
+                item.index += start;
+                (children[item.index], item)
+            })
+            .collect()
+    };
+    if inputs.is_empty() {
+        return Vec::new();
+    }
+    if !wraps(style) {
+        return vec![line(0, inputs.len())];
+    }
+    let mut lines = Vec::new();
     let mut start = 0;
     let mut occupied = 0.0;
     for (index, item) in inputs.iter().enumerate() {
@@ -286,31 +344,17 @@ pub(crate) fn resolve_rows(
             + item.border_padding
             + item.margin_start.unwrap_or(0.0)
             + item.margin_end.unwrap_or(0.0);
-        let candidate = occupied
-            + if index > start {
-                style.column_gap as f64
-            } else {
-                0.0
-            }
-            + outer;
-        if wraps(style) && index > start && candidate > width as f64 {
-            ranges.push(start..index);
+        let candidate = occupied + if index > start { gap as f64 } else { 0.0 } + outer;
+        if index > start && candidate > main_size as f64 {
+            lines.push(line(start, index));
             start = index;
             occupied = outer;
         } else {
             occupied = candidate;
         }
     }
-    if start < inputs.len() {
-        ranges.push(start..inputs.len());
-    }
-    ranges
-        .into_iter()
-        .map(|range| {
-            let items = resolve_items(&inputs[range.clone()], width, style.column_gap, justify);
-            children[range].iter().copied().zip(items).collect()
-        })
-        .collect()
+    lines.push(line(start, inputs.len()));
+    lines
 }
 
 fn resolve_items(
