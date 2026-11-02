@@ -61,10 +61,20 @@ impl StyleProperties {
     }
 
     pub(crate) fn inherit(parent: &Self) -> Self {
+        const INHERITED: [&str; 9] = ["caption-side", "direction", "list-style-position", "list-style-type",
+            "text-align", "text-transform", "text-wrap-mode", "white-space", "writing-mode"];
         let mut ordinary = BTreeMap::new();
-        for name in ["caption-side", "direction", "list-style-position", "list-style-type", "text-align", "text-transform", "white-space", "text-wrap-mode", "writing-mode"] {
-            if let Some(value) = parent.ordinary.get(name) {
-                ordinary.insert(name.to_owned(), value.clone());
+        if parent.ordinary.len() < INHERITED.len() {
+            for (name, value) in &parent.ordinary {
+                if INHERITED.contains(&name.as_str()) {
+                    ordinary.insert(name.clone(), value.clone());
+                }
+            }
+        } else {
+            for name in INHERITED {
+                if let Some(value) = parent.ordinary.get(name) {
+                    ordinary.insert(name.to_owned(), value.clone());
+                }
             }
         }
         Self {

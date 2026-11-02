@@ -620,14 +620,18 @@ fn stacking_paint_order(
             entries.push((key, id));
         } else if node.kind.is_text() {
             if let Some(parent) = port { scroll_parents.insert(id, parent); }
-            let mut key = context.clone();
-            if let Some(group) = positioned_group { key.push((1, group)); }
-            key.push((0, index));
-            entries.push((key, id));
+            if fixed { viewport_fixed.insert(id); }
+            if let Some(group) = positioned_group { context.push((1, group)); }
+            context.push((0, index));
+            entries.push((context, id));
+            continue;
         }
         if fixed { viewport_fixed.insert(id); }
-        for &child in node.children.iter().rev() {
-            pending.push((child, context.clone(), positioned_group, port, fixed));
+        if let Some((&first, rest)) = node.children.split_first() {
+            for &child in rest.iter().rev() {
+                pending.push((child, context.clone(), positioned_group, port, fixed));
+            }
+            pending.push((first, context, positioned_group, port, fixed));
         }
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
