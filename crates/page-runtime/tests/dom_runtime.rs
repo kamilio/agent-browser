@@ -3937,6 +3937,17 @@ fn typed_array_length_observes_the_view_and_current_getter() {
         }});
         try { check(view.length, 99); } finally { Object.defineProperty(proto, 'length', desc); }
         check(view.length, 8);
+        const original = Object.getPrototypeOf(view);
+        const middle = Object.create(original, {length:{value:11}});
+        Object.setPrototypeOf(view, middle);
+        check(view.length, 11);
+        Object.setPrototypeOf(view, new Proxy({}, {get(target, key, receiver) {
+            check(receiver, view); return key === 'length' ? 13 : undefined;
+        }}));
+        check(view.length, 13);
+        Object.setPrototypeOf(view, null);
+        check(view.length, undefined);
+        Object.setPrototypeOf(view, original);
         const proxy = new Proxy(view, {});
         let rejected = false;
         try { proxy.length; } catch(e) { rejected = e instanceof TypeError; }

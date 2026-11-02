@@ -18790,6 +18790,14 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 obj = sp[-1];
                 if (likely(JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT)) {
                     p = JS_VALUE_GET_OBJ(obj);
+                    /* Typed arrays normally inherit length through an ordinary
+                       concrete prototype. Skip both confirmed misses; the
+                       actual getter (or any shadowing property) is still read below. */
+                    if (is_typed_array(p->class_id) && !p->shape->length_slot && p->shape->proto) {
+                        p = p->shape->proto;
+                        if (!p->is_exotic && !p->shape->length_slot && p->shape->proto)
+                            p = p->shape->proto;
+                    }
                     for(;;) {
                         unsigned slot = p->shape->length_slot;
                         prs = NULL;
