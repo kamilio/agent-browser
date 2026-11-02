@@ -1,6 +1,7 @@
 use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
 
 use crate::box_model::{LayoutTree, Rect};
+use crate::svg::SvgSurface;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Framebuffer {
@@ -57,7 +58,54 @@ impl Framebuffer {
         }
     }
 
+    fn surface(&mut self) -> PaintSurface<'_> {
+        PaintSurface { bounds: [0, 0, self.width, self.height], frame: self }
+    }
+
     pub fn blit_scaled(&mut self, source: &Framebuffer, src_rect: Rect, dst_rect: Rect) {
+        self.surface().blit_scaled(source, src_rect, dst_rect);
+    }
+
+    pub fn fill_rounded_rect(&mut self, rect: Rect, radius: f32, rgba: [u8; 4]) {
+        self.surface().fill_rounded_rect(rect, radius, rgba);
+    }
+
+    pub fn fill_rect(&mut self, rect: Rect, rgba: [u8; 4]) {
+        self.surface().fill_rect(rect, rgba);
+    }
+
+    pub fn stroke_rect(&mut self, rect: Rect, rgba: [u8; 4]) {
+        self.surface().stroke_rect(rect, rgba);
+    }
+
+    pub fn draw_text_weighted(&mut self, x: u32, y: u32, text: &str, rgba: [u8; 4], bold: bool) {
+        self.surface().draw_text_weighted(i64::from(x), i64::from(y), text, rgba, bold);
+    }
+
+    pub fn draw_text(&mut self, x: u32, y: u32, text: &str, rgba: [u8; 4]) {
+        self.draw_text_weighted(x, y, text, rgba, false);
+    }
+
+}
+
+// Keep the destination coordinates intact when clipping a scaled image, glyph or border.
+struct PaintSurface<'a> {
+    frame: &'a mut Framebuffer,
+    bounds: [u32; 4],
+}
+
+impl SvgSurface for PaintSurface<'_> {
+    fn width(&self) -> u32 { self.frame.width }
+    fn height(&self) -> u32 { self.frame.height }
+    fn set_pixel(&mut self, x: u32, y: u32, rgba: [u8; 4]) {
+        if x >= self.bounds[0] && x < self.bounds[2] && y >= self.bounds[1] && y < self.bounds[3] {
+            self.frame.set_pixel(x, y, rgba);
+        }
+    }
+}
+
+impl PaintSurface<'_> {
+    fn blit_scaled(&mut self, source: &Framebuffer, src_rect: Rect, dst_rect: Rect) {
         self.blit_pixels(
             source.width,
             source.height,
@@ -84,10 +132,10 @@ impl Framebuffer {
         {
             return;
         }
-        let x0 = (dst_rect.x.max(0.0) as u32).min(self.width);
-        let y0 = (dst_rect.y.max(0.0) as u32).min(self.height);
-        let x1 = (dst_rect.right().max(0.0).ceil() as u32).min(self.width);
-        let y1 = (dst_rect.bottom().max(0.0).ceil() as u32).min(self.height);
+        let x0 = (dst_rect.x.max(0.0) as u32).clamp(self.bounds[0], self.bounds[2]);
+        let y0 = (dst_rect.y.max(0.0) as u32).clamp(self.bounds[1], self.bounds[3]);
+        let x1 = (dst_rect.right().max(0.0).ceil() as u32).clamp(self.bounds[0], self.bounds[2]);
+        let y1 = (dst_rect.bottom().max(0.0).ceil() as u32).clamp(self.bounds[1], self.bounds[3]);
         for y in y0..y1 {
             let rel_y = ((y as f32 + 0.5) - dst_rect.y) / dst_rect.height;
             let src_y = (src_rect.y + rel_y * src_rect.height).floor() as i32;
@@ -101,13 +149,13 @@ impl Framebuffer {
                     continue;
                 }
                 if let Some(&rgba) = pixels.get(src_y as usize * width as usize + src_x as usize) {
-                    self.set_pixel(x, y, rgba);
+                    self.frame.set_pixel(x, y, rgba);
                 }
             }
         }
     }
 
-    pub fn fill_rounded_rect(&mut self, rect: Rect, radius: f32, rgba: [u8; 4]) {
+    fn fill_rounded_rect(&mut self, rect: Rect, radius: f32, rgba: [u8; 4]) {
         if radius <= 0.5 {
             self.fill_rect(rect, rgba);
             return;
@@ -116,10 +164,10 @@ impl Framebuffer {
             return;
         }
         let r = radius.min(rect.width * 0.5).min(rect.height * 0.5);
-        let x0 = (rect.x.max(0.0) as u32).min(self.width);
-        let y0 = (rect.y.max(0.0) as u32).min(self.height);
-        let x1 = (rect.right().max(0.0).ceil() as u32).min(self.width);
-        let y1 = (rect.bottom().max(0.0).ceil() as u32).min(self.height);
+        let x0 = (rect.x.max(0.0) as u32).clamp(self.bounds[0], self.bounds[2]);
+        let y0 = (rect.y.max(0.0) as u32).clamp(self.bounds[1], self.bounds[3]);
+        let x1 = (rect.right().max(0.0).ceil() as u32).clamp(self.bounds[0], self.bounds[2]);
+        let y1 = (rect.bottom().max(0.0).ceil() as u32).clamp(self.bounds[1], self.bounds[3]);
         for y in y0..y1 {
             for x in x0..x1 {
                 let px = (x as f32) + 0.5;
@@ -145,34 +193,42 @@ impl Framebuffer {
                         continue;
                     }
                 }
-                self.set_pixel(x, y, rgba);
+                self.frame.set_pixel(x, y, rgba);
             }
         }
     }
 
-    pub fn fill_rect(&mut self, rect: Rect, rgba: [u8; 4]) {
+    fn fill_rect(&mut self, rect: Rect, rgba: [u8; 4]) {
         if rgba[3] == 0 || rect.width <= 0.0 || rect.height <= 0.0 {
             return;
         }
-        let x0 = (rect.x.max(0.0) as u32).min(self.width);
-        let y0 = (rect.y.max(0.0) as u32).min(self.height);
-        let x1 = (rect.right().max(0.0).ceil() as u32).min(self.width);
-        let y1 = (rect.bottom().max(0.0).ceil() as u32).min(self.height);
+        let x0 = (rect.x.max(0.0) as u32).clamp(self.bounds[0], self.bounds[2]);
+        let y0 = (rect.y.max(0.0) as u32).clamp(self.bounds[1], self.bounds[3]);
+        let x1 = (rect.right().max(0.0).ceil() as u32).clamp(self.bounds[0], self.bounds[2]);
+        let y1 = (rect.bottom().max(0.0).ceil() as u32).clamp(self.bounds[1], self.bounds[3]);
+        if rgba[3] == 255 {
+            let stride = self.frame.width as usize;
+            for y in y0..y1 {
+                let row = y as usize * stride;
+                self.frame.pixels[row + x0 as usize..row + x1 as usize].fill(rgba);
+            }
+            return;
+        }
         for y in y0..y1 {
             for x in x0..x1 {
-                self.set_pixel(x, y, rgba);
+                self.frame.set_pixel(x, y, rgba);
             }
         }
     }
 
-    pub fn stroke_rect(&mut self, rect: Rect, rgba: [u8; 4]) {
+    fn stroke_rect(&mut self, rect: Rect, rgba: [u8; 4]) {
         if rgba[3] == 0 || rect.width < 2.0 || rect.height < 2.0 {
             return;
         }
-        let x0 = (rect.x.max(0.0) as u32).min(self.width.saturating_sub(1));
-        let y0 = (rect.y.max(0.0) as u32).min(self.height.saturating_sub(1));
-        let x1 = (rect.right().max(0.0) as u32).min(self.width.saturating_sub(1));
-        let y1 = (rect.bottom().max(0.0) as u32).min(self.height.saturating_sub(1));
+        let x0 = (rect.x.max(0.0) as u32).min(self.frame.width.saturating_sub(1));
+        let y0 = (rect.y.max(0.0) as u32).min(self.frame.height.saturating_sub(1));
+        let x1 = (rect.right().max(0.0) as u32).min(self.frame.width.saturating_sub(1));
+        let y1 = (rect.bottom().max(0.0) as u32).min(self.frame.height.saturating_sub(1));
         for x in x0..=x1 {
             self.set_pixel(x, y0, rgba);
             self.set_pixel(x, y1, rgba);
@@ -183,27 +239,26 @@ impl Framebuffer {
         }
     }
 
-    pub fn draw_text(&mut self, x: u32, y: u32, text: &str, rgba: [u8; 4]) {
-        self.draw_text_weighted(x, y, text, rgba, false);
-    }
-
-    pub fn draw_text_weighted(
+    fn draw_text_weighted(
         &mut self,
-        mut x: u32,
-        y: u32,
+        mut x: i64,
+        y: i64,
         text: &str,
         rgba: [u8; 4],
         bold: bool,
     ) {
+        if y >= i64::from(self.bounds[3]) || y < i64::from(self.bounds[1]) - 7 { return; }
         for ch in text.chars() {
-            if x + 6 >= self.width {
+            if x >= i64::from(self.bounds[2]) {
                 break;
             }
             let glyph = bitmap_glyph(ch, bold);
             for (row_idx, &row_bits) in glyph.iter().enumerate() {
                 for col_idx in 0..5 {
                     if (row_bits & (1 << (4 - col_idx))) != 0 {
-                        self.set_pixel(x + col_idx, y + (row_idx as u32), rgba);
+                        if let (Ok(px), Ok(py)) = ((x + col_idx).try_into(), (y + row_idx as i64).try_into()) {
+                            self.set_pixel(px, py, rgba);
+                        }
                     }
                 }
             }
@@ -211,6 +266,9 @@ impl Framebuffer {
         }
     }
 
+}
+
+impl Framebuffer {
     pub fn to_png(&self) -> Vec<u8> {
         self.to_png_with_dimensions(self.width, self.height)
     }
@@ -405,33 +463,40 @@ pub fn render_page_to_framebuffer(tree: &DocumentTree, layout: &LayoutTree) -> F
     let w = (layout.viewport_width.max(1.0) as u32).min(2048);
     let h = (layout.viewport_height.max(1.0) as u32).min(2048);
     let mut canvas_bg = [255, 255, 255, 255];
-    for tag in ["html", "body"] {
-        if let Ok(ids) = agent_browser_dom::DocumentQueries::get_elements_by_tag_name(tree, tree.root(), tag)
-            && let Some(&id) = ids.first()
-            && let Some(style) = layout.style_of(id)
-        {
+    for id in [tree.document_element(), tree.body()].into_iter().filter_map(|id| id.ok().flatten()) {
+        if let Some(style) = layout.style_of(id) {
             let bg = parse_rgba(&style.background_color);
             if bg[3] > 0 {
                 canvas_bg = bg;
+                break;
             }
         }
     }
     let mut fb = Framebuffer::new(w, h, canvas_bg);
     for &id in layout.paint_order() {
-        paint_node(tree, layout, id, &mut fb);
+        let (rect, clip) = layout.scroll_geometry(id, layout.boxes.get(&id).copied().unwrap_or_default());
+        let mut surface = fb.surface();
+        let bounds = &mut surface.bounds;
+        for i in 0..4 {
+            let edge = (clip[i] - 0.5).ceil() as u32;
+            bounds[i] = if i < 2 { bounds[i].max(edge) } else { bounds[i].min(edge) };
+        }
+        if bounds[0] < bounds[2] && bounds[1] < bounds[3] {
+            paint_node(tree, layout, id, rect, &mut surface);
+        }
     }
     fb
 }
 
-fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mut Framebuffer) {
+fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, rect: Rect, fb: &mut PaintSurface) {
     let Ok(node) = tree.get(node_id) else {
         return;
     };
     if node.kind == NodeKind::Element {
-        if !layout.is_visible(node_id) {
+        if rect.width <= 0. || rect.height <= 0. {
             return;
         }
-        let rect = layout.grid_or_border_rect(node_id, layout.rect_of(node_id));
+        let rect = layout.grid_or_border_rect(node_id, rect);
         if let Some(style) = layout.style_of(node_id) {
             if let Some(outline_spec) =
                 crate::parse_css_outline_from_properties(style.properties.ordinary(), &style.color)
@@ -497,10 +562,10 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                         }
                     }
                 } else if let Some(grad) = crate::parse_css_gradient(bg_img) {
-                    let x0 = (rect.x.max(0.0) as u32).min(fb.width);
-                    let y0 = (rect.y.max(0.0) as u32).min(fb.height);
-                    let x1 = (rect.right().max(0.0).ceil() as u32).min(fb.width);
-                    let y1 = (rect.bottom().max(0.0).ceil() as u32).min(fb.height);
+                    let x0 = (rect.x as u32).clamp(fb.bounds[0], fb.bounds[2]);
+                    let y0 = (rect.y as u32).clamp(fb.bounds[1], fb.bounds[3]);
+                    let x1 = (rect.right().max(0.0).ceil() as u32).clamp(fb.bounds[0], fb.bounds[2]);
+                    let y1 = (rect.bottom().max(0.0).ceil() as u32).clamp(fb.bounds[1], fb.bounds[3]);
                     for py in y0..y1 {
                         let ny = ((py as f32 + 0.5) - rect.y) / rect.height.max(1.0);
                         for px in x0..x1 {
@@ -515,13 +580,9 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                     }
                 }
             }
-            let border_color_str = style
-                .properties
-                .get("border-color")
-                .map(String::as_str)
-                .unwrap_or(&style.color);
-            let border_rgba = paint_color(border_color_str, Some(&style.color));
-            if border_rgba[3] > 0 {
+            if style.border != Default::default() {
+                let color = style.properties.get("border-color").map_or(style.color.as_str(), String::as_str);
+                let border_rgba = paint_color(color, Some(&style.color));
                 if style.border.top > 0.0 {
                     fb.fill_rect(
                         Rect {
@@ -627,14 +688,14 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 };
                 // A partial clear reveals the page underneath the canvas. Preserve
                 // only its visible rows, and only when a clear will be replayed.
-                let x0 = (rect.x as u32).min(fb.width) as usize;
-                let y0 = (rect.y as u32).min(fb.height) as usize;
-                let x1 = (rect.right().ceil() as u32).min(fb.width) as usize;
-                let y1 = (rect.bottom().ceil() as u32).min(fb.height) as usize;
-                let stride = fb.width as usize;
+                let x0 = (rect.x as u32).clamp(fb.bounds[0], fb.bounds[2]) as usize;
+                let y0 = (rect.y as u32).clamp(fb.bounds[1], fb.bounds[3]) as usize;
+                let x1 = (rect.right().ceil() as u32).clamp(fb.bounds[0], fb.bounds[2]) as usize;
+                let y1 = (rect.bottom().ceil() as u32).clamp(fb.bounds[1], fb.bounds[3]) as usize;
+                let stride = fb.frame.width as usize;
                 let background = ops_raw.contains("clearRect|").then(|| {
                     (y0..y1)
-                        .flat_map(|y| fb.pixels[y * stride + x0..y * stride + x1].iter().copied())
+                        .flat_map(|y| fb.frame.pixels[y * stride + x0..y * stride + x1].iter().copied())
                         .collect::<Vec<_>>()
                 });
                 for entry in ops_raw.split(';') {
@@ -673,7 +734,7 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                             let r = (right.ceil() as usize).clamp(l, x1);
                             for row in (y as usize).max(y0)..(bottom.ceil() as usize).min(y1) {
                                 let src = (row - y0) * (x1 - x0) + l - x0;
-                                fb.pixels[row * stride + l..row * stride + r]
+                                fb.frame.pixels[row * stride + l..row * stride + r]
                                     .copy_from_slice(&bg[src..src + r - l]);
                             }
                         }
@@ -763,8 +824,8 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                     };
                     let fg = parse_rgba(&style.color);
                     fb.draw_text_weighted(
-                        (rect.x.max(0.0) as u32) + 4,
-                        (rect.y.max(0.0) as u32) + 6,
+                        (rect.x.floor() as i64) + 4,
+                        (rect.y.floor() as i64) + 6,
                         &val,
                         fg,
                         style.is_bold(),
@@ -775,7 +836,6 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
     } else if node.kind.is_text() {
         let trimmed = node.data.trim();
         if !trimmed.is_empty() {
-            let rect = layout.rect_of(node_id);
             let fg = node
                 .parent
                 .and_then(|p| layout.style_of(p))
@@ -785,8 +845,8 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 .and_then(|p| layout.style_of(p))
                 .is_some_and(|s| s.is_bold());
             fb.draw_text_weighted(
-                rect.x.max(0.0) as u32,
-                (rect.y.max(0.0) as u32) + 4,
+                rect.x.floor() as i64,
+                (rect.y.floor() as i64) + 4,
                 trimmed,
                 fg,
                 bold,

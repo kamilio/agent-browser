@@ -2214,9 +2214,8 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         config: &BrowshConfig,
     ) -> Result<BrowshFrame, RuntimeError> {
         let page = self.page()?;
-        page.with_tree(|tree| {
-            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
-            render_browsh_preview(tree, &layout, config)
+        page.with_layout(1280., 720., |tree, layout| {
+            render_browsh_preview(tree, layout, config)
         })
     }
 
@@ -2228,13 +2227,12 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
     ) -> Result<(String, String, String, String), RuntimeError> {
         let (browsh_split_ansi, browsh_full_ansi, markdown, snap) = {
             let page = self.page()?;
-            page.with_tree(|tree| {
-                let layout = LayoutTree::compute(tree, 1280.0, 720.0);
-                let snap = PageSnapshot::build(tree, &layout);
-                let fb = render_page_to_framebuffer(tree, &layout);
+            page.with_layout(1280., 720., |tree, layout| {
+                let snap = PageSnapshot::build(tree, layout);
+                let fb = render_page_to_framebuffer(tree, layout);
                 let browsh_split = render_browsh_with_snapshot_and_framebuffer(
                     tree,
-                    &layout,
+                    layout,
                     &snap,
                     &fb,
                     split_config,
@@ -2242,13 +2240,13 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
                 .to_ansi_truecolor();
                 let browsh_full = render_browsh_with_snapshot_and_framebuffer(
                     tree,
-                    &layout,
+                    layout,
                     &snap,
                     &fb,
                     full_config,
                 )
                 .to_ansi_truecolor();
-                let md = render_page_as_markdown(tree, &layout, md_options);
+                let md = render_page_as_markdown(tree, layout, md_options);
                 (browsh_split, browsh_full, md, snap)
             })?
         };
@@ -2357,9 +2355,8 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
 
     pub fn screenshot_bmp(&self) -> Result<Vec<u8>, RuntimeError> {
         let page = self.page()?;
-        page.with_tree(|tree| {
-            let layout = agent_browser_layout::LayoutTree::compute(tree, 1280.0, 720.0);
-            render_page_to_framebuffer(tree, &layout).to_bmp()
+        page.with_layout(1280., 720., |tree, layout| {
+            render_page_to_framebuffer(tree, layout).to_bmp()
         })
     }
 

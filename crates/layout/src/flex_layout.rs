@@ -55,9 +55,7 @@ pub(crate) fn measure_intrinsic_widths(
         if style.is_some_and(|s| s.display == Display::None) {
             return IntrinsicWidths::default();
         }
-        let nowrap = style
-            .and_then(|s| s.properties.get("white-space"))
-            .map_or(nowrap, |v| matches!(v.as_str(), "nowrap" | "pre"));
+        let nowrap = style.map_or(nowrap, |s| !s.wraps_text());
         let mut size = IntrinsicWidths::default();
         if node.kind.is_text() {
             if let Some(m) = text.get(&id) {

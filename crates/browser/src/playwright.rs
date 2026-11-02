@@ -542,10 +542,7 @@ impl PlaywrightLocator {
             .session
             .borrow_mut()
             .resolve_target(&self.selector)?;
-        self.page.session.borrow().page()?.with_tree(|tree| {
-            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
-            layout.rect_of(node_id)
-        })
+        self.page.session.borrow().page()?.with_layout(1280., 720., |_, layout| layout.rect_of(node_id))
     }
 
     pub fn aria_snapshot(&self) -> Result<String, RuntimeError> {

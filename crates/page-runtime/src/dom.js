@@ -2421,22 +2421,11 @@
             main ? globalThis.__viewportScrollY || 0 : 0, all);
     }
     function elementClientRect(el, doc) {
-        const box = host.getBoxRect(el[ID]);
+        const sx = globalThis.__viewportScrollX || 0, sy = globalThis.__viewportScrollY || 0;
+        const viewport = (sx || sy) && (!doc || doc === docObj) && el.localName !== 'html';
+        const box = host.getBoxRect(el[ID], viewport ? sx : 0, viewport ? sy : 0);
         if (!box) return null;
         let [x, y, width, height] = box;
-        if ((hasScrolledElement || globalThis.__viewportScrollX || globalThis.__viewportScrollY) &&
-            el.localName !== 'html' && host.getComputedProperty(el[ID], 'position', null) !== 'fixed') {
-            if ((globalThis.__viewportScrollX || globalThis.__viewportScrollY) && (!doc || doc === docObj)) {
-                x -= Number(globalThis.__viewportScrollX || 0);
-                y -= Number(globalThis.__viewportScrollY || 0);
-            }
-            let cur = hasScrolledElement && el.parentElement;
-            while (cur && cur.localName !== 'html' && cur.localName !== 'body') {
-                x -= Number(cur._scrollLeft || 0);
-                y -= Number(cur._scrollTop || 0);
-                cur = cur.parentElement;
-            }
-        }
         const vh = Number(globalThis.innerHeight || 720);
         if (vh > 0 && ((el.classList && el.classList.contains('calendar-tag-panel')) || (el.localName === 'dialog' && el.hasAttribute('open')))) {
             if (height > vh) height = vh;
@@ -2773,44 +2762,30 @@
         get clientHeight() { return host.clientMetric(this[ID], 1); }
         get clientLeft() { return host.clientMetric(this[ID], 2); }
         get clientTop() { return host.clientMetric(this[ID], 3); }
-        get scrollWidth() {
-            let maxW = Math.max(this.clientWidth, Number(this._scrollWidth || 0));
-            for (const ch of this.children) {
-                maxW = Math.max(maxW, host.offsetMetric(ch[ID], 3));
-            }
-            return maxW;
-        }
-        get scrollHeight() {
-            let maxH = Math.max(this.clientHeight, Number(this._scrollHeight || 0));
-            for (const ch of this.children) {
-                maxH = Math.max(maxH, host.offsetMetric(ch[ID], 4));
-            }
-            return maxH;
-        }
+        get scrollWidth() { return host.clientMetric(this[ID], 4); }
+        get scrollHeight() { return host.clientMetric(this[ID], 5); }
         get scrollTop() {
             if (this.localName === 'html') return Number(globalThis.__viewportScrollY || 0);
-            return Number(this._scrollTop || 0);
+            return host.elementScroll(this[ID], false, null);
         }
         set scrollTop(v) {
-            const next = Math.max(0, Number(v) || 0);
-            if (this.localName === 'html') globalThis.__viewportScrollY = next;
+            const value = +v, raw = Number.isFinite(value) ? value : 0;
+            if (this.localName === 'html') globalThis.__viewportScrollY = Math.max(0, raw);
             else {
-                this._scrollTop = next;
-                if (next) hasScrolledElement = true;
+                host.elementScroll(this[ID], false, raw);
             }
         }
         get scrollLeft() {
             if (this.localName === 'html') return Number(globalThis.__viewportScrollX || 0);
-            return Number(this._scrollLeft || 0);
+            return host.elementScroll(this[ID], true, null);
         }
         set scrollLeft(v) {
-            const raw = Number(v) || 0;
-            const isRtl = typeof globalThis.__isRtlElement === 'function' && globalThis.__isRtlElement(this);
-            const next = isRtl ? Math.min(0, raw) : Math.max(0, raw);
-            if (this.localName === 'html') globalThis.__viewportScrollX = next;
-            else {
-                this._scrollLeft = next;
-                if (next) hasScrolledElement = true;
+            const value = +v, raw = Number.isFinite(value) ? value : 0;
+            if (this.localName === 'html') {
+                const rtl = globalThis.__isRtlElement?.(this);
+                globalThis.__viewportScrollX = rtl ? Math.min(0, raw) : Math.max(0, raw);
+            } else {
+                host.elementScroll(this[ID], true, raw);
             }
         }
         setPointerCapture(pointerId) {
@@ -4627,7 +4602,7 @@
         return nodeCache.get(id) ?? wrapNode(id);
     }
 
-    let hasSecondaryDocuments = false, hasScrolledElement = false;
+    let hasSecondaryDocuments = false;
     const secondaryTypes = new WeakMap(), implementations = new WeakMap(), implementationDocs = new WeakMap();
     const htmlNS = 'http://www.w3.org/1999/xhtml';
     function initDocument(doc, type, id = host.createNode('document', type, '')) {

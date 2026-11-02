@@ -1,5 +1,6 @@
 mod grid;
 mod positioned;
+mod scroll;
 
 use std::collections::BTreeMap;
 
@@ -48,6 +49,14 @@ pub struct LayoutTree {
     attribute_dependencies: std::collections::BTreeSet<String>,
     stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     paint_order: Vec<NodeId>,
+    scroll_sizes: BTreeMap<NodeId, (f32, f32)>,
+    scroll_offsets: BTreeMap<NodeId, (f32, f32)>,
+    // Each clipped descendant links directly to its nearest clipping ancestor.
+    scroll_parents: BTreeMap<NodeId, NodeId>,
+    scroll_clips: BTreeMap<NodeId, scroll::ScrollClip>,
+    scroll_revision: u64,
+    scroll_scale: f32,
+    viewport_fixed: std::collections::BTreeSet<NodeId>,
     offset_origins: BTreeMap<NodeId, (Option<NodeId>, f32, f32)>,
     caption_heights: BTreeMap<NodeId, (f32, f32)>,
     columns: BTreeMap<NodeId, grid::Columns>,
@@ -155,7 +164,10 @@ impl LayoutTree {
             viewport_width,
             viewport_height,
         );
-        let paint_order = stacking_paint_order(tree, root, &styles);
+        let mut scroll_parents = BTreeMap::new();
+        let mut scroll_clips = BTreeMap::new();
+        let mut viewport_fixed = Default::default();
+        let paint_order = stacking_paint_order(tree, root, &styles, &mut scroll_parents, &mut scroll_clips, &mut viewport_fixed);
 
         Self {
             viewport_width,
@@ -164,6 +176,13 @@ impl LayoutTree {
             boxes,
             paint_order,
             untranslated_boxes,
+            scroll_sizes: BTreeMap::new(),
+            scroll_offsets: BTreeMap::new(),
+            scroll_parents,
+            scroll_scale: 1.,
+            scroll_clips,
+            scroll_revision: 1,
+            viewport_fixed,
             offset_origins: BTreeMap::new(),
             caption_heights: pass.caption_heights,
             columns: pass.columns,
@@ -229,14 +248,19 @@ impl LayoutTree {
     }
 
     pub fn rect_of(&self, node_id: NodeId) -> Rect {
-        self.boxes.get(&node_id).copied().unwrap_or_default()
+        let rect = self.boxes.get(&node_id).copied().unwrap_or_default();
+        self.scroll_geometry(node_id, rect).0
     }
 
     pub fn client_rect(&self, id: NodeId) -> Option<Rect> {
         self.boxes
             .get(&id)
-            .copied()
+            .map(|&r| self.scroll_geometry(id, r).0)
             .filter(|_| self.styles.get(&id).is_some_and(|s| s.has_principal_box()))
+    }
+
+    pub fn is_viewport_fixed(&self, id: NodeId) -> bool {
+        self.viewport_fixed.contains(&id)
     }
 
     /// The table background and borders belong to the grid inside the caption margins.
@@ -404,7 +428,7 @@ impl LayoutTree {
         self.untranslated_boxes
             .get(&node_id)
             .copied()
-            .unwrap_or_else(|| self.rect_of(node_id))
+            .or_else(|| self.boxes.get(&node_id).copied()).unwrap_or_default()
     }
 
     /// Transforms layout boxes into DIP viewport coordinates accounting for root scroll,
@@ -426,6 +450,8 @@ impl LayoutTree {
         } else {
             1.0
         };
+        self.scroll_scale *= f;
+        self.scroll_revision += 1;
         self.offset_origins.clear();
         for (top, bottom) in self.caption_heights.values_mut() {
             *top *= f;
@@ -444,10 +470,7 @@ impl LayoutTree {
                 rect.height = rect.height.max(viewport_h);
                 continue;
             }
-            let is_fixed = self
-                .styles
-                .get(&node_id)
-                .is_some_and(|s| s.position == Position::Fixed);
+            let is_fixed = self.viewport_fixed.contains(&node_id);
             let css_x = if is_fixed { rect.x } else { rect.x - scroll_x };
             let css_y = if is_fixed { rect.y } else { rect.y - scroll_y };
             rect.x = (css_x - vv_offset_x) * f;
@@ -464,8 +487,7 @@ impl LayoutTree {
         if !style.is_visible() {
             return false;
         }
-        let rect = self.rect_of(node_id);
-        rect.width > 0.0 && rect.height > 0.0
+        self.boxes.get(&node_id).is_some_and(|r| r.width > 0. && r.height > 0.)
     }
 
     pub fn paint_order(&self) -> &[NodeId] {
@@ -487,15 +509,22 @@ impl LayoutTree {
             let Some(rect) = self.boxes.get(id) else {
                 return false;
             };
+            // Most pointer moves miss most boxes. Reject them before looking up
+            // style or clip ancestors when no scroll offset can move a box.
+            if self.scroll_offsets.is_empty() && scroll_x == 0. && scroll_y == 0.
+                && (x < rect.x || y < rect.y || x >= rect.right() || y >= rect.bottom()) {
+                return false;
+            }
             let Some(style) = self.styles.get(id) else {
                 return false;
             };
-            let (px, py) = if style.position == Position::Fixed {
+            let (px, py) = if (scroll_x != 0. || scroll_y != 0.) && self.is_viewport_fixed(*id) {
                 (x, y)
             } else {
                 (x + scroll_x, y + scroll_y)
             };
-            rect.width > 0.
+            let (rect, clip) = self.scroll_geometry(*id, *rect);
+            px >= clip[0] && py >= clip[1] && px < clip[2] && py < clip[3] && rect.width > 0.
                 && rect.height > 0.
                 && px >= rect.x
                 && px < rect.right()
@@ -516,11 +545,14 @@ fn stacking_paint_order(
     tree: &DocumentTree,
     root: NodeId,
     styles: &BTreeMap<NodeId, ComputedStyle>,
+    scroll_parents: &mut BTreeMap<NodeId, NodeId>,
+    scroll_clips: &mut BTreeMap<NodeId, scroll::ScrollClip>,
+    viewport_fixed: &mut std::collections::BTreeSet<NodeId>,
 ) -> Vec<NodeId> {
-    let mut pending = vec![(root, Vec::<(i64, usize)>::new(), None)];
+    let mut pending = vec![(root, Vec::<(i64, usize)>::new(), None, None, false)];
     let mut entries = Vec::new();
     let mut tree_order = 0usize;
-    while let Some((id, mut context, mut positioned_group)) = pending.pop() {
+    while let Some((id, mut context, mut positioned_group, mut port, mut fixed)) = pending.pop() {
         let Ok(node) = tree.get(id) else { continue };
         let index = tree_order;
         tree_order += 1;
@@ -530,6 +562,21 @@ fn stacking_paint_order(
             };
             if !style.is_visible() {
                 continue;
+            }
+            if style.position == Position::Fixed || port.is_some() && style.position == Position::Absolute {
+                let cb = scroll::containing_block(tree, styles, id, style.position == Position::Fixed);
+                if style.position == Position::Fixed {
+                    fixed = cb.is_none_or(|cb| viewport_fixed.contains(&cb));
+                }
+                port = cb.and_then(|cb| {
+                    if scroll_clips.contains_key(&cb) { Some(cb) }
+                    else { scroll_parents.get(&cb).copied() }
+                });
+            }
+            if let Some(parent) = port { scroll_parents.insert(id, parent); }
+            if !node.children.is_empty() && scroll::clips_children(tree, id, style) {
+                scroll_clips.insert(id, Default::default());
+                port = Some(id);
             }
             let z = style
                 .properties
@@ -572,13 +619,15 @@ fn stacking_paint_order(
             }
             entries.push((key, id));
         } else if node.kind.is_text() {
+            if let Some(parent) = port { scroll_parents.insert(id, parent); }
             let mut key = context.clone();
             if let Some(group) = positioned_group { key.push((1, group)); }
             key.push((0, index));
             entries.push((key, id));
         }
+        if fixed { viewport_fixed.insert(id); }
         for &child in node.children.iter().rev() {
-            pending.push((child, context.clone(), positioned_group));
+            pending.push((child, context.clone(), positioned_group, port, fixed));
         }
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
@@ -705,27 +754,15 @@ fn layout_node(
             }
             let measured = pass.text.get(&node_id);
             let raw_w = measured.map_or_else(|| trimmed.chars().count() as f32 * 8.0, |m| m.width);
-            let mut is_nowrap = false;
-            let mut cur_parent = node.parent;
-            while let Some(pid) = cur_parent {
-                if let Some(ps) = styles.get(&pid) {
-                    if let Some(ws) = ps.properties.get("white-space") {
-                        is_nowrap = ws.trim().eq_ignore_ascii_case("nowrap") || ws.trim().eq_ignore_ascii_case("pre");
-                        break;
-                    }
-                }
-                cur_parent = tree.get(pid).ok().and_then(|n| n.parent);
-            }
-            let width = resolved_width.unwrap_or_else(|| raw_w.min(available_width.max(64.0)));
+            let parent_style = node.parent.and_then(|id| styles.get(&id));
+            let is_nowrap = parent_style.is_some_and(|s| !s.wraps_text());
+            let width = resolved_width.unwrap_or_else(|| if is_nowrap { raw_w } else { raw_w.min(available_width.max(64.0)) });
             let lines = if is_nowrap {
                 1.0
             } else {
                 (raw_w / width.max(1.0)).ceil().max(1.0)
             };
-            let parent_fs = node
-                .parent
-                .and_then(|pid| styles.get(&pid))
-                .map_or(16.0, |ps| ps.font_size);
+            let parent_fs = parent_style.map_or(16., |s| s.font_size);
             let line_h = measured.map_or_else(|| (parent_fs * 1.1).clamp(12.0, 16.0), |m| m.line);
             let rect = Rect {
                 x: origin_x,
@@ -777,8 +814,8 @@ fn layout_node(
             let mut content_avail_w = explicit_w
                 .unwrap_or_else(|| match style.display {
                     Display::Inline | Display::InlineBlock | Display::TableCell => {
-                        if !pass.text.is_empty() && node.children.iter().any(|c| pass.text.contains_key(c)) {
-                            intrinsic[&node_id].shrink_to_fit(available_width)
+                        if style.display == Display::InlineBlock && !node.children.is_empty() || !pass.text.is_empty() && node.children.iter().any(|c| pass.text.contains_key(c)) {
+                            intrinsic[&node_id].shrink_to_fit((available_width - margin.horizontal()).max(0.))
                         } else { intrinsic_content_w.max(padding.horizontal() + 16.0) }
                     }
                     _ => (available_width - margin.horizontal()).max(style.min_width),
@@ -805,27 +842,11 @@ fn layout_node(
                 };
             }
 
-            let is_rtl = style
-                .properties
-                .get("direction")
-                .is_some_and(|d| d.trim().eq_ignore_ascii_case("rtl"))
-                || node
-                    .parent
-                    .and_then(|pid| styles.get(&pid))
-                    .and_then(|ps| ps.properties.get("direction"))
-                    .is_some_and(|d| d.trim().eq_ignore_ascii_case("rtl"));
-            let rtl_overflow_shift = if is_rtl && content_avail_w > available_width {
-                available_width - content_avail_w
-            } else {
-                0.0
-            };
-
+            let is_rtl = style.properties.get("direction").is_some_and(|d| d == "rtl");
             let box_x = match style.position {
                 Position::Absolute | Position::Fixed => origin_x,
-                Position::Relative => {
-                    origin_x + rtl_overflow_shift + margin.left + style.left.unwrap_or(0.0)
-                }
-                _ => origin_x + rtl_overflow_shift + margin.left,
+                Position::Relative => origin_x + margin.left + style.left.unwrap_or(0.0),
+                _ => origin_x + margin.left,
             };
             let box_y = match style.position {
                 Position::Absolute | Position::Fixed => origin_y,
@@ -1122,6 +1143,12 @@ fn layout_node(
                 let mut line_y = inner_y;
                 // A float has no place in the hypothetical normal flow for an absolute sibling.
                 let mut static_block_y = inner_y;
+                let vertical_block = style.display != Display::Flex && style.has_vertical_writing_mode();
+                let align_from_right = if style.display == Display::Flex {
+                    style.flex_direction == FlexDirection::Column && scroll::scroll_direction(style).0
+                } else { is_rtl };
+                let mut block_advance = 0.;
+                let mut pending_space = false;
                 let mut line_height: f32 = 0.0;
 
                 for &child in &node.children {
@@ -1130,7 +1157,8 @@ fn layout_node(
                     if captioned_table && caption(&child).is_some() {
                         continue;
                     }
-                    let is_inline_like = !is_out_of_flow && match tree.get(child).ok().map(|n| &n.kind) {
+                    let child_node = tree.get(child).ok();
+                    let is_inline_like = !is_out_of_flow && match child_node.map(|n| &n.kind) {
                         Some(NodeKind::Text | NodeKind::CData) => true,
                         Some(NodeKind::Element) => styles.get(&child).is_some_and(|s| {
                             matches!(
@@ -1142,6 +1170,15 @@ fn layout_node(
                     };
 
                     if is_inline_like {
+                        let text = child_node.filter(|n| n.kind.is_text()).map(|n| n.data.as_str());
+                        if text.is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_whitespace())) {
+                            pending_space = true;
+                        } else {
+                            if line_height > 0. && (pending_space || text.is_some_and(|s| s.starts_with(char::is_whitespace))) {
+                                line_x += style.font_size * 0.25;
+                            }
+                            pending_space = text.is_some_and(|s| s.ends_with(char::is_whitespace));
+                        }
                         let r = layout_node(
                             tree,
                             child,
@@ -1159,7 +1196,8 @@ fn layout_node(
                             let margin = styles.get(&child).map(|s| s.layout_margin()).unwrap_or_default();
                             let child_margin_bottom = margin.bottom;
                             let child_margin_right = margin.right;
-                            if line_x > inner_x && (line_x - inner_x) + r.width > inner_avail_w {
+                            if line_x > inner_x && (line_x - inner_x) + r.width > inner_avail_w
+                                && style.wraps_text() {
                                 // Wrap to next line
                                 line_y += line_height.max(20.0);
                                 line_x = inner_x;
@@ -1177,12 +1215,12 @@ fn layout_node(
                                     positioned_nodes,
                                     pass,
                                 );
-                                line_x = wrapped.right() + child_margin_right.max(4.0);
+                                line_x = wrapped.right() + child_margin_right;
                                 line_height = line_height.max((wrapped.bottom() - line_y) + child_margin_bottom);
                                 children_max_right = children_max_right.max(wrapped.right());
                                 children_max_bottom = children_max_bottom.max(wrapped.bottom() + child_margin_bottom);
                             } else {
-                                line_x = r.right() + child_margin_right.max(4.0);
+                                line_x = r.right() + child_margin_right;
                                 line_height = line_height.max((r.bottom() - line_y) + child_margin_bottom);
                                 children_max_right = children_max_right.max(r.right());
                                 children_max_bottom = children_max_bottom.max(r.bottom() + child_margin_bottom);
@@ -1190,11 +1228,12 @@ fn layout_node(
                         }
                     } else {
                         if !is_out_of_flow && line_height > 0.0 {
+                            pending_space = false;
                             line_y += line_height;
                             line_x = inner_x;
                             line_height = 0.0;
                         }
-                        let r = layout_node(
+                        let mut r = layout_node(
                             tree,
                             child,
                             inner_x,
@@ -1210,6 +1249,24 @@ fn layout_node(
                         if !matches!(child_pos, Position::Absolute | Position::Fixed)
                             && (r.width > 0.0 || r.height > 0.0)
                         {
+                            if vertical_block {
+                                let margins = styles.get(&child).map(|s| s.layout_margin()).unwrap_or_default();
+                                let (rx, ry) = scroll::scroll_direction(style);
+                                let dx = if rx { inner_avail_w - block_advance - r.width - margins.horizontal() } else { block_advance };
+                                let inline_size = assigned.and_then(|(_, h)| h).or_else(|| style.height.map(|h| style.outer_size(h, edges_h)));
+                                let dy = inner_y - line_y + if ry { inline_size.map_or(0., |h| (h - edges_h).max(0.) - r.height - margins.vertical()) } else { 0. };
+                                shift_subtree(tree, child, dx, dy, boxes);
+                                r.x += dx;
+                                r.y += dy;
+                                block_advance += r.width + margins.horizontal();
+                            } else if align_from_right {
+                                let margins = styles.get(&child).map(|s| s.layout_margin()).unwrap_or_default();
+                                let dx = inner_avail_w - r.width - margins.horizontal();
+                                if dx != 0. {
+                                    shift_subtree(tree, child, dx, 0., boxes);
+                                    r.x += dx;
+                                }
+                            }
                             let child_margin_bottom =
                                 styles.get(&child).map_or(0.0, |s| s.layout_margin().bottom);
                             line_y = r.bottom() + child_margin_bottom + style.gap;
@@ -1218,10 +1275,13 @@ fn layout_node(
                                 static_block_y = line_y;
                             }
                             children_max_right = children_max_right.max(r.right());
-                            let bottom = if child_margin_bottom != 0. && (style.display == Display::Flex || style.properties.get("overflow")
-                                .is_some_and(|v| !matches!(v.as_str(), "visible" | "clip"))) {
-                                r.bottom() + child_margin_bottom
-                            } else { r.bottom() };
+                            let keeps_end_margin = child_margin_bottom != 0. && (
+                                padding.bottom > 0. || style.border.bottom > 0.
+                                || matches!(style.display, Display::Flex | Display::InlineBlock)
+                                || style.properties.get("display").is_some_and(|v| v == "flow-root")
+                                || !matches!(scroll::overflow_axes(style).1, "visible" | "clip")
+                            );
+                            let bottom = r.bottom() + if keeps_end_margin { child_margin_bottom } else { 0. };
                             children_max_bottom = children_max_bottom.max(bottom);
                         }
                     }
@@ -1252,6 +1312,7 @@ fn layout_node(
                         intrinsic_media_w + padding.horizontal() + style.border.horizontal()
                     } else {
                         match style.display {
+                            Display::InlineBlock if !node.children.is_empty() => content_avail_w,
                             Display::Inline | Display::InlineBlock | Display::TableCell => {
                                 content_w + padding.horizontal() + style.border.horizontal()
                             }
@@ -1346,6 +1407,19 @@ fn layout_node(
                                 }
                             }
                         }
+                    }
+                }
+                if !style.has_vertical_writing_mode() && style.properties.get("flex-direction").is_some_and(|d| d == "column-reverse") {
+                    let mut end = inner_y + avail_inner_h;
+                    for &child in &node.children {
+                        let Some(cs) = styles.get(&child) else { continue };
+                        if cs.display == Display::None || matches!(cs.position, Position::Absolute | Position::Fixed) { continue; }
+                        let Some(r) = boxes.get(&child).copied() else { continue };
+                        let margin = cs.layout_margin();
+                        let y = end - margin.bottom - r.height;
+                        end = y - margin.top - style.row_gap;
+                        let relative_y = if cs.position == Position::Relative { cs.top.unwrap_or(0.) } else { 0. };
+                        shift_subtree(tree, child, 0., y + relative_y - r.y, boxes);
                     }
                 }
             }

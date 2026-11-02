@@ -35,7 +35,7 @@ pub fn rasterize_svg_subtree(
     tree: &DocumentTree,
     svg_node: NodeId,
     svg_rect: Rect,
-    fb: &mut Framebuffer,
+    fb: &mut impl SvgSurface,
 ) {
     rasterize_svg_tree(
         tree,

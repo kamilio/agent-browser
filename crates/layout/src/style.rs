@@ -393,6 +393,11 @@ impl ComputedStyle {
             )
     }
 
+    pub(crate) fn wraps_text(&self) -> bool {
+        if let Some(mode) = self.properties.get("text-wrap-mode") { return mode != "nowrap"; }
+        !self.properties.get("white-space").is_some_and(|v| matches!(v.as_str(), "pre" | "nowrap"))
+    }
+
     pub(crate) fn has_principal_box(&self) -> bool {
         self.display != Display::None
             && !self

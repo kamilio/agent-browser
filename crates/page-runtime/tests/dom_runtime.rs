@@ -2659,7 +2659,7 @@ fn supports_history_push_replace_popstate_scrolling_contenteditable_and_inert_co
                     <button id="inert-btn">Should not click</button>
                     <div id="inert-editable" contenteditable="true">Locked</div>
                 </div>
-                <div id="scroll-pane" style="width: 200px; height: 100px;">Scrollable</div>
+                <div id="scroll-pane" style="width: 200px; height: 100px; overflow: auto;"><div style="width:240px;height:150px">Scrollable</div></div>
             </body>
         </html>"#,
         "https://app.zoom.us/wc/7982110526/join",

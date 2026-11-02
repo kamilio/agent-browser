@@ -326,6 +326,7 @@ pub struct DomState {
     pub viewport_height: f32,
     pub evaluated_modules: std::collections::BTreeSet<String>,
     web_fonts: BTreeMap<u32,agent_browser_layout::font_face::LoadedFont>,
+    element_scroll: BTreeMap<NodeId, (f32, f32)>,
     frame_layouts: HashMap<NodeId, LayoutTree>,
     frame_layout_key: Option<(u64, u32, u32)>,
     inline_edit: Option<(u64, NodeId)>,
@@ -541,6 +542,7 @@ impl DomState {
             viewport_height: 720.0,
             evaluated_modules: std::collections::BTreeSet::new(),
             web_fonts: Default::default(),
+            element_scroll: BTreeMap::new(),
             frame_layouts: HashMap::new(),
             frame_layout_key: None,
             inline_edit: None,
@@ -589,6 +591,15 @@ impl DomState {
         self.layout_for_viewport(self.viewport_width, self.viewport_height)
     }
 
+    fn restore_element_scroll(&mut self, doc: NodeId, layout: &mut LayoutTree, page_viewport: bool) {
+        self.element_scroll.retain(|&id, offset| {
+            if self.tree.node_document(id) != doc { return true; }
+            let clamped = layout.set_scroll_offset(&self.tree, id, *offset);
+            if page_viewport { *offset = clamped; }
+            *offset != (0., 0.)
+        });
+    }
+
     fn ensure_frame_layout(&mut self, id: NodeId) -> Option<NodeId> {
         if self.current_documents.is_empty() {
             return None;
@@ -635,7 +646,8 @@ impl DomState {
                 }
                 let width = (r.width - s.padding.horizontal() - s.border.horizontal()).max(0.);
                 let height = (r.height - s.padding.vertical() - s.border.vertical()).max(0.);
-                let layout = LayoutTree::compute_document_on_screen(&self.tree, child, width, height, self.screen);
+                let mut layout = LayoutTree::compute_document_on_screen(&self.tree, child, width, height, self.screen);
+                self.restore_element_scroll(child, &mut layout, true);
                 self.frame_layouts.insert(child, layout);
             }
         }
@@ -661,7 +673,8 @@ impl DomState {
         };
         if needs_recompute {
             self.inline_edit = None;
-            let computed = LayoutTree::compute_with_fonts(&self.tree, self.tree.root(), width, height, self.screen, &self.web_fonts);
+            let mut computed = LayoutTree::compute_with_fonts(&self.tree, self.tree.root(), width, height, self.screen, &self.web_fonts);
+            self.restore_element_scroll(self.tree.root(), &mut computed, width == self.viewport_width && height == self.viewport_height);
             self.cached_layout = Some((rev, vw_bits, vh_bits, computed));
         }
         &self.cached_layout.as_ref().unwrap().3
@@ -676,6 +689,7 @@ impl DomState {
         self.resize_delivery = None;
         self.range_text_check = None;
         self.focus_styles = Default::default();
+        self.element_scroll.clear();
         self.events.close();
         self.tree.close();
         self.cookies.clear();
@@ -6356,10 +6370,30 @@ pub fn install_dom_bindings<'js>(
                 if dom.is_closed() { return Err(throw_dom_err(&ctx, DomError::Closed)); }
                 let id = NodeId(id);
                 let (tree, layout) = dom.layout_for_node(id);
+                if metric >= 4 {
+                    let (w, h) = layout.scroll_size(tree, id);
+                    return Ok((if metric == 4 { w } else { h }).round() as i32);
+                }
                 let rect = layout.client_box(tree, id);
                 Ok(match metric {
                     0 => rect.width, 1 => rect.height, 2 => rect.x, _ => rect.y,
                 }.round() as i32)
+            })?,
+        )?;
+        let st = state.clone();
+        host.set(
+            "elementScroll",
+            Function::new(ctx.clone(), move |id: u64, horizontal: bool, value: Option<f32>| {
+                let mut dom = st.borrow_mut();
+                let id = NodeId(id);
+                if value.is_none() && !dom.element_scroll.contains_key(&id) { return 0.; }
+                let (tree, layout) = dom.layout_for_node(id);
+                let (x, y) = layout.scroll_offset(id);
+                let Some(value) = value else { return if horizontal { x } else { y }; };
+                let offset = layout.set_scroll_offset(tree, id, if horizontal { (value, y) } else { (x, value) });
+                if offset == (0., 0.) { dom.element_scroll.remove(&id); }
+                else { dom.element_scroll.insert(id, offset); }
+                if horizontal { offset.0 } else { offset.1 }
             })?,
         )?;
         let st = state.clone();
@@ -6391,14 +6425,20 @@ pub fn install_dom_bindings<'js>(
             "getBoxRect",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, raw_id: i64| -> JsResult<Option<Vec<f32>>> {
+                move |ctx: Ctx<'_>, raw_id: i64, sx: f32, sy: f32| -> JsResult<Option<Vec<f32>>> {
                     let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
                     let (_, layout) = dom.layout_for_node(id);
-                    Ok(layout.client_rect(id).map(|r| vec![r.x, r.y, r.width, r.height]))
+                    Ok(layout.client_rect(id).map(|mut r| {
+                        if (sx != 0. || sy != 0.) && !layout.is_viewport_fixed(id) {
+                            r.x -= sx;
+                            r.y -= sy;
+                        }
+                        vec![r.x, r.y, r.width, r.height]
+                    }))
                 },
             )?,
         )?;

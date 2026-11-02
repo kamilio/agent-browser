@@ -1150,7 +1150,7 @@ fn native_select_pseudo_open_optgroup_disabled_and_scrollend_conformance() {
         </optgroup>
         <option id="opt-fallback">Gamma Fallback</option>
       </select>
-      <div id="scroller" style="height: 60px; overflow-y: auto"></div>
+      <div id="scroller" style="height: 60px; overflow-y: auto"><div style="height:120px"></div></div>
     </body>
     </html>"#;
 
