@@ -680,8 +680,16 @@
   grid to 280/1,410: 36 gains, none lost; cascade held at 140/441. Six upstream
   reftests matched pixel for pixel. Across 21 paired runs, 800 nested row
   recalculations fell 160→138 ms; 3,500 pointer moves and 90 fresh video draws
-  held at 52 and 11 ms. All 66 offline Zoom checks passed. Floats still stack
-  vertically and static-body offsets miss the body margin on flex alignment pages.
+  held at 52 and 11 ms. All 66 offline Zoom checks passed.
+  Body offsets and UA margins (`00a72175`, `48e07fbd`), intrinsic sizing
+  (`f496b2de`) and float layout (`cea5df48`) raised flex/CSSOM to 1,579/1,736
+  (+524; all seven 72-assertion alignment pages pass). Grid and cascade held.
+  Exact matches rose 9→15/69 on CSS2 float reftests; no prior match was lost.
+  In 21 paired runs the mixed-float workload held at 99 ms, four grid gallery
+  workloads improved 2 ms per batch, and 3,500 pointer moves / 90 video draws
+  held at 52/11 ms. All 66 offline Zoom checks and two Rust Zoom shell tests passed.
+  Flex cross-size transfer remains open: flex-basis-013 sizes the item around a
+  5×5 canvas at 5 px instead of 50 px (20 failures). 54/69 float reftests still differ.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
