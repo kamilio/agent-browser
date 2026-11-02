@@ -759,6 +759,13 @@
   180 resizes/recascades took 15/18 ms less (15 pairs). Bare flex-track
   resizes took 2 ms more over 750 resizes; hit testing and canvas fills held
   steady. All 67 offline media, two Zoom shell and 11 viewport checks passed.
+  Named grid areas and grid shorthands (`5524a016`, `e63e6845`) raised the same
+  sample to 1,894/2,728 (+290, no lost assertions). All 141 shorthand serialization
+  assertions passed. A separate 882-pair static image sample held at 365 exact
+  matches. Over 21 paired runs of 2,400 width edits plus layout, median changes
+  were −2 ms for explicit grids, −5 ms for shorthand grids and −2 ms for flex.
+  All 67 offline media, two Zoom shell and 11 viewport tests passed. Removing one
+  longhand from inline `grid: var(--tracks)` can still reapply the deleted track.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
