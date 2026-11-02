@@ -674,6 +674,14 @@
   16/23/27 ms per batch. Full-cascade resizes improved by 2 ms each; with
   translated tiles the paired changes were 0/−1/0 ms. Pointer dispatch and
   fresh video capture/draw held at 5/11 ms. All 66 offline Zoom checks passed.
+  Flex alignment and row stretching (`57cbcd97`, `85c720a2`), paint order
+  (`7024d7c9`), style reuse (`779697ed`, `084ca0d4`) and nested flex/grid
+  sizing (`a471db0e`, `b54605bd`) raised flex/CSSOM passes to 1,055/1,736 and
+  grid to 280/1,410: 36 gains, none lost; cascade held at 140/441. Six upstream
+  reftests matched pixel for pixel. Across 21 paired runs, 800 nested row
+  recalculations fell 160→138 ms; 3,500 pointer moves and 90 fresh video draws
+  held at 52 and 11 ms. All 66 offline Zoom checks passed. Floats still stack
+  vertically and static-body offsets miss the body margin on flex alignment pages.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
