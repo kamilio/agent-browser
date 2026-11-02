@@ -4002,3 +4002,30 @@ fn indexed_reads_follow_accessors_prototypes_and_mapped_arguments() {
         `)(read,1);
     "#).unwrap();
 }
+
+#[test]
+fn atomics_validate_buffer_mutability_before_and_after_coercion() {
+    let runtime = rquickjs::Runtime::new().unwrap();
+    let context = rquickjs::Context::full(&runtime).unwrap();
+    context.with(|ctx| {
+        let freeze = rquickjs::Function::new(ctx.clone(), |buffer: rquickjs::ArrayBuffer| {
+            // The argument keeps this ArrayBuffer alive for the native call.
+            unsafe { rquickjs::qjs::JS_SetImmutableArrayBuffer(buffer.as_value().as_raw(), true) }
+        }).unwrap();
+        ctx.globals().set("freezeBuffer", freeze).unwrap();
+        ctx.eval::<(), _>(r#"
+            for (const [Ctor, one] of [[Int32Array, 1], [BigInt64Array, 1n]]) {
+                for (const name of ['store', 'add', 'compareExchange']) {
+                    const view = new Ctor([one]);
+                    const arg = {valueOf() { freezeBuffer(view.buffer); return one; }};
+                    try { Atomics[name](view, 0, arg, one); throw Error('write succeeded'); }
+                    catch (e) { if (!(e instanceof TypeError)) throw e; }
+                    const badIndex = {valueOf() { throw Error('read index before validating buffer'); }};
+                    try { Atomics[name](view, badIndex, one, one); throw Error('accepted immutable view'); }
+                    catch (e) { if (!(e instanceof TypeError)) throw e; }
+                    if (Atomics.load(view, 0) !== one) throw Error('lost immutable contents');
+                }
+            }
+        "#).unwrap();
+    });
+}

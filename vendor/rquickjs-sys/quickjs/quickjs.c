@@ -64181,7 +64181,7 @@ typedef enum AtomicsOpEnum {
 static JSObject *js_atomics_get_buf(JSContext *ctx,
                                     JSValueConst obj, JSValueConst idx_val,
                                     JSArrayBuffer **pabuf,
-                                    uint64_t *pindex, int is_waitable)
+                                    uint64_t *pindex, int is_waitable, bool write)
 {
     JSObject *p;
     JSTypedArray *ta;
@@ -64215,6 +64215,10 @@ static JSObject *js_atomics_get_buf(JSContext *ctx,
             return NULL;
         }
     }
+    if (write && abuf->immutable) {
+        JS_ThrowTypeErrorImmutableArrayBuffer(ctx);
+        return NULL;
+    }
     if (JS_ToIndex(ctx, &idx, idx_val)) {
         return NULL;
     }
@@ -64239,7 +64243,7 @@ static JSValue js_atomics_op(JSContext *ctx,
     JSObject *p;
     JSValue ret;
 
-    p = js_atomics_get_buf(ctx, argv[0], argv[1], NULL, &idx, 0);
+    p = js_atomics_get_buf(ctx, argv[0], argv[1], NULL, &idx, 0, op != ATOMICS_OP_LOAD);
     if (!p)
         return JS_EXCEPTION;
     size_log2 = typed_array_size_log2(p->class_id);
@@ -64270,7 +64274,9 @@ static JSValue js_atomics_op(JSContext *ctx,
         }
    }
 
-    /* check if an evil .valueOf has resized or detached the array */
+    /* Argument conversion may call back into the embedding. */
+    if (op != ATOMICS_OP_LOAD && typed_array_is_immutable(p))
+        return JS_ThrowTypeErrorImmutableArrayBuffer(ctx);
     if (idx >= p->u.array.count)
         return JS_ThrowRangeError(ctx, "out-of-bound access");
 
@@ -64380,12 +64386,12 @@ static JSValue js_atomics_store(JSContext *ctx,
                                 int argc, JSValueConst *argv)
 {
     int size_log2;
-    uint64_t idx;
+    uint64_t idx, value;
     void *ptr;
     JSObject *p;
     JSValue ret;
 
-    p = js_atomics_get_buf(ctx, argv[0], argv[1], NULL, &idx, 0);
+    p = js_atomics_get_buf(ctx, argv[0], argv[1], NULL, &idx, 0, true);
     if (!p)
         return JS_EXCEPTION;
     size_log2 = typed_array_size_log2(p->class_id);
@@ -64398,13 +64404,7 @@ static JSValue js_atomics_store(JSContext *ctx,
             JS_FreeValue(ctx, ret);
             return JS_EXCEPTION;
         }
-        /* check if an evil .valueOf has resized or detached the array */
-        if (idx >= p->u.array.count) {
-            JS_FreeValue(ctx, ret);
-            return JS_ThrowRangeError(ctx, "out-of-bound access");
-        }
-        ptr = p->u.array.u.uint8_ptr + ((uintptr_t)idx << size_log2);
-        atomic_store((_Atomic uint64_t *)ptr, v64);
+        value = v64;
     } else {
         uint32_t v;
         /* XXX: spec, would be simpler to return the written value */
@@ -64415,25 +64415,23 @@ static JSValue js_atomics_store(JSContext *ctx,
             JS_FreeValue(ctx, ret);
             return JS_EXCEPTION;
         }
-        /* check if an evil .valueOf has resized or detached the array */
-        if (idx >= p->u.array.count) {
-            JS_FreeValue(ctx, ret);
-            return JS_ThrowRangeError(ctx, "out-of-bound access");
-        }
-        ptr = p->u.array.u.uint8_ptr + ((uintptr_t)idx << size_log2);
-        switch(size_log2) {
-        case 0:
-            atomic_store((_Atomic uint8_t *)ptr, v);
-            break;
-        case 1:
-            atomic_store((_Atomic uint16_t *)ptr, v);
-            break;
-        case 2:
-            atomic_store((_Atomic uint32_t *)ptr, v);
-            break;
-        default:
-            abort();
-        }
+        value = v;
+    }
+    if (typed_array_is_immutable(p)) {
+        JS_FreeValue(ctx, ret);
+        return JS_ThrowTypeErrorImmutableArrayBuffer(ctx);
+    }
+    if (idx >= p->u.array.count) {
+        JS_FreeValue(ctx, ret);
+        return JS_ThrowRangeError(ctx, "out-of-bound access");
+    }
+    ptr = p->u.array.u.uint8_ptr + ((uintptr_t)idx << size_log2);
+    switch(size_log2) {
+    case 0: atomic_store((_Atomic uint8_t *)ptr, (uint8_t)value); break;
+    case 1: atomic_store((_Atomic uint16_t *)ptr, (uint16_t)value); break;
+    case 2: atomic_store((_Atomic uint32_t *)ptr, (uint32_t)value); break;
+    case 3: atomic_store((_Atomic uint64_t *)ptr, value); break;
+    default: abort();
     }
     return ret;
 }
@@ -64501,7 +64499,7 @@ static JSValue js_atomics_wait(JSContext *ctx,
     int ret, size_log2, res;
     double d;
 
-    p = js_atomics_get_buf(ctx, argv[0], argv[1], NULL, &idx, 2);
+    p = js_atomics_get_buf(ctx, argv[0], argv[1], NULL, &idx, 2, false);
     if (!p)
         return JS_EXCEPTION;
     size_log2 = typed_array_size_log2(p->class_id);
@@ -64580,7 +64578,7 @@ static JSValue js_atomics_notify(JSContext *ctx,
     JSArrayBuffer *abuf;
     JSAtomicsWaiter *waiter;
 
-    p = js_atomics_get_buf(ctx, argv[0], argv[1], &abuf, &idx, 1);
+    p = js_atomics_get_buf(ctx, argv[0], argv[1], &abuf, &idx, 1, false);
     if (!p)
         return JS_EXCEPTION;
     size_log2 = typed_array_size_log2(p->class_id);
