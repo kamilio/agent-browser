@@ -2437,15 +2437,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return owner[key] = entries.filter(tone => tone && nowMs < tone.until);
     }
     function rememberBufferTone(owner, key, frequency, nowMs) {
-        const entries = recentBufferTones(owner, key, nowMs);
-        const existing = entries.find(tone => tone.freq === frequency);
-        if (existing) {
-            existing.until = nowMs + 8000;
-        } else {
-            // Detection produces integer frequencies from 100 to 4000 Hz.
-            // Coalescing repeats bounds even a burst of started buffers.
-            entries.push({ freq: frequency, amp: 0.25, until: nowMs + 8000 });
+        let entries = owner[key];
+        if (!Array.isArray(entries)) entries = owner[key] = [];
+        let write = 0, found = false;
+        for (let read = 0; read < entries.length; ++read) {
+            const tone = entries[read];
+            if (!tone || nowMs >= tone.until) continue;
+            if (tone.freq === frequency) {
+                tone.until = nowMs + 8000;
+                found = true;
+            }
+            if (read !== write) entries[write] = tone;
+            ++write;
         }
+        if (write < entries.length) entries.length = write;
+        if (!found) entries.push({freq:frequency, amp:0.25, until:nowMs + 8000});
     }
     globalThis.__getActiveWebAudioTones = function() {
         const tones = [];
