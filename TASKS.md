@@ -15,6 +15,16 @@
 
 ## Current status
 
+- CSS color declarations (`590b7b3b`, local WPT branch): 91 upstream color, style
+  attribute and CSSOM pages rose from 9,523 to 10,367/12,461 reported assertions,
+  retaining every prior pass (two pages had no report on either build). Invalid
+  inline colors no longer replace valid declarations. In 19 paired release runs,
+  4,000 alternating color edits fell from 15 to 9–10 ms; width edits and layout
+  reads held at 18 and 16 ms. Nested color functions, the earlier shallow-clone
+  slowdown and full WPT remain open. All 69 offline media, two Zoom shell and
+  11 viewport checks passed. Reference Chrome still fails its sandbox startup
+  before live Zoom.
+
 - Document streams and `Document.parseHTMLUnsafe` (local WPT branch through
   `36ab4a78`): 11 upstream pages pass 165/168 reported assertions (119/155 before;
   every previous pass held). The 98 neighboring document-write outcomes and the
