@@ -15,6 +15,18 @@
 
 ## Current status
 
+- Grid writing modes and self-alignment (`58fccaf4`, `72511cb8`, local branch
+  `wpt/deferred-frame-realms`): 2,200/2,728 grid assertions (+119, −2);
+  self-alignment passes 72/72 and the nine parsing pages pass 189/189.
+  The 468 neighboring Align/Flexbox pages rose from 3,563 to 3,732/5,802
+  without losses. Same-engine image matches rose from 365 to 401/882; one
+  column-reverse lanes reference stopped matching. Both lost assertions use
+  vertical baseline alignment with clipped content. In 15 paired runs of 1,200
+  width edits, inline grid and flex edits took 4.8–8.7 ms less; class edits took
+  5.6 ms more on vertical grids, 1.3 ms more on aligned grids. Keep off main.
+  All 67 offline media, two Zoom shell and 11 viewport checks passed. The live
+  Zoom reference browser aborted on about:blank with “No usable sandbox”.
+
 - Local prototype `wpt/deferred-frame-realms` passes 35/35 upstream Window timer
   and microtask assertions (32/35 on main). Parser-approved frame scripts run
   separately from eval and Function, which enforce inherited, response and parsed
