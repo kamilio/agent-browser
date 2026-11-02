@@ -69,6 +69,8 @@ pub(crate) struct IntrinsicWidths {
     pub(crate) control_width: f32,
     pub(crate) grid_column_min: f32,
     pub(crate) placed_items: bool,
+    // No descendant or edge can grow an ancestor column, regardless of placement.
+    pub(crate) empty_subgrid_width: bool,
 }
 
 impl IntrinsicWidths {
@@ -144,6 +146,12 @@ pub(crate) fn measure_intrinsic_widths(
                 && !s.has_vertical_writing_mode()
                 && s.properties.get("grid-template-columns").is_none_or(|v| matches!(v.as_str(), "none" | "auto"))
                 && s.properties.get("grid-auto-columns").is_none_or(|v| v == "auto"));
+            size.empty_subgrid_width = style.is_some_and(|s| {
+                s.properties.subgrid_axes & 1 != 0 && s.display == Display::Grid
+                    && !s.has_vertical_writing_mode() && !s.has_percentage_spacing()
+                    && s.column_gap == 0. && s.padding.horizontal() + s.border.horizontal() == 0.
+                    && s.margin.left == 0. && s.margin.right == 0.
+            });
             let mut captions = IntrinsicWidths::default();
             let mut inline_max: f32 = 0.0;
             let pseudo = |pseudo: &str| {
@@ -227,6 +235,11 @@ pub(crate) fn measure_intrinsic_widths(
                 );
                 if !in_flow(cs) {
                     continue;
+                }
+                if size.empty_subgrid_width {
+                    size.empty_subgrid_width = contribution.min == 0. && contribution.max == 0.
+                        && cs.is_none_or(|c| !c.has_percentage_spacing() && c.margin.horizontal() == 0.
+                            && (c.properties.subgrid_axes == 0 || contribution.empty_subgrid_width));
                 }
                 // A definite block width contributes its outer size to its parent's
                 // min-content width, even when the block itself has no text.
@@ -337,6 +350,7 @@ pub(crate) fn measure_intrinsic_widths(
                 size.max = size.max.max(size.min).max(captions.max);
             }
         }
+        size.empty_subgrid_width &= size.min == 0. && size.max == 0.;
         result.insert(id, size);
         size
     }

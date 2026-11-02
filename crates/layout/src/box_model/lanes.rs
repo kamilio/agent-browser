@@ -24,6 +24,75 @@ pub(super) fn rows(s: &ComputedStyle) -> bool {
     }
 }
 
+// Place each virtual automatic item at every possible start. Within a span
+// group the increases are planned together, so overlapping windows cannot
+// consume one another's growth. Each lane receives the largest increase of
+// the windows covering it. Rolling totals and maxima avoid enumerating cells
+// for every possible placement of a wide item.
+fn distribute_automatic(
+    contributions: &mut [[f32; 3]],
+    tracks: &[grid::Track],
+    groups: BTreeMap<usize, [f32; 3]>,
+    gap: f32,
+) {
+    let mut maxima = std::collections::VecDeque::<(usize, f32)>::new();
+    let fixed = |i: usize| match (tracks[i].min, tracks[i].max) {
+        (Breadth::Length(a), Breadth::Length(b)) => Some(a.max(b)),
+        _ => None,
+    };
+    for (span, parts) in groups {
+        if span == 1 {
+            for c in contributions.iter_mut() {
+                for (v, n) in c.iter_mut().zip(parts) {
+                    *v = v.max(n);
+                }
+            }
+            continue;
+        }
+        for (k, n) in parts.into_iter().enumerate() {
+            let required = f64::from(n) - f64::from(gap) * (span - 1) as f64;
+            if required <= 0. {
+                continue;
+            }
+            let mut used = 0.;
+            let mut growing = 0;
+            for (i, c) in contributions[..span].iter().enumerate() {
+                let size = fixed(i);
+                used += f64::from(size.unwrap_or(c[k]));
+                growing += usize::from(size.is_none());
+            }
+            maxima.clear();
+            for i in 0..tracks.len() {
+                if maxima.front().is_some_and(|&(start, _)| start + span <= i) {
+                    maxima.pop_front();
+                }
+                let size = fixed(i);
+                if i + span <= tracks.len() {
+                    if growing > 0 && required > used {
+                        let share = ((required - used) / growing as f64) as f32;
+                        while maxima.back().is_some_and(|&(_, v)| v <= share) {
+                            maxima.pop_back();
+                        }
+                        maxima.push_back((i, share));
+                    }
+                    if i + span < tracks.len() {
+                        let next = fixed(i + span);
+                        used += f64::from(next.unwrap_or(contributions[i + span][k]))
+                            - f64::from(size.unwrap_or(contributions[i][k]));
+                        growing =
+                            growing - usize::from(size.is_none()) + usize::from(next.is_none());
+                    }
+                }
+                if size.is_none()
+                    && let Some(&(_, share)) = maxima.front()
+                {
+                    contributions[i][k] += share;
+                }
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn layout(
     tree: &DocumentTree,
@@ -149,6 +218,9 @@ pub(super) fn layout(
     let mut occupied = vec![false; count];
     let mut spans = Vec::new();
     let mut auto_span = 0usize;
+    // Items of the same automatic span contribute the same way to every lane.
+    let mut automatic = BTreeMap::<usize, [f32; 3]>::new();
+    let mut promoted = Vec::new();
     for (child, start, span, measured) in &mut items {
         *span = (*span).min(count);
         *start = start.map(|i| (i - first).clamp(0, (count - *span) as isize));
@@ -162,17 +234,21 @@ pub(super) fn layout(
         if !intrinsic_tracks {
             continue;
         }
+        let widths = intrinsic[child];
+        if horizontal && widths.empty_subgrid_width {
+            continue;
+        }
         let cs = styles.get(child);
         let margin = cs.map_or_else(Default::default, ComputedStyle::layout_margin);
         let contribution = if horizontal {
-            intrinsic[child].max + margin.horizontal()
+            widths.max + margin.horizontal()
         } else if let Some(cs) = cs
             && let Some(h) = cs.height
         {
             let edges = cs.border.vertical() + cs.layout_padding().vertical();
             cs.clamp_height(cs.outer_size(h, edges), edges) + margin.vertical()
         } else {
-            let w = intrinsic[child].shrink_to_fit((width - margin.horizontal()).max(0.));
+            let w = widths.shrink_to_fit((width - margin.horizontal()).max(0.));
             let (r, _) = layout_node(
                 tree,
                 *child,
@@ -191,15 +267,14 @@ pub(super) fn layout(
             r.height + margin.vertical()
         };
         let (lo, hi) = start.map_or((0, count), |i| (i as usize, i as usize + *span));
-        if start.is_some()
-            && cs.is_some_and(|v| v.properties.subgrid_axes != 0)
+        if cs.is_some_and(|v| v.properties.subgrid_axes != 0)
             && super::subgrid::contributions(
                 tree,
                 *child,
                 s,
                 rows,
-                &lines,
-                (lo, hi),
+                start.map(|_| lines.as_slice()),
+                (lo, lo + *span),
                 gap,
                 styles,
                 pass.viewport,
@@ -210,13 +285,23 @@ pub(super) fn layout(
                         grid::row_contribution(id, cs, boxes, pass)
                     }
                 },
-                &mut spans,
+                &mut promoted,
             )
         {
+            for (a, b, parts) in promoted.drain(..) {
+                if start.is_some() {
+                    spans.push((a, b, parts));
+                } else {
+                    let c = automatic.entry(b - a).or_default();
+                    for (v, n) in c.iter_mut().zip(parts) {
+                        *v = v.max(n);
+                    }
+                }
+            }
             continue;
         }
         let min_content = if horizontal && cs.is_none_or(|s| s.width.is_none()) {
-            intrinsic[child].min + margin.horizontal()
+            widths.min + margin.horizontal()
         } else {
             contribution
         };
@@ -253,16 +338,21 @@ pub(super) fn layout(
                 Some(s.outer_size(n, edges) + margins)
             })
             .unwrap_or(min_content);
-        if *span > 1 && start.is_some() {
-            spans.push((lo, hi, [minimum, min_content, contribution]));
-            continue;
-        }
-        for c in &mut contributions[lo..hi] {
-            for (v, part) in c.iter_mut().zip([minimum, min_content, contribution]) {
-                *v = v.max(((part - gap * (*span - 1) as f32) / *span as f32).max(0.));
+        let parts = [minimum, min_content, contribution];
+        if start.is_none() {
+            let c = automatic.entry(*span).or_default();
+            for (v, n) in c.iter_mut().zip(parts) {
+                *v = v.max(n);
+            }
+        } else if *span > 1 {
+            spans.push((lo, hi, parts));
+        } else {
+            for (v, n) in contributions[lo].iter_mut().zip(parts) {
+                *v = v.max(n);
             }
         }
     }
+    distribute_automatic(&mut contributions, &tracks, automatic, gap);
     grid::distribute_spans(&mut contributions, &mut spans, &tracks, gap);
     // Empty auto-fit tracks collapse together with their adjacent gutters.
     let direction = s
@@ -429,7 +519,7 @@ pub(super) fn layout(
                 s,
                 rows,
                 &resolved,
-                &lines,
+                fixed.map(|_| lines.as_slice()),
                 (start, start + span),
             );
         }

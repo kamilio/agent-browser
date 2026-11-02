@@ -133,14 +133,17 @@ fn line_names(
     parent_rows: bool,
     rows: bool,
     reversed: bool,
-    lines: &[(usize, Arc<str>)],
+    lines: Option<&[(usize, Arc<str>)]>,
     (a, b): (usize, usize),
 ) -> Vec<(usize, Arc<str>)> {
-    let mut parent_names = std::borrow::Cow::Borrowed(lines);
-    if let Some(raw) = parent
-        .properties
-        .get("grid-template-areas")
-        .filter(|v| v.as_str() != "none")
+    // Automatic placement in lanes cannot depend on the names at the eventual
+    // position. The subgrid still uses the track sizes and its own line names.
+    let mut parent_names = std::borrow::Cow::Borrowed(lines.unwrap_or_default());
+    if lines.is_some()
+        && let Some(raw) = parent
+            .properties
+            .get("grid-template-areas")
+            .filter(|v| v.as_str() != "none")
     {
         grid::area_lines(raw, parent_rows, parent_names.to_mut());
     }
@@ -200,16 +203,24 @@ pub(super) fn inherit(
     parent: &ComputedStyle,
     parent_rows: bool,
     tracks: &[crate::GridResolvedTrack],
-    lines: &[(usize, Arc<str>)],
+    lines: Option<&[(usize, Arc<str>)]>,
     (a, b): (usize, usize),
 ) -> bool {
     let Some((horizontal, rows, reversed, back)) = axis(child, parent, parent_rows) else {
         return false;
     };
     let (leading, trailing) = edges(child, horizontal, back);
-    let gap = child.properties.get(if rows { "row-gap" } else { "column-gap" })
+    let gap = child
+        .properties
+        .get(if rows { "row-gap" } else { "column-gap" })
         .filter(|v| v.as_str() != "normal")
-        .map(|_| f64::from(if rows { child.row_gap } else { child.column_gap }));
+        .map(|_| {
+            f64::from(if rows {
+                child.row_gap
+            } else {
+                child.column_gap
+            })
+        });
     let used_names = line_names(child, parent, parent_rows, rows, reversed, lines, (a, b));
     let parent = &tracks[a..b];
     let extent = parent.last().unwrap().offset + parent.last().unwrap().size - parent[0].offset;
@@ -259,7 +270,7 @@ pub(super) fn contributions(
     id: NodeId,
     parent: &ComputedStyle,
     parent_rows: bool,
-    lines: &[(usize, Arc<str>)],
+    lines: Option<&[(usize, Arc<str>)]>,
     (a, b): (usize, usize),
     gap: f32,
     styles: &BTreeMap<NodeId, ComputedStyle>,
@@ -276,42 +287,49 @@ pub(super) fn contributions(
     }
     let count = b - a;
     let mut names = line_names(child, parent, parent_rows, rows, reversed, lines, (a, b));
-    let (key, other_gap) = if rows {
-        ("grid-template-columns", child.column_gap)
-    } else {
-        ("grid-template-rows", child.row_gap)
-    };
-    let (mut other_count, mut other_names) = child
-        .properties
-        .get(key)
-        .and_then(|v| grid::template_tracks(v, None, other_gap, child.font_size, viewport))
-        .map(|(t, n, _)| (t.len(), n))
-        .unwrap_or_default();
-    if let Some(raw) = child
+    let areas = child
         .properties
         .get("grid-template-areas")
-        .filter(|v| v.as_str() != "none")
-    {
+        .filter(|v| v.as_str() != "none");
+    if let Some(raw) = areas {
         grid::area_lines(raw, rows, &mut names);
-        other_count = other_count.max(grid::area_lines(raw, !rows, &mut other_names).unwrap_or(0));
     }
-    let (explicit, axes) = if rows {
-        (
-            [count, other_count],
-            [names.as_slice(), other_names.as_slice()],
-        )
-    } else {
-        (
-            [other_count, count],
-            [other_names.as_slice(), names.as_slice()],
-        )
-    };
     let children = &tree.get(id).unwrap().children;
-    let plan = grid_placement::place(children, child, explicit, axes, styles);
-    let (first, gap_key, local_gap) = if rows {
-        (plan.first_row, "row-gap", child.row_gap)
+    // With no fixed parent position the children contribute to every lane.
+    // Only their span and their relationship to the subgrid edges matter.
+    let plan = lines.is_some().then(|| {
+        let (key, other_gap) = if rows {
+            ("grid-template-columns", child.column_gap)
+        } else {
+            ("grid-template-rows", child.row_gap)
+        };
+        let (mut other_count, mut other_names) = child
+            .properties
+            .get(key)
+            .and_then(|v| grid::template_tracks(v, None, other_gap, child.font_size, viewport))
+            .map(|(t, n, _)| (t.len(), n))
+            .unwrap_or_default();
+        if let Some(raw) = areas {
+            other_count =
+                other_count.max(grid::area_lines(raw, !rows, &mut other_names).unwrap_or(0));
+        }
+        let (explicit, axes) = if rows {
+            (
+                [count, other_count],
+                [names.as_slice(), other_names.as_slice()],
+            )
+        } else {
+            (
+                [other_count, count],
+                [other_names.as_slice(), names.as_slice()],
+            )
+        };
+        grid_placement::place(children, child, explicit, axes, styles)
+    });
+    let (gap_key, local_gap) = if rows {
+        ("row-gap", child.row_gap)
     } else {
-        (plan.first_column, "column-gap", child.column_gap)
+        ("column-gap", child.column_gap)
     };
     let local_gap = if child.properties.get(gap_key).is_none_or(|v| v == "normal") {
         gap
@@ -322,12 +340,30 @@ pub(super) fn contributions(
     let (lead, trail) = edges(child, horizontal, back);
     let begin = out.len();
     for &item in children {
-        let Some(area) = plan.area(item) else {
-            continue;
+        let (line, span, auto_item) = if let Some(plan) = &plan {
+            let Some(area) = plan.area(item) else {
+                continue;
+            };
+            let ((lo, hi), first) = if rows {
+                (area.row, plan.first_row)
+            } else {
+                (area.column, plan.first_column)
+            };
+            (lo as isize + first, hi - lo, false)
+        } else {
+            let Some(cs) = styles.get(&item) else {
+                continue;
+            };
+            if cs.display == Display::None
+                || matches!(cs.position, Position::Absolute | Position::Fixed)
+            {
+                continue;
+            }
+            let (start, span) = grid::placement(Some(cs), rows, count, &names);
+            (start.unwrap_or(0), span, start.is_none())
         };
-        let (lo, hi) = if rows { area.row } else { area.column };
-        let lo = (lo as isize + first).clamp(0, count as isize - 1) as usize;
-        let hi = (hi as isize + first).clamp(lo as isize + 1, count as isize) as usize;
+        let lo = line.clamp(0, count as isize - 1) as usize;
+        let hi = (line + span as isize).clamp(lo as isize + 1, count as isize) as usize;
         let start = out.len();
         if styles[&item].properties.subgrid_axes == 0
             || !contributions(
@@ -335,7 +371,7 @@ pub(super) fn contributions(
                 item,
                 child,
                 rows,
-                &names,
+                Some(&names),
                 (lo, hi),
                 local_gap,
                 styles,
@@ -356,7 +392,16 @@ pub(super) fn contributions(
             } else {
                 (a + *l, a + *r)
             };
-            let extra = (if *l == a { lead } else { half }) + (if *r == b { trail } else { half });
+            let extra = if auto_item && *r - *l < count {
+                let outside = lead.max(trail) + half;
+                if *r - *l + 1 < count {
+                    outside.max(2. * half)
+                } else {
+                    outside
+                }
+            } else {
+                (if *l == a { lead } else { half }) + (if *r == b { trail } else { half })
+            };
             for n in parts {
                 *n += extra;
             }

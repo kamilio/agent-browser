@@ -680,3 +680,57 @@ fn a_grid_item_without_last_baseline_peers_aligns_to_the_end_of_its_row() {
     assert_eq!(rect(&tree, &layout, "b").y, 100.);
     assert_eq!(rect(&tree, &layout, "c").y, 120.);
 }
+
+#[test]
+fn automatic_subgrids_contribute_to_each_lane_but_only_inherit_track_sizes() {
+    let tree = parse_html_document(r#"<style>
+        body {margin:0}
+        main {display:grid-lanes;grid-template-columns:[edge] auto 200px; width:200px}
+        section {display:grid;grid-template-columns:subgrid;grid-column:span 2;column-gap:100px}
+        b {grid-column:edge;width:100px;height:20px}
+        #fixed {grid-column:1 / span 2;column-gap:normal}
+        </style><main id="lanes"><section><b id="auto"></b></section><section id="fixed"><b id="named"></b></section></main>"#, "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 400., 200.);
+    let id = DocumentQueries::get_element_by_id(&tree, tree.root(), "lanes")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        layout.resolved_grid_columns(id).as_deref(),
+        Some("[edge] 150px 200px")
+    );
+    assert_eq!(rect(&tree, &layout, "auto").x, 200.);
+    assert_eq!(rect(&tree, &layout, "named").x, 0.);
+}
+
+#[test]
+fn auto_placed_row_subgrid_edges_contribute_to_every_possible_parent_row() {
+    let tree = parse_html_document(
+        r#"<style>
+        main {display:grid-lanes;grid-lanes-direction:row;grid-template-rows:repeat(4,auto)}
+        section {display:grid;grid-template-rows:subgrid;grid-row:span 2;padding:50px 0 40px}
+        </style><main id="lanes"><section></section></main>"#,
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    let layout = LayoutTree::compute(&tree, 400., 400.);
+    let id = DocumentQueries::get_element_by_id(&tree, tree.root(), "lanes")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        layout.resolved_grid_tracks(id, true).as_deref(),
+        Some("50px 50px 50px 50px")
+    );
+}
+
+#[test]
+fn automatic_spanners_size_each_possible_lane_window_before_placement() {
+    let tree = parse_html_document(r#"<style>
+        main {display:grid-lanes;grid-template-columns:40px max-content max-content}
+        main > div {grid-column:span 2;width:180px;height:20px}
+        </style><main id="lanes"><div></div></main>"#, "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree,400.,200.);
+    let id = DocumentQueries::get_element_by_id(&tree,tree.root(),"lanes").unwrap().unwrap();
+    // The first window has only one growing lane; the second splits across two.
+    assert_eq!(layout.resolved_grid_columns(id).as_deref(),Some("40px 140px 90px"));
+}

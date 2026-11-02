@@ -1076,13 +1076,17 @@ pub(super) fn item_columns(
         if !intrinsic_tracks {
             continue;
         }
+        let widths = intrinsic[&id];
+        if widths.empty_subgrid_width {
+            continue;
+        }
         if cs.properties.subgrid_axes != 0
             && super::subgrid::contributions(
                 tree,
                 id,
                 s,
                 false,
-                &lines,
+                Some(&lines),
                 (a, b),
                 s.column_gap,
                 styles,
@@ -1093,7 +1097,7 @@ pub(super) fn item_columns(
         {
             continue;
         }
-        let parts = column_contribution(cs, intrinsic[&id]);
+        let parts = column_contribution(cs, widths);
         if b - a == 1 {
             for (v, n) in contributions[a].iter_mut().zip(parts) {
                 *v = f32::max(*v, n);
@@ -1215,7 +1219,7 @@ pub(super) fn placed_rows(
                 item.id,
                 style,
                 true,
-                &lines,
+                Some(&lines),
                 (a, b),
                 gap,
                 styles,
@@ -1508,7 +1512,7 @@ pub(super) fn layout(
                 style,
                 false,
                 &c.tracks,
-                &c.lines,
+                Some(&c.lines),
                 area.column,
             )
         } else {
@@ -1792,7 +1796,7 @@ pub(super) fn layout(
                         style,
                         true,
                         &rows.tracks,
-                        &rows.lines,
+                        Some(&rows.lines),
                         (a, b),
                     ) {
                         item.stretch = true;
