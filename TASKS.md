@@ -695,6 +695,13 @@
   In 21 paired runs, resize/recascade batches improved by 10/7 ms (plain gallery)
   and 3/2 ms (canvas gallery); pointer dispatch and frame draws held at 39/11 ms.
   All 66 offline Zoom media checks, two Rust Zoom shell tests and 10 viewport tests passed.
+  CSS stretch sizing (`0330cf51`) raised the static sizing, flex, grid, position
+  and CSSOM View sample from 4,473 to 4,972/7,473 assertions with none lost;
+  block-height-008 now passes all 160. Nine logical-property pages held steady.
+  Exact pixel matches rose from 363 to 365/603 with none lost. In 21 paired runs
+  per gallery (explicit and implicit grid tracks), median resize, recascade,
+  pointer dispatch and canvas fill times held steady. All 67 offline media checks,
+  two Rust Zoom shell tests and 11 viewport tests passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
