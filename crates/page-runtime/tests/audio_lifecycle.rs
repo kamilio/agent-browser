@@ -575,3 +575,34 @@ fn offline_destination_reports_its_fixed_layout_and_mixes_to_that_layout() {
         "1,3,-1,7;2,4,-6,8"
     );
 }
+
+#[test]
+fn splitter_routes_individual_ports_to_merger_and_gain_parameter() {
+    let mut page = page();
+    page.evaluate(r#"
+        const c = new OfflineAudioContext(8, 259, 8192);
+        const buffer=c.createBuffer(8,259,8192);
+        for(let k=0;k<8;k++) for(let i=0;i<259;i++) buffer.getChannelData(k)[i]=k+1+i/512;
+        const s=new AudioBufferSourceNode(c,{buffer}), split=new ChannelSplitterNode(c,{numberOfOutputs:8});
+        const merge=new ChannelMergerNode(c,{numberOfInputs:8}), gain=new GainNode(c,{gain:0});
+        s.connect(split);
+        for(let k=0;k<8;k++) split.connect(merge,k,7-k);
+        split.connect(merge,2,5);
+        split.disconnect(merge,2,5);
+        split.connect(gain,1);split.connect(gain.gain,5); gain.connect(merge,0,5);
+        split.disconnect(0);
+        merge.connect(c.destination);s.start();
+        c.startRendering().then(b=>{
+            for(let k=0;k<8;k++) for(let i=0;i<259;i++){
+                const x=i/512;
+                const expected=k===5?(2+x)*(6+x):k===7?0:8-k+x;
+                if(b.getChannelData(k)[i]!==expected) throw Error([k,i,b.getChannelData(k)[i],expected]);
+            }
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+    "#,"split-merge.js",Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}

@@ -20,13 +20,21 @@ pub(super) fn render<'js>(
         );
         usage.assume_init().malloc_limit as usize
     };
+    // Charge the largest supported planar quantum per node, including the
+    // channel vectors. Source and impulse storage are charged separately.
+    let block_bytes = 32 * (AUDIO_QUANTUM_FRAMES * size_of::<f32>() + size_of::<Vec<f32>>());
+    remaining = nodes
+        .len()
+        .checked_mul(block_bytes)
+        .and_then(|cost| remaining.checked_sub(cost))
+        .ok_or_else(|| error("Offline audio graph exceeds page memory budget".into()))?;
     for item in nodes.iter::<Object>() {
         let item = item?;
         let kind: String = item.get("kind")?;
         let mut pcm: Vec<Vec<f32>> = Vec::new();
         if matches!(kind.as_str(), "buffer" | "convolver") {
             let channels: Array = item.get("channels")?;
-            if channels.len() > if kind == "buffer" { 2 } else { 4 } {
+            if channels.len() > if kind == "buffer" { 32 } else { 4 } {
                 return Err(error("Unsupported offline channel count".into()));
             }
             for view in channels.iter::<TypedArray<f32>>() {
@@ -129,7 +137,17 @@ pub(super) fn render<'js>(
                     .create_convolver(pcm, item.get("normalize")?, false)
                     .map_err(error)?
             }
-            "merger" => graph.create_channel_merger().map_err(error)?,
+            "merger" | "splitter" => graph
+                .create_channel_router(
+                    if kind == "merger" {
+                        agent_browser_media::AudioNodeKind::ChannelMerger
+                    } else {
+                        agent_browser_media::AudioNodeKind::ChannelSplitter
+                    },
+                    item.get("ports")?,
+                    item.get("discrete")?,
+                )
+                .map_err(error)?,
             "destination" => graph.create_destination().map_err(error)?,
             _ => return Err(error("Unsupported offline audio node".into())),
         };
@@ -138,6 +156,9 @@ pub(super) fn render<'js>(
                 .set_input_channels(id, item.get("count")?, item.get("discrete")?)
                 .map_err(error)?;
         }
+        if let Some(limit) = item.get::<_, Option<u8>>("limit")? {
+            graph.limit_input_channels(id, limit).map_err(error)?;
+        }
         let inputs: Array = item.get("inputs")?;
         for edge in inputs.iter::<Array>() {
             let edge = edge?;
@@ -145,15 +166,12 @@ pub(super) fn render<'js>(
             let source = ids
                 .get(source)
                 .ok_or_else(|| error("Invalid offline audio connection".into()))?;
-            if kind == "constant" {
-                graph.connect_constant_offset(*source, id)
+            let input = edge.get(1)?;
+            let output = edge.get(2)?;
+            if kind == "constant" || (kind == "gain" && input == 1) {
+                graph.connect_param_output(*source, output, id)
             } else {
-                let input = edge.get(1)?;
-                if kind == "gain" && input == 1 {
-                    graph.connect_gain_param(*source, id)
-                } else {
-                    graph.connect_input(*source, id, input)
-                }
+                graph.connect_ports(*source, output, id, input)
             }
             .map_err(error)?;
         }
@@ -164,14 +182,15 @@ pub(super) fn render<'js>(
         .ok_or_else(|| error("Missing offline destination".into()))?;
     for (frame, block) in (0..frames as usize)
         .step_by(AUDIO_QUANTUM_FRAMES)
-        .zip(graph.render_quanta(dest))
+        .zip(graph.render_channels(dest))
     {
-        let [left, right] = block.map_err(error)?;
-        write.call::<_, ()>((
-            frame,
-            TypedArray::new(ctx.clone(), left)?,
-            TypedArray::new(ctx.clone(), right)?,
-        ))?;
+        let pcm = block.map_err(error)?;
+        let mut args = rquickjs::function::Args::new(ctx.clone(), 1 + pcm.len());
+        args.push_arg(frame)?;
+        for channel in pcm {
+            args.push_arg(TypedArray::new(ctx.clone(), channel)?)?;
+        }
+        write.call_arg::<()>(args)?;
     }
     let end = f64::from(frames) / f64::from(rate);
     let mut ended: Vec<_> = ids

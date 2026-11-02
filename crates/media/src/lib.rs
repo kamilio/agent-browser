@@ -1,5 +1,6 @@
 pub mod audio_graph;
 pub mod audio_hub;
+mod channel_mix;
 mod convolution;
 pub mod mp4;
 pub mod wasm_and_worker;

@@ -2025,7 +2025,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const param = dest instanceof AudioParam;
             if (param) {
                 if (paramContext(dest) !== this.context) throw new DOMException('Different audio contexts', 'InvalidAccessError');
-                if ((output >>> 0) >= (this.numberOfOutputs ?? 1)) invalidAudioChannel();
+                output >>>= 0;
+                input = 0;
+                if (output >= (this.numberOfOutputs ?? 1)) invalidAudioChannel();
                 dest._inputs ??= [];
             } else if (dest instanceof AudioNode) {
                 if (dest.context !== this.context) throw new DOMException('Different audio contexts', 'InvalidAccessError');
@@ -2034,11 +2036,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (output >= (this.numberOfOutputs ?? 1) || input >= (dest.numberOfInputs ?? 1))
                     invalidAudioChannel();
             }
-            const ports = dest?._mergerPorts;
-            if (ports) {
-                if (output !== 0) throw new DOMException('Unsupported offline output port', 'NotSupportedError');
+            if (this._isChannelSplitter || dest?._isChannelMerger) {
+                const ports = dest._ports ??= new Map();
                 if (!ports.has(this)) ports.set(this, new Set());
-                ports.get(this).add(input);
+                ports.get(this).add(output * 32 + input);
             }
             if (dest) {
                 if (!this._outputs.includes(dest)) this._outputs.push(dest);
@@ -2047,28 +2048,96 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             return param ? undefined : dest;
         }
-        disconnect(dest) {
-            if (dest) {
-                if ((dest instanceof AudioNode && dest.context !== this.context) ||
-                    ((dest instanceof AudioNode || dest instanceof AudioParam) && !this._outputs.includes(dest)))
-                    throw new DOMException('Audio connection does not exist', 'InvalidAccessError');
-                dest?._mergerPorts?.delete(this);
-                dest._hasActiveSource = false;
-                this._outputs = this._outputs.filter(o => o !== dest);
-                if (Array.isArray(dest._inputs)) dest._inputs = dest._inputs.filter(i => i !== this);
-            } else {
-                for (const o of this._outputs) {
-                    if (o) {
-                        o._mergerPorts?.delete(this);
-                        o._hasActiveSource = false;
-                        if (Array.isArray(o._inputs)) o._inputs = o._inputs.filter(i => i !== this);
+        disconnect(dest, output, input) {
+            const byPort = arguments.length === 1 && !(dest instanceof AudioNode) &&
+                !(dest instanceof AudioParam) && (dest === null || typeof dest !== 'object');
+            if (byPort) { output = dest; dest = undefined; }
+            if (output !== undefined && (output >>>= 0) >= (this.numberOfOutputs ?? 1)) invalidAudioChannel();
+            if (input !== undefined && (input >>>= 0) >= (dest?.numberOfInputs ?? 1)) invalidAudioChannel();
+            let removed = false;
+            for (let i=this._outputs.length-1; i>=0; --i) {
+                const target=this._outputs[i];
+                if (dest !== undefined && dest !== target) continue;
+                if (target.context !== this.context && target instanceof AudioNode) continue;
+                const ports=target._ports?.get(this);
+                if (ports) {
+                    for (const port of ports) {
+                        if ((output === undefined || (port >>> 5) === output) &&
+                            (input === undefined || port % 32 === input)) {
+                            ports.delete(port);
+                            removed = true;
+                        }
+                    }
+                    if (ports.size) continue;
+                    target._ports.delete(this);
+                }
+                if (i === this._outputs.length - 1) this._outputs.pop();
+                else this._outputs.splice(i,1);
+                if (Array.isArray(target._inputs)) {
+                    const at=target._inputs.indexOf(this);
+                    if (at >= 0) {
+                        if (at === target._inputs.length - 1) target._inputs.pop();
+                        else target._inputs.splice(at,1);
                     }
                 }
-                this._outputs = [];
+                target._hasActiveSource = Boolean(target._inputs?.length);
+                removed = true;
             }
+            if (dest !== undefined && !removed) throw new DOMException('Audio connection does not exist', 'InvalidAccessError');
         }
     }
 
+    class ChannelMergerNode extends AudioNode {
+        #ports;
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context, options);
+            const n = options?.numberOfInputs;
+            this.#ports = n === undefined ? 6 : n >>> 0;
+            if (!this.#ports || this.#ports > 32) invalidAudioChannel();
+            this._isChannelMerger = true;
+        }
+        get numberOfInputs() { return this.#ports; }
+        get numberOfOutputs() { return 1; }
+        get channelCount() { return 1; }
+        set channelCount(n) { if ((n >>> 0) !== 1) throw new DOMException('Merger inputs are mono', 'InvalidStateError'); }
+        get channelCountMode() { return 'explicit'; }
+        set channelCountMode(mode) {
+            super.channelCountMode = mode;
+            if (super.channelCountMode !== 'explicit') throw new DOMException('Merger input width is fixed', 'InvalidStateError');
+        }
+    }
+    globalThis.ChannelMergerNode = ChannelMergerNode;
+    class ChannelSplitterNode extends AudioNode {
+        #ports;
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context);
+            if (options != null && typeof options !== 'object' && typeof options !== 'function') throw new TypeError('Expected channel splitter options');
+            const {channelCount, channelCountMode, channelInterpretation, numberOfOutputs} = options ?? {};
+            this._isChannelSplitter = true;
+            this.#ports = numberOfOutputs === undefined ? 6 : numberOfOutputs >>> 0;
+            if (!this.#ports || this.#ports > 32) invalidAudioChannel();
+            if (channelCount !== undefined) this.channelCount = channelCount;
+            if (channelCountMode !== undefined) this.channelCountMode = channelCountMode;
+            if (channelInterpretation !== undefined) this.channelInterpretation = channelInterpretation;
+        }
+        get numberOfInputs() { return 1; }
+        get numberOfOutputs() { return this.#ports; }
+        get channelCount() { return this.#ports; }
+        set channelCount(n) { if ((n >>> 0) !== this.#ports) throw new DOMException('Splitter count is fixed', 'InvalidStateError'); }
+        get channelCountMode() { return 'explicit'; }
+        set channelCountMode(mode) {
+            super.channelCountMode = mode;
+            if (super.channelCountMode !== 'explicit') throw new DOMException('Splitter input width is fixed', 'InvalidStateError');
+        }
+        get channelInterpretation() { return 'discrete'; }
+        set channelInterpretation(mode) {
+            super.channelInterpretation = mode;
+            if (super.channelInterpretation !== 'discrete') throw new DOMException('Splitter input is discrete', 'InvalidStateError');
+        }
+    }
+    globalThis.ChannelSplitterNode = ChannelSplitterNode;
     const destinationKey = Symbol();
     class AudioDestinationNode extends AudioNode {
         #limit;
@@ -2661,20 +2730,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         createConstantSource() { return new ConstantSourceNode(this); }
         createConvolver() { return new ConvolverNode(this); }
-        createChannelMerger(numberOfInputs = 6) {
-            const node = new AudioNode(this);
-            node._isChannelMerger = true;
-            if (this instanceof OfflineAudioContext) node._mergerPorts = new Map();
-            node.numberOfInputs = Number(numberOfInputs) || 6;
-            node.numberOfOutputs = 1;
-            return node;
-        }
-        createChannelSplitter(numberOfOutputs = 6) {
-            const node = new AudioNode(this);
-            node.numberOfInputs = 1;
-            node.numberOfOutputs = Number(numberOfOutputs) || 6;
-            return node;
-        }
+        createChannelMerger(numberOfInputs = 6) { return new ChannelMergerNode(this, {numberOfInputs}); }
+        createChannelSplitter(numberOfOutputs = 6) { return new ChannelSplitterNode(this, {numberOfOutputs}); }
         createBiquadFilter() {
             const node = new AudioNode(this);
             node.type = 'lowpass';
@@ -2806,7 +2863,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const scheduled = this._scheduled;
             this._scheduled = null;
             const unsupported = () => { throw new DOMException('Unsupported offline audio graph', 'NotSupportedError'); };
-            if (this.#channels > 2 || !Number.isInteger(this.sampleRate)) unsupported();
+            if (!Number.isInteger(this.sampleRate)) unsupported();
             const nodes = [], graphNodes = [], indices = new Map();
             const visit = node => {
                 if (indices.has(node)) {
@@ -2824,33 +2881,37 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     description = {kind:'buffer', inputs, when:0, offset:0, stop:Infinity, channels:[], ...source,
                         rates:bufferRates(node.playbackRate, node.detune), loop:node.loop,
                         loopStart:node.loopStart, loopEnd:node.loopEnd};
-                } else if (node instanceof GainNode) {
-                    if (node.channelCountMode === 'explicit' && node.channelCount > 2) unsupported();
-                    for (const upstream of node._inputs) inputs.push([visit(upstream), 0]);
-                    for (const upstream of node.gain._inputs ?? []) inputs.push([visit(upstream), 1]);
-                    description = {kind:'gain', inputs,
-                        ...parameterTimeline(node.gain)};
-                } else if (node instanceof ConstantSourceNode) {
-                    for (const upstream of node.offset._inputs ?? []) inputs.push([visit(upstream), 0]);
-                    description = {...offlineConstantInfo(node), inputs};
-                } else if (node === this.destination || node._mergerPorts || node instanceof ConvolverNode) {
-                    const merger = node._mergerPorts;
-                    if (merger && node.numberOfInputs !== 2) unsupported();
-                    for (const upstream of node._inputs) {
-                        const index = visit(upstream);
-                        if (merger) {
-                            for (const port of merger.get(upstream)) inputs.push([index, port]);
-                        } else inputs.push([index, 0]);
+                } else {
+                    const addInputs = (target, defaultInput) => {
+                        for (const upstream of target._inputs ?? []) {
+                            const index=visit(upstream), ports=target._ports?.get(upstream);
+                            if (ports) {
+                                for (const port of ports) inputs.push([index, defaultInput + port % 32, port >>> 5]);
+                            } else inputs.push([index, defaultInput, 0]);
+                        }
+                    };
+                    if (node instanceof ConstantSourceNode) {
+                        addInputs(node.offset, 0);
+                        description = {...offlineConstantInfo(node), inputs};
+                    } else {
+                        addInputs(node, 0);
+                        if (node instanceof GainNode) {
+                            addInputs(node.gain, 1);
+                            description = {kind:'gain', inputs, ...parameterTimeline(node.gain)};
+                        } else if (node instanceof ChannelMergerNode || node instanceof ChannelSplitterNode) {
+                            const merger = node instanceof ChannelMergerNode;
+                            description = {kind:merger ? 'merger' : 'splitter', inputs,
+                                ports:merger ? node.numberOfInputs : node.numberOfOutputs};
+                        } else if (node instanceof ConvolverNode) {
+                            description = {kind:'convolver', inputs, ...offlineConvolverInfo(node)};
+                        } else if (node === this.destination) {
+                            description = {kind:'destination', inputs};
+                        } else unsupported();
+                        description.count = node === this.destination ? this.#channels :
+                            node.channelCountMode === 'explicit' ? node.channelCount : null;
+                        description.limit = node.channelCountMode === 'clamped-max' ? node.channelCount : null;
+                        description.discrete = node.channelInterpretation === 'discrete';
                     }
-                    if (node instanceof ConvolverNode) {
-                        description = {kind:'convolver', inputs, ...offlineConvolverInfo(node)};
-                    } else description = {kind:merger ? 'merger' : 'destination', inputs};
-                } else unsupported();
-                if (node instanceof GainNode || node instanceof ConvolverNode || node === this.destination) {
-                    description.count = node === this.destination ? this.#channels :
-                        node.channelCountMode === 'explicit' ? node.channelCount :
-                        node.channelCountMode === 'clamped-max' && node.channelCount === 1 ? 1 : null;
-                    description.discrete = node.channelInterpretation === 'discrete';
                 }
                 const index = nodes.push(description) - 1;
                 graphNodes.push(node);
@@ -2860,19 +2921,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             for (const source of scheduled) visit(source);
             visit(this.destination);
             const result = this.createBuffer(this.#channels, this.#length, this.sampleRate);
-            const left = result.getChannelData(0);
-            const right = this.#channels === 2 ? result.getChannelData(1) : null;
+            const output = Array.from({length:this.#channels}, (_, i) => result.getChannelData(i));
             this.state = 'running';
             try {
                 await Promise.resolve();
-                const ended = host.renderOfflineAudio(this.sampleRate, this.#length, nodes, (frame, l, r) => {
-                    const n = Math.min(l.length, this.#length - frame);
-                    if (right) {
-                        left.set(l.subarray(0, n), frame);
-                        right.set(r.subarray(0, n), frame);
-                    } else {
-                        for (let i = 0; i < n; ++i) left[frame + i] = 0.5 * (l[i] + r[i]);
-                    }
+                const ended = host.renderOfflineAudio(this.sampleRate, this.#length, nodes, (frame, ...pcm) => {
+                    const n = Math.min(pcm[0].length, this.#length - frame);
+                    for (let i=0;i<output.length;i++) output[i].set(n === pcm[i].length ? pcm[i] : pcm[i].subarray(0,n), frame);
                 });
                 this.#time = this.#length / this.sampleRate;
                 for (const index of ended) {
