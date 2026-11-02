@@ -134,17 +134,33 @@ pub(crate) fn copy_rows<'js>(
     Ok(true)
 }
 
-pub(crate) fn draw(
-    source: TypedArray<'_, u8>,
-    destination: TypedArray<'_, u8>,
+pub(crate) fn draw<'js>(
+    source: TypedArray<'js, u8>,
+    destination: TypedArray<'js, u8>,
     List((w, h, cw, ch)): List<(usize, usize, usize, usize)>,
     List((mut sx, mut sy, mut sw, mut sh)): List<(f64, f64, f64, f64)>,
     List((mut dx, mut dy, mut dw, mut dh)): List<(f64, f64, f64, f64)>,
     opacity: f64,
+    clip: Option<List<(usize, usize, usize, usize, usize)>>,
 ) -> bool {
+    use crate::canvas_composite::{self, Mode};
+    // Reject shared backing stores before borrowing disjoint slices.
+    if ![&source, &destination].into_iter().all(|view| {
+        view.arraybuffer()
+            .is_ok_and(|b| unsafe { rquickjs::qjs::JS_IsArrayBuffer(b.as_value().as_raw()) })
+    }) {
+        return false;
+    }
     let (Some(src), Some(dst)) = (source.as_raw(), destination.as_raw()) else {
         return false;
     };
+    let (cl, ct, cr, cb, op) = clip.map_or((0, 0, cw, ch, 0), |List(v)| v);
+    let Some(op) = canvas_composite::mode(op) else {
+        return false;
+    };
+    if cr > cw || cb > ch || cl >= cr || ct >= cb {
+        return false;
+    }
     let size = |x: usize, y: usize| x.checked_mul(y)?.checked_mul(4);
     if w == 0
         || h == 0
@@ -187,13 +203,17 @@ pub(crate) fn draw(
         dh = -dh;
     }
     let blend = |d: &mut [u8], s: &[u8]| {
-        if opacity == 1. {
+        let faded;
+        let s = if opacity == 1. {
+            s
+        } else {
+            faded = [s[0], s[1], s[2], (f64::from(s[3]) * opacity).round() as u8];
+            &faded
+        };
+        if op == Mode::SourceOver {
             source_over(d, s);
         } else {
-            source_over(
-                d,
-                &[s[0], s[1], s[2], (f64::from(s[3]) * opacity).round() as u8],
-            );
+            canvas_composite::pixel(d, s, op);
         }
     };
     if sx == 0.
@@ -206,9 +226,16 @@ pub(crate) fn draw(
         && dh == ch as f64
         && w == cw
         && h == ch
+        && cl == 0
+        && ct == 0
+        && cr == cw
+        && cb == ch
     {
         // The AND reduction vectorizes. Common opaque draws remain a bulk copy.
-        if opacity == 1. && src.chunks_exact(4).fold(255, |a, p| a & p[3]) == 255 {
+        if op == Mode::SourceOver
+            && opacity == 1.
+            && src.chunks_exact(4).fold(255, |a, p| a & p[3]) == 255
+        {
             dst.copy_from_slice(src);
             return true;
         }
@@ -221,19 +248,54 @@ pub(crate) fn draw(
     let x1 = ((dx + dw).ceil() as usize).min(cw);
     let y0 = (dy.floor() as usize).min(ch);
     let y1 = ((dy + dh).ceil() as usize).min(ch);
-    for y in y0..y1 {
-        let py = sy + ((y as f64 + 0.5 - dy) / dh) * sh;
-        if !(0.0..h as f64).contains(&py) {
-            continue;
-        }
-        for x in x0..x1 {
+    let unbounded = canvas_composite::clears_outside(op);
+    let (l, t, r, b) = if unbounded {
+        (cl, ct, cr, cb)
+    } else {
+        (cl.max(x0), ct.max(y0), cr.min(x1), cb.min(y1))
+    };
+    if l >= r {
+        return false;
+    }
+    // The horizontal sample is identical on every output row. Compute it once
+    // rather than dividing and checking the crop again per pixel on scaled frames.
+    let mut offsets = [usize::MAX; 128];
+    for left in (l..r).step_by(offsets.len()) {
+        let cols = (r - left).min(offsets.len());
+        let columns = &mut offsets[..cols];
+        for (x, offset) in (left..).zip(columns.iter_mut()) {
             let px = sx + ((x as f64 + 0.5 - dx) / dw) * sw;
-            if !(0.0..w as f64).contains(&px) {
+            *offset = if x >= x0 && x < x1 && (0.0..w as f64).contains(&px) {
+                px as usize * 4
+            } else {
+                usize::MAX
+            };
+        }
+        for y in t..b {
+            let row = &mut dst[(y * cw + left) * 4..(y * cw + left + cols) * 4];
+            let py = sy + ((y as f64 + 0.5 - dy) / dh) * sh;
+            if y < y0 || y >= y1 || !(0.0..h as f64).contains(&py) {
+                if unbounded {
+                    row.fill(0);
+                }
                 continue;
             }
-            let i = (py as usize * w + px as usize) * 4;
-            let j = (y * cw + x) * 4;
-            blend(&mut dst[j..j + 4], &src[i..i + 4]);
+            let source_row = &src[py as usize * w * 4..];
+            if op == Mode::SourceOver && opacity == 1. {
+                for (d, &i) in row.chunks_exact_mut(4).zip(columns.iter()) {
+                    if i != usize::MAX {
+                        source_over(d, &source_row[i..i + 4]);
+                    }
+                }
+            } else {
+                for (d, &i) in row.chunks_exact_mut(4).zip(columns.iter()) {
+                    if i != usize::MAX {
+                        blend(d, &source_row[i..i + 4]);
+                    } else if unbounded {
+                        d.fill(0);
+                    }
+                }
+            }
         }
     }
     false

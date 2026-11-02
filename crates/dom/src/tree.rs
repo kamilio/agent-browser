@@ -556,6 +556,7 @@ pub struct DocumentTree {
     html_bases: Vec<NodeId>,
     style_nodes: Vec<NodeId>,
     linked_styles: BTreeMap<NodeId, LinkedSheet>,
+    canvas_bitmaps: HashMap<NodeId, (u32, u32, Vec<[u8; 4]>)>,
     // Only inline sheets observed by CSSOM need an identity and optional edited source.
     inline_sheets: BTreeMap<NodeId, SheetState>,
     text_code_units: usize,
@@ -605,6 +606,24 @@ fn remove_indexed_id(index: &mut HashMap<String, BTreeSet<NodeId>>, key: &str, n
 }
 
 impl DocumentTree {
+    pub fn set_canvas_bitmap(&mut self, id: NodeId, width: u32, height: u32, pixels: &[[u8; 4]]) {
+        if width == 0 || height == 0 {
+            self.canvas_bitmaps.remove(&id);
+        } else if (width as usize).checked_mul(height as usize) == Some(pixels.len()) {
+            let bitmap = self.canvas_bitmaps.entry(id).or_default();
+            bitmap.0 = width;
+            bitmap.1 = height;
+            bitmap.2.clear();
+            bitmap.2.extend_from_slice(pixels);
+        }
+    }
+
+    pub fn canvas_bitmap(&self, id: NodeId) -> Option<(u32, u32, &[[u8; 4]])> {
+        self.canvas_bitmaps
+            .get(&id)
+            .map(|(w, h, p)| (*w, *h, p.as_slice()))
+    }
+
     pub fn new(url: &str, limits: Option<DocumentLimits>) -> Result<Self, DomError> {
         let limits = limits.unwrap_or_default();
         if limits.max_nodes == 0
@@ -673,6 +692,7 @@ impl DocumentTree {
             html_bases: Vec::new(),
             style_nodes: Vec::new(),
             linked_styles: BTreeMap::new(),
+            canvas_bitmaps: HashMap::new(),
             inline_sheets: BTreeMap::new(),
             text_code_units: 0,
             revision: 0,
@@ -1123,6 +1143,7 @@ impl DocumentTree {
         self.window_name_revision
             .set(self.window_name_revision.get() + 1);
         self.frame_names.clear();
+        self.canvas_bitmaps.clear();
         self.ids.take();
         self.window_names.take();
         *self.order.get_mut() = Default::default();

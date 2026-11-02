@@ -1830,7 +1830,7 @@
             };
         }
     };
-    const canvasPaints = new WeakSet(), canvasImageElements = new WeakMap();
+    const canvasPaints = new WeakSet(), canvasImageElements = new WeakMap(), canvasResets = new WeakMap();
     const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
         #space;
         constructor(token,space) {
@@ -2106,6 +2106,7 @@
         const oldValue = observed || typeChange ? host.attrNS('get', el[ID], ns, localName, '') ?? null : null;
         const hasPolicy = host.attrNS(op, el[ID], ns, name, v);
         if (attached) attached();
+        if (!ns && (localName==='width' || localName==='height')) canvasResets.get(el)?.();
         if ((!ns && name === 'src' && el instanceof HTMLScriptElement) ||
             (localName === 'href' && (!ns || ns === xlinkNS) && el instanceof SVGScriptElement)) host.prepareScripts([el[ID]]);
         if (!ns && (name === 'src' || name === 'srcdoc') && el instanceof HTMLIFrameElement) frameSourceChanged(el, name, v);
@@ -2379,6 +2380,7 @@
             if (lower.startsWith('on') && (name === lower || (this.namespaceURI === htmlNS && this.ownerDocument.contentType === 'text/html')))
                 updateHandler(this, lower, value, hasPolicy);
             if ((lower === 'src' && this instanceof HTMLScriptElement) || (name === 'href' && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
+            if ((lower==='width' || lower==='height') && (name===lower || this.ownerDocument.contentType==='text/html')) canvasResets.get(this)?.();
             if ((lower === 'src' || lower === 'srcdoc') && this instanceof HTMLIFrameElement)
                 frameSourceChanged(this, lower, value);
             if (observed) globalThis.__notifyMutation('attributes', this, {attributeName: lower, oldValue});
@@ -2390,7 +2392,9 @@
             const handler = key.toLowerCase();
             const removedHandler = handlerValues.has(handler) && this.hasAttribute(key);
             const frameSource = (handler === 'src' || handler === 'srcdoc') && this instanceof HTMLIFrameElement && this.hasAttribute(key);
+            const resize=(handler==='width' || handler==='height') && canvasResets.has(this) && this.hasAttribute(key);
             host.removeAttr(this[ID], key);
+            if (resize) canvasResets.get(this)();
             if (frameSource) frameSourceChanged(this, handler, this.src);
             if (removedHandler) updateHandler(this, handler, null);
             if (typeChange) inputTypeChanged(this, oldType, '');
@@ -2412,6 +2416,7 @@
             const ns = namespace == null || namespace === '' ? null : String(namespace);
             const name = String(localName), oldValue = this.getAttributeNS(ns, name);
             host.attrNS('remove', this[ID], ns, name, '');
+            if (!ns && oldValue !== null && (name==='width' || name==='height')) canvasResets.get(this)?.();
             if (!ns && oldValue !== null && (name === 'src' || name === 'srcdoc') && this instanceof HTMLIFrameElement)
                 frameSourceChanged(this, name, this.src);
             if (!ns && oldValue !== null && name.startsWith('on')) updateHandler(this, name, null);
@@ -3519,7 +3524,8 @@
             if (space !== 'srgb' && space !== 'display-p3') throw new TypeError('Invalid canvas color space');
             canvas._pixelColorSpace = space;
             const black = ['#000000',0xff000000,0xff000000];
-            let fill = black, stroke = black, alpha = 1;
+            let fill = black, stroke = black, alpha = 1, operation = 0, clip = null, bitmapPaint = false;
+            let wordPixels, words;
             const parseStyle = (value, previous) => {
                 if (canvasPaints.has(value)) return [value,black[1],black[2]];
                 if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
@@ -3538,25 +3544,67 @@
                 }
                 return canvas._pixels;
             };
+            const byteViews = new WeakMap();
+            const byteView = pixels => {
+                let view=byteViews.get(pixels);
+                if (!view || view.byteLength!==pixels.byteLength) {
+                    view=new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
+                    byteViews.set(pixels,view);
+                }
+                return view;
+            };
             const recordOp = (opStr) => {
                 const prev = canvas.getAttribute('data-canvas-ops');
                 canvas.setAttribute('data-canvas-ops', prev ? prev + ';' + opStr : opStr);
             };
+            // Once a draw depends on destination pixels, replaying source-over commands
+            // cannot reconstruct it. Give page painting the resolved sRGB bitmap.
+            const publish = (buf,w,h) => {
+                const pixels=host.canvasPixelsIn(buf,w,h,space,'srgb');
+                host.canvasBitmap(canvas[ID],w,h,byteView(pixels));
+            };
+            canvasResets.set(canvas,() => {
+                canvas._pixels=null; wordPixels=words=null;
+                fill=stroke=black; alpha=1; operation=0; clip=null; states.length=0;
+                canvas._ctx2d._pathShapes=[];
+                if (bitmapPaint) {host.canvasBitmap(canvas[ID],0,0,new Uint8Array(0)); bitmapPaint=false;}
+                canvas.removeAttribute('data-canvas-ops');
+            });
+            const clipBounds = (w,h) => clip ?
+                [Math.max(0,Math.min(w,clip[0])),Math.max(0,Math.min(h,clip[1])),
+                 Math.max(0,Math.min(w,clip[2])),Math.max(0,Math.min(h,clip[3]))] : [0,0,w,h];
             const paintRect = (x,y,w,h,clear) => {
                 x=Number(x); y=Number(y); w=Number(w); h=Number(h);
                 if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h) || !w || !h) return;
                 const [cw,ch] = host.canvasSize(canvas[ID]);
-                const left=Math.max(0,Math.floor(Math.min(x,x+w))), top=Math.max(0,Math.floor(Math.min(y,y+h)));
-                const right=Math.min(cw,Math.ceil(Math.max(x,x+w))), bottom=Math.min(ch,Math.ceil(Math.max(y,y+h)));
+                let left=Math.max(0,Math.floor(Math.min(x,x+w))), top=Math.max(0,Math.floor(Math.min(y,y+h)));
+                let right=Math.min(cw,Math.ceil(Math.max(x,x+w))), bottom=Math.min(ch,Math.ceil(Math.max(y,y+h)));
+                const packed=fill[1], a=Math.round((packed>>>24)*alpha);
+                if (operation && !clear) {
+                    const buf=ensurePixels(cw,ch);
+                    host.canvasCompositeRect(byteView(buf),cw,[Math.min(left,cw),Math.min(top,ch),Math.max(0,right),Math.max(0,bottom)],
+                        clipBounds(cw,ch),((packed&0xffffff)|(a<<24))>>>0,operation);
+                    bitmapPaint=true;
+                    publish(buf,cw,ch);
+                    return;
+                }
+                if (clip) {
+                    left=Math.max(left,clip[0]); top=Math.max(top,clip[1]);
+                    right=Math.min(right,clip[2]); bottom=Math.min(bottom,clip[3]);
+                }
                 if (right<=left || bottom<=top) return;
-                const buf=ensurePixels(cw,ch), packed=fill[1], a=Math.round((packed>>>24)*alpha);
+                const buf=ensurePixels(cw,ch);
                 if (!clear && !a) return;
                 if (clear || a===255) {
-                    const words=new Uint32Array(buf.buffer,buf.byteOffset,buf.byteLength/4), pixel=clear ? 0 : packed;
+                    if (wordPixels!==buf || words.byteLength!==buf.byteLength) {
+                        words=new Uint32Array(buf.buffer,buf.byteOffset,buf.byteLength/4); wordPixels=buf;
+                    }
+                    const pixel=clear ? 0 : packed;
                     if (left===0 && right===cw) words.fill(pixel,top*cw,bottom*cw);
                     else for (let py=top;py<bottom;py++) words.fill(pixel,py*cw+left,py*cw+right);
                 } else host.canvasBlendRect(new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength),cw,
                     [left,top,right,bottom],((packed&0xffffff)|(a<<24))>>>0);
+                if (bitmapPaint) {publish(buf,cw,ch);return;}
                 if (clear && left===0 && right===cw && top===0 && bottom===ch) canvas.removeAttribute('data-canvas-ops');
                 else {
                     const bounds=`${left}|${top}|${right-left}|${bottom-top}`;
@@ -3623,9 +3671,17 @@
                         }
                     }
                 },
-                clip() {},
-                save() { states.push([fill,stroke,alpha]); },
-                restore() { if (states.length) [fill,stroke,alpha]=states.pop(); },
+                clip() {
+                    const path=this._pathShapes;
+                    if (path?.length && (path.length!==1 || path[0].kind!=='rect')) return;
+                    const {x,y,w,h}=path?.[0] ?? {x:0,y:0,w:0,h:0};
+                    const next=[Math.floor(Math.min(x,x+w)),Math.floor(Math.min(y,y+h)),
+                                Math.ceil(Math.max(x,x+w)),Math.ceil(Math.max(y,y+h))];
+                    clip=clip ? [Math.max(clip[0],next[0]),Math.max(clip[1],next[1]),
+                                 Math.min(clip[2],next[2]),Math.min(clip[3],next[3])] : next;
+                },
+                save() { states.push([fill,stroke,alpha,operation,clip]); },
+                restore() { if (states.length) [fill,stroke,alpha,operation,clip]=states.pop(); },
                 scale() {},
                 rotate() {},
                 translate() {},
@@ -3653,7 +3709,9 @@
                     let srcH = 0;
                     let srcUrl = '';
                     if (frame || kind === 'canvas' || kind === 'bitmap' || kind === 'offscreen') {
-                        if (kind === 'canvas') [srcW,srcH] = host.canvasSize(imgSource[ID]);
+                        if (kind === 'canvas') {
+                            const size=host.canvasSize(imgSource[ID]); srcW=size[0]; srcH=size[1];
+                        }
                         else {
                             srcW = imgSource.width;
                             srcH = imgSource.height;
@@ -3676,13 +3734,13 @@
                             srcUrl = imgSource.src || '';
                         }
                     }
-                    if (!srcPixels || srcW <= 0 || srcH <= 0) return;
+                    if (srcW <= 0 || srcH <= 0 || (!srcPixels && !operation)) return;
                     let sx = 0, sy = 0, sw = srcW, sh = srcH;
                     let dx = 0, dy = 0, dw = frame ? imgSource.displayWidth : srcW, dh = frame ? imgSource.displayHeight : srcH;
                     if (args.length === 2) {
-                        [dx, dy] = args;
+                        dx=args[0]; dy=args[1];
                     } else if (args.length === 4) {
-                        [dx, dy, dw, dh] = args;
+                        dx=args[0]; dy=args[1]; dw=args[2]; dh=args[3];
                     } else if (args.length >= 8) {
                         [sx, sy, sw, sh, dx, dy, dw, dh] = args;
                         if (frame) {
@@ -3691,20 +3749,26 @@
                             sy *= scaleY; sh *= scaleY;
                         }
                     }
-                    const bufW = srcW, bufH = srcH;
-                    const [cw,ch] = host.canvasSize(canvas[ID]);
+                    const size=host.canvasSize(canvas[ID]), cw=size[0], ch=size[1];
                     const buf = ensurePixels(cw,ch);
-                    let bytes = new Uint8Array(srcPixels.buffer,srcPixels.byteOffset,srcPixels.byteLength);
-                    const dest = new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength);
-                    if (alpha===1 && frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
-                        bufW === cw && bufH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
+                    if (!sw || !sh || !dw || !dh) return;
+                    const dest = byteView(buf);
+                    const region = operation || clip ? clipBounds(cw,ch) : null;
+                    if (region) region.push(operation);
+                    let bytes = srcPixels && byteView(srcPixels);
+                    if (!region && bytes && alpha===1 && frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
+                        srcW === cw && srcH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
                         dest.set(bytes);
-                    } else {
+                    } else if (bytes) {
                         if (bytes.buffer === dest.buffer) bytes = bytes.slice();
-                        const opaque = host.canvasDrawPixels(bytes,dest,[bufW,bufH,cw,ch],
-                            [sx*bufW/srcW,sy*bufH/srcH,sw*bufW/srcW,sh*bufH/srcH],[dx,dy,dw,dh],alpha);
+                        const opaque = host.canvasDrawPixels(bytes,dest,[srcW,srcH,cw,ch],
+                            [sx,sy,sw,sh],[dx,dy,dw,dh],alpha,region);
                         if (frame && opaque) opaqueFrames.add(imgSource);
+                    } else {
+                        host.canvasCompositeRect(dest,cw,[0,0,cw,ch],clipBounds(cw,ch),0,operation);
                     }
+                    if (region) bitmapPaint=true;
+                    if (bitmapPaint) {publish(buf,cw,ch);return;}
                     if (srcUrl && alpha>0) {
                         recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl.replaceAll('%','%25').replaceAll(';','%3B').replaceAll('|','%7C')}|${alpha}`);
                     }
@@ -3757,16 +3821,20 @@
                         buf.set(data);
                     else {
                         const srcOffset=(top*iw+left)*4, dstOffset=((dy+top)*cw+dx+left)*4;
-                        if (bottom>top+1 && data instanceof ClampedPixels && buf instanceof ClampedPixels &&
-                            host.canvasCopyRows(data,buf,[iw*4,cw*4,(right-left)*4,bottom-top,srcOffset,dstOffset])) return;
-                        for (let row=top;row<bottom;row++)
+                        const copied=bottom>top+1 && data instanceof ClampedPixels && buf instanceof ClampedPixels &&
+                            host.canvasCopyRows(data,buf,[iw*4,cw*4,(right-left)*4,bottom-top,srcOffset,dstOffset]);
+                        if (!copied) for (let row=top;row<bottom;row++)
                             buf.set(data.subarray((row*iw+left)*4,(row*iw+right)*4),((dy+row)*cw+dx+left)*4);
                     }
+                    if (bitmapPaint) publish(buf,cw,ch);
                 },
             });
             Object.defineProperties(this._ctx2d,{
                 fillStyle: {get:()=>fill[0],set:v=>{fill=parseStyle(v,fill);}},
                 strokeStyle: {get:()=>stroke[0],set:v=>{stroke=parseStyle(v,stroke);}},
+                globalCompositeOperation: {get:()=>host.canvasCompositeModes[operation],set:v=>{
+                    const i=host.canvasCompositeModes.indexOf(`${v}`); if (i>=0) operation=i;
+                }},
                 globalAlpha: {get:()=>alpha,set:v=>{v=Number(v); if (v>=0 && v<=1) alpha=v;}},
             });
             return this._ctx2d;

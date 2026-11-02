@@ -367,3 +367,41 @@ fn draw_image_converts_only_the_selected_overload_before_reading_source_pixels()
         catch (e) { if (e.name !== 'InvalidStateError') throw e; }
     "#, "draw-image-arguments.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn page_paint_matches_canvas_blending_clipping_and_later_pixel_writes() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<style>*{margin:0;padding:0}canvas{display:block;width:4px;height:1px;background:#fff}</style><canvas width=4 height=1></canvas>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const canvas=document.querySelector('canvas'), c=canvas.getContext('2d');
+        c.fillStyle='blue'; c.fillRect(0,0,4,1); c.save();
+        c.rect(1,0,2,1); c.clip(); c.globalCompositeOperation='copy';
+        c.fillStyle='red'; c.fillRect(1,0,1,1); c.restore();
+        if(c.globalCompositeOperation!=='source-over') throw Error('state did not restore');
+        c.fillStyle='red'; c.globalCompositeOperation='hue'; c.fillRect(0,0,1,1);
+        const data=c.createImageData(1,1); data.data.set([0,255,0,255]); c.putImageData(data,3,0);
+        const expected='94,0,0,255,255,0,0,255,0,0,0,0,0,255,0,255';
+        if (String(c.getImageData(0,0,4,1).data)!==expected) throw Error('unexpected composite: '+c.getImageData(0,0,4,1).data);
+    "#, "composite.js", Duration::from_secs(2)).unwrap();
+    let fb = page
+        .with_layout(4., 1., agent_browser_layout::render_page_to_framebuffer)
+        .unwrap();
+    assert_eq!(
+        fb.pixels,
+        [
+            [94, 0, 0, 255],
+            [255, 0, 0, 255],
+            [255; 4],
+            [0, 255, 0, 255]
+        ]
+    );
+    page.evaluate("canvas.setAttribute('width','4'); if(c.globalCompositeOperation!=='source-over') throw Error('resize');",
+        "resize.js",Duration::from_secs(1)).unwrap();
+    let fb = page
+        .with_layout(4., 1., agent_browser_layout::render_page_to_framebuffer)
+        .unwrap();
+    assert_eq!(fb.pixels, [[255; 4]; 4]);
+}

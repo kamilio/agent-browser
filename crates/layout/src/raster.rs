@@ -58,8 +58,25 @@ impl Framebuffer {
     }
 
     pub fn blit_scaled(&mut self, source: &Framebuffer, src_rect: Rect, dst_rect: Rect) {
-        if source.width == 0
-            || source.height == 0
+        self.blit_pixels(
+            source.width,
+            source.height,
+            &source.pixels,
+            src_rect,
+            dst_rect,
+        );
+    }
+
+    fn blit_pixels(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &[[u8; 4]],
+        src_rect: Rect,
+        dst_rect: Rect,
+    ) {
+        if width == 0
+            || height == 0
             || src_rect.width <= 0.0
             || src_rect.height <= 0.0
             || dst_rect.width <= 0.0
@@ -74,16 +91,16 @@ impl Framebuffer {
         for y in y0..y1 {
             let rel_y = ((y as f32 + 0.5) - dst_rect.y) / dst_rect.height;
             let src_y = (src_rect.y + rel_y * src_rect.height).floor() as i32;
-            if src_y < 0 || (src_y as u32) >= source.height {
+            if src_y < 0 || (src_y as u32) >= height {
                 continue;
             }
             for x in x0..x1 {
                 let rel_x = ((x as f32 + 0.5) - dst_rect.x) / dst_rect.width;
                 let src_x = (src_rect.x + rel_x * src_rect.width).floor() as i32;
-                if src_x < 0 || (src_x as u32) >= source.width {
+                if src_x < 0 || (src_x as u32) >= width {
                     continue;
                 }
-                if let Some(rgba) = source.get_pixel(src_x as u32, src_y as u32) {
+                if let Some(&rgba) = pixels.get(src_y as usize * width as usize + src_x as usize) {
                     self.set_pixel(x, y, rgba);
                 }
             }
@@ -571,6 +588,21 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 );
             }
             if node.tag_name == "canvas"
+                && let Some((w, h, pixels)) = tree.canvas_bitmap(node_id)
+            {
+                fb.blit_pixels(
+                    w,
+                    h,
+                    pixels,
+                    Rect {
+                        x: 0.,
+                        y: 0.,
+                        width: w as f32,
+                        height: h as f32,
+                    },
+                    rect,
+                );
+            } else if node.tag_name == "canvas"
                 && let Some(ops_raw) = node.get_attribute("data-canvas-ops")
             {
                 let attr_w = node

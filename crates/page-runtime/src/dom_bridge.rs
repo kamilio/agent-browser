@@ -4186,7 +4186,9 @@ pub fn install_dom_bindings<'js>(
                     let reaction = name.as_bytes().get(..2).is_some_and(|p| p.eq_ignore_ascii_case(b"on"))
                         || name.eq_ignore_ascii_case("src")
                         || name.eq_ignore_ascii_case("srcdoc")
-                        || name == "href";
+                        || name == "href"
+                        || ((name.eq_ignore_ascii_case("width") || name.eq_ignore_ascii_case("height"))
+                            && dom.tree.get(NodeId(id as u64)).is_ok_and(|n| n.tag_name == "canvas"));
                     Ok::<_, JsError>(reaction.then(|| !dom.csp.is_empty() || !dom.frame_policies.is_empty()))
                 },
             )?,
@@ -5728,6 +5730,37 @@ pub fn install_dom_bindings<'js>(
     host.set("decodeSvgPixels", Function::new(ctx.clone(), decode_svg_pixels)?)?;
     host.set("decodePngPixels", Function::new(ctx.clone(), decode_png_pixels)?)?;
     host.set("bitmapPixels", Function::new(ctx.clone(), crate::canvas_pixels::bitmap)?)?;
+    {
+        let st = state.clone();
+        host.set(
+            "canvasBitmap",
+            Function::new(
+                ctx.clone(),
+                move |id: u64,
+                      w: u32,
+                      h: u32,
+                      pixels: rquickjs::TypedArray<'_, u8>|
+                      -> JsResult<()> {
+                    let buffer = pixels.arraybuffer()?;
+                    if !unsafe { rquickjs::qjs::JS_IsArrayBuffer(buffer.as_value().as_raw()) } {
+                        return Ok(());
+                    }
+                    // No JS runs while copying this rooted, unshared byte view into the tree.
+                    if let Some(bytes) = unsafe { pixels.as_bytes() } {
+                        let (rgba, tail) = bytes.as_chunks::<4>();
+                        if tail.is_empty() {
+                            st.borrow_mut()
+                                .tree
+                                .set_canvas_bitmap(NodeId(id), w, h, rgba);
+                        }
+                    }
+                    Ok(())
+                },
+            )?,
+        )?;
+    }
+    host.set("canvasCompositeModes", crate::canvas_composite::mode_names())?;
+    host.set("canvasCompositeRect", Function::new(ctx.clone(), crate::canvas_composite::composite_rect)?)?;
     host.set("canvasStyle", Function::new(ctx.clone(), crate::canvas_pixels::style)?)?;
     host.set("canvasBlendRect", Function::new(ctx.clone(), crate::canvas_pixels::blend_rect)?)?;
     host.set("canvasCopyRows", Function::new(ctx.clone(), crate::canvas_pixels::copy_rows)?)?;
