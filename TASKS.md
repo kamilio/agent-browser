@@ -15,6 +15,16 @@
 
 ## Current status
 
+- Declarative shadow DOM (`37bddc80`, local WPT branch): 63 offline pages pass
+  3,138/3,306 reported assertions (2,376/3,304 before; all prior passes held).
+  The unchanged `gethtml.html` passes 6,908/6,908 with a 384 MiB test heap;
+  at the standard 64 MiB it passes in 19 parts but does not finish as one page.
+  Parser-time observers and document.write remain incomplete; one previously
+  failing observer test now aborts before its assertion. In 15 paired release runs,
+  ordinary markup and query/edit medians held at 8 and 26 ms; shadow markup fell
+  from 10 to 7 ms. The earlier shallow-clone regression remains open. All 67 offline
+  media, two Zoom shell and 11 viewport checks passed; live Zoom unverified.
+
 - Clone/import and same-origin frameElement (`bed3343d`, `1929f314`, local WPT branch):
   59 offline WPT pages pass 2,441/2,661 assertions (2,396 before; every prior pass held).
   Cross-document registry imports pass 15/15. Declarative shadow parsing and frame
