@@ -551,6 +551,12 @@ impl ComputedStyle {
             if values.len() == 2 && values[1] == values[0] { values.pop(); }
             return values.join(" ");
         }
+        // Without a used box (e.g. display:none), CSSOM still resolves lengths to pixels.
+        match key {
+            "width" if let Some(px) = self.width => return format!("{px}px"),
+            "height" if let Some(px) = self.height => return format!("{px}px"),
+            _ => {}
+        }
         if let Some(val) = self.properties.get(key) {
             if key == "text-decoration-color" {
                 return if val.eq_ignore_ascii_case("currentcolor") { self.color.clone() } else { normalize_color(val, Some(&self.color)) };

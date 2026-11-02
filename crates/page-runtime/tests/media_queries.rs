@@ -57,6 +57,16 @@ fn match_media_and_styles_agree_on_negation_and_fractional_breakpoints() {
             throw Error('used length disagrees with the media viewport');
         if (CSS.supports('width', 'calc(1px * 2em)') || CSS.supports('width', 'calc(1px + 3)'))
             throw Error('invalid dimensional arithmetic accepted');
+        box.style.display = 'none';
+        box.style.width = '2vw';
+        box.style.height = '25%';
+        const hiddenStyle = getComputedStyle(box);
+        if (hiddenStyle.width !== '8px' || hiddenStyle.height !== '25%')
+            throw Error('boxless dimensions lost their computed values');
+        __setViewportSize(500, 720);
+        if (hiddenStyle.width !== '10px') throw Error('boxless length missed viewport resize');
+        box.style.width = 'auto';
+        if (hiddenStyle.width !== 'auto') throw Error('boxless auto width became definite');
         const pointer = matchMedia('(any-pointer: coarse)'), root = document.documentElement;
         if (pointer.matches) throw Error('unexpected coarse pointer');
         root.setAttribute('data-touch-emulation', 'true');
