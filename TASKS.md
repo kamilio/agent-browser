@@ -718,6 +718,15 @@
   scrolling without a visibility change were zero; 1,000 hide/reveal scrolls
   cost 2 ms more. All 67 offline media checks, two Zoom shell tests and
   11 viewport tests passed.
+  Numeric grid placement and grid lanes (`1bb2beed`, `aa831d99`) raised the
+  clean offline CSS/DOM sample from 9,750 to 10,317/17,167 assertions on
+  1,669 pages, with no assertion losses (31 other harnesses errored or timed
+  out and 31 produced no result). Exact grid pixel matches rose from 259 to
+  372/1,100: 202 gained, 89 lost, including 58 subgrid cases. Named lines,
+  subgrid, intrinsic auto-repeat and packing still need work. In 21 paired
+  runs of 960 gallery resizes/recascades, median differences were 0/−4 ms
+  with explicit columns and −1/−2 ms with implicit columns. The 67 offline
+  Zoom media, two Zoom shell and 11 viewport checks passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
