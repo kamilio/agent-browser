@@ -2339,8 +2339,9 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
         return true;
     }
     match canonical {
-        name if name.starts_with("margin") || name.starts_with("padding") || name.starts_with("contain-intrinsic-") =>
+        name if matches!(name,"gap"|"column-gap"|"row-gap") || name.starts_with("margin") || name.starts_with("padding") || name.starts_with("contain-intrinsic-") =>
             spacing_components(name, val).is_some(),
+        "grid-template-columns"|"grid-template-rows" if box_model::subgrid::suffix(val).is_some() => box_model::subgrid::names(val,0).is_some(),
         "grid-lanes-direction" => style::lane_direction(val).is_some(),
         "fit-tolerance" => matches!(val, "normal" | "infinite") || spacing_components("padding-top", val).is_some(),
         "display" => Display::parse(val).is_some(),
@@ -2389,6 +2390,7 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "caret-color",
     "clear",
     "color",
+    "column-gap",
     "contain-intrinsic-block-size",
     "contain-intrinsic-height",
     "contain-intrinsic-inline-size",
@@ -2443,6 +2445,7 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "pointer-events",
     "position",
     "right",
+    "row-gap",
     "text-align",
     "text-decoration-color",
     "text-decoration-line",
@@ -3174,8 +3177,20 @@ pub fn is_grid_display(value: &str) -> bool {
 
 /// Expands `grid-row`, `grid-column`, or `grid-area` placement shorthands (`src/css-grid.ts` `parseGridDeclarations`).
 pub fn parse_grid_declarations(property: &str, value: &str) -> Option<Vec<(&'static str, String)>> {
-    let prop = property.trim().to_ascii_lowercase();
-    let names: &[&'static str] = match prop.as_str() {
+    Some(
+        grid_declaration_parts(&property.trim().to_ascii_lowercase(), value)?
+            .map(|(k, v)| (k, v.to_owned()))
+            .collect(),
+    )
+}
+
+// Stylesheets already have canonical property names. Borrow their grid lines
+// while cascading so no intermediate strings are needed for each grid item.
+fn grid_declaration_parts<'a>(
+    property: &str,
+    value: &'a str,
+) -> Option<impl Iterator<Item = (&'static str, &'a str)>> {
+    let names: &[_] = match property {
         "grid-row" => &["grid-row-start", "grid-row-end"],
         "grid-column" => &["grid-column-start", "grid-column-end"],
         "grid-area" => &[
@@ -3186,44 +3201,29 @@ pub fn parse_grid_declarations(property: &str, value: &str) -> Option<Vec<(&'sta
         ],
         _ => return None,
     };
-    let groups: Vec<String> = value.split('/').map(|g| g.trim().to_owned()).collect();
-    if groups.is_empty() || groups.len() > names.len() || groups.iter().any(|g| g.is_empty()) {
-        return None;
-    }
-    let copied = |idx: usize| -> String {
-        let g = groups.get(idx).map(|s| s.as_str()).unwrap_or("auto");
-        if !g.contains(' ')
-            && g.parse::<i32>().is_err()
-            && g != "span"
-            && !matches!(g, "initial" | "inherit" | "unset" | "revert")
+    let mut parts = ["auto"; 4];
+    let mut groups = value.split('/');
+    let fallback = |v: &'a str| {
+        if !v.contains(' ')
+            && v.parse::<i32>().is_err()
+            && !matches!(v, "span" | "initial" | "inherit" | "unset" | "revert")
         {
-            g.to_owned()
+            v
         } else {
-            "auto".to_owned()
+            "auto"
         }
     };
-    let mut vals = groups.clone();
-    if names.len() == 2 {
-        if vals.len() < 2 {
-            vals.push(copied(0));
-        }
-    } else {
-        if vals.len() < 2 {
-            vals.push(copied(0));
-        }
-        if vals.len() < 3 {
-            vals.push(copied(0));
-        }
-        if vals.len() < 4 {
-            let fallback = if groups.len() < 2 {
-                copied(0)
-            } else {
-                copied(1)
-            };
-            vals.push(fallback);
-        }
+    for i in 0..names.len() {
+        parts[i] = match groups.next() {
+            Some(v) if !v.trim().is_empty() => v.trim(),
+            Some(_) => return None,
+            None => fallback(parts[usize::from(i == 3)]),
+        };
     }
-    Some(names.iter().copied().zip(vals).collect())
+    if groups.next().is_some() {
+        return None;
+    }
+    Some(names.iter().copied().zip(parts))
 }
 
 fn is_valid_css_color(lower: &str) -> bool {
@@ -3995,16 +3995,7 @@ pub fn parse_logical_spacing_declarations(
 
 /// Resolves vendor-prefixed and legacy CSS property aliases (`src/css-property-aliases.ts`).
 pub fn resolve_css_property_alias(name: &str) -> &str {
-    match name.trim() {
-        "-moz-box-sizing" | "-webkit-box-sizing" => "box-sizing",
-        "-moz-hyphens" | "-ms-hyphens" | "-webkit-hyphens" => "hyphens",
-        "-webkit-text-decoration" => "text-decoration",
-        "-webkit-text-decoration-line" => "text-decoration-line",
-        "-webkit-text-decoration-style" => "text-decoration-style",
-        "-webkit-text-decoration-color" => "text-decoration-color",
-        "word-wrap" => "overflow-wrap",
-        other => other,
-    }
+    canonical_css_property(name.trim())
 }
 
 /// Input row for HTML table grid slot placement (`src/table-slot-placement.ts`).
@@ -4286,7 +4277,7 @@ pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
     let limit = match name {
         "margin" | "padding" | "contain-intrinsic-size" => 4,
         _ if intrinsic => 2,
-        "margin-block" | "margin-inline" | "padding-block" | "padding-inline" => 2,
+        "gap" | "margin-block" | "margin-inline" | "padding-block" | "padding-inline" => 2,
         _ => 1,
     };
     if parts.len() > limit {
@@ -4320,6 +4311,8 @@ pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
             *part = lower;
         } else if intrinsic && lower.contains('%') {
             return None;
+        } else if matches!(name, "gap" | "row-gap" | "column-gap") && lower == "normal" {
+            *part = lower;
         } else if margin && lower == "auto" || intrinsic && matches!(lower.as_str(), "none" | "auto") {
             *part = lower;
         } else if is_css_length_math(&lower) {

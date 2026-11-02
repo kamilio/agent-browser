@@ -318,3 +318,56 @@ fn font_face_descriptors_stay_attached_across_rule_edits() {
         check(sheet.cssRules.length, 0);
     "#, "font-face-edits.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn subgrid_named_tracks_follow_parent_edits_and_reject_invalid_declarations() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<style>body{margin:0} #grid{display:grid;grid-template-columns:20px [middle] 70px 110px [end];grid-template-rows:35px 85px;gap:10px}
+        #sub{display:grid;grid-column:middle / end;grid-row:1 / 3;grid-template-columns:subgrid [first] [second];grid-template-rows:subgrid;padding:4px 6px;gap:18px 2px}
+        #a{grid-column:middle / second;grid-row:1} #b{grid-column:second / end;grid-row:2}</style>
+        <div id="grid"><div id="sub"><div id="a"></div><div id="b"></div></div></div>"#,
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const grid = document.querySelector('#grid'), sub = document.querySelector('#sub');
+        const used = getComputedStyle(sub);
+        function check(id, x, y, w, h) {
+            const r = document.querySelector(id).getBoundingClientRect();
+            const got = [r.x, r.y, r.width, r.height].join(',');
+            if (got !== [x,y,w,h].join(',')) throw Error(id + ': ' + got);
+        }
+        check('#a',36,4,68,27);
+        check('#b',106,49,108,77);
+        if (used.gridTemplateColumns !== 'subgrid [first] [second] []') throw Error(used.gridTemplateColumns);
+        sub.style.gridTemplateRows = 'subgrid repeat(2, [ok])';
+        for (const value of ['subgrid 1px', 'subgrid [auto]', 'subgrid [1px]', 'subgrid repeat(auto-fit, [a])']) {
+            sub.style.gridTemplateRows = value;
+            if (CSS.supports('grid-template-rows', value) || sub.style.gridTemplateRows !== 'subgrid repeat(2, [ok])')
+                throw Error('accepted ' + value);
+        }
+        grid.style.gridTemplateColumns = '30px [middle] 80px 100px [end]';
+        grid.style.columnGap = '20px';
+        check('#a',56,4,83,27);
+        check('#b',141,49,103,77);
+    "#, "subgrid.js", Duration::from_secs(2)).unwrap();
+}
+
+#[test]
+fn legacy_grid_gap_edits_share_the_modern_longhands() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<style>#g {display:grid;grid-template-columns:20px 20px;grid-row-gap:7px!important;grid-gap:3px 5px}
+        body{margin:0}</style><div id="g"><div></div><div id="b"></div></div>"#, "about:blank", None).unwrap();
+    page.evaluate(r#"
+        const g = document.querySelector('#g'), b = document.querySelector('#b');
+        const computed = getComputedStyle(g);
+        if (computed.gridGap !== '7px 5px' || b.offsetLeft !== 25) throw Error(computed.gridGap);
+        g.style.gridGap = '8px 12px';
+        g.style.setProperty('grid-column-gap', '9px');
+        if (g.style.gridGap !== '8px 9px' || g.style.columnGap !== '9px' ||
+            computed.rowGap !== '7px' || b.offsetLeft !== 29) throw Error(g.style.cssText);
+        if (g.style.removeProperty('grid-column-gap') !== '9px' || g.style.gap || b.offsetLeft !== 25)
+            throw Error('removing the alias did not remove its longhand');
+    "#, "gap.js", Duration::from_secs(2)).unwrap();
+}

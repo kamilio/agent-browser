@@ -4,6 +4,7 @@ mod flow;
 mod grid;
 mod grid_placement;
 mod lanes;
+pub(crate) mod subgrid;
 mod positioned;
 pub(crate) mod scroll;
 
@@ -84,6 +85,7 @@ struct IntrinsicHeight {
 }
 
 struct LayoutPass {
+    subgrids: BTreeMap<(NodeId, bool), std::sync::Arc<grid::Columns>>,
     generated_heights: HashMap<NodeId, [f32; 2]>,
     text: BTreeMap<NodeId, crate::font_face::TextMetrics>,
     viewport: (f32, f32),
@@ -324,6 +326,7 @@ impl LayoutTree {
             }
         }
         let mut pass = LayoutPass {
+            subgrids: BTreeMap::new(),
             generated_heights,
             text,
             viewport: (viewport_width, viewport_height), has_percentage_spacing: !percentage_nodes.is_empty(),
@@ -616,8 +619,39 @@ impl LayoutTree {
     }
 
     pub fn resolved_grid_tracks(&self, id: NodeId, rows: bool) -> Option<String> {
-        if rows { self.rows.get(&id).map(|c|c.css_text()) }
-        else { self.columns.get(&id).map(|c|c.css_text()) }
+        let c = if rows {
+            self.rows.get(&id)
+        } else {
+            self.columns.get(&id).map(|c| c.as_ref())
+        };
+        if let Some(c) = c
+            && !c.subgrid
+        {
+            return Some(c.css_text());
+        }
+        let s = self.styles.get(&id)?;
+        if !matches!(
+            s.display,
+            Display::Grid | Display::GridLanes | Display::InlineGridLanes
+        ) {
+            return None;
+        }
+        let v = s.properties.get(if rows {
+            "grid-template-rows"
+        } else {
+            "grid-template-columns"
+        })?;
+        subgrid::suffix(v)?;
+        let Some(c) = c else {
+            return Some("none".into());
+        };
+        let mut out = String::from("subgrid");
+        for names in subgrid::names(v, c.tracks.len() + 1)? {
+            out.push_str(" [");
+            out.push_str(names);
+            out.push(']');
+        }
+        Some(out)
     }
 
     pub fn rect_of(&self, node_id: NodeId) -> Rect {

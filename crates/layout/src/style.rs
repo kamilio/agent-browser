@@ -479,8 +479,7 @@ impl ComputedStyle {
     }
 
     pub fn has_vertical_writing_mode(&self) -> bool {
-        self.properties.get("writing-mode").is_some_and(|mode|
-            matches!(mode.as_str(), "vertical-rl" | "vertical-lr" | "sideways-rl" | "sideways-lr"))
+        self.properties.vertical_writing
     }
 
     fn physical_property<'a>(&self, name: &'a str) -> &'a str {
@@ -522,6 +521,11 @@ impl ComputedStyle {
         let key = ascii_lowercase(trimmed);
         let key = self.physical_property(canonical_css_property(&key));
         match key {
+            "gap" => {
+                let row = self.get_property_value("row-gap");
+                let col = self.get_property_value("column-gap");
+                return if row == col { row } else { format!("{row} {col}") };
+            }
             "contain-intrinsic-size" => {
                 let w = self.get_property_value("contain-intrinsic-width");
                 let h = self.get_property_value("contain-intrinsic-height");
@@ -624,7 +628,7 @@ impl ComputedStyle {
             "accent-color" | "cursor" | "min-width" | "min-height" | "z-index" | "pointer-events"
             | "top" | "right" | "bottom" | "left" | "text-underline-offset" => "auto".into(),
             "caret-color" | "outline-color" => self.color.clone(),
-            "grid-lanes-direction" | "fit-tolerance" => "normal".into(),
+            "row-gap" | "column-gap" | "grid-lanes-direction" | "fit-tolerance" => "normal".into(),
             "background-image" | "grid-template-rows" | "grid-template-columns" | "text-transform" => "none".into(),
             "align-items" | "content" | "justify-content" | "line-height" | "overflow-wrap" => "normal".into(),
             "word-spacing" | "text-indent" => "0px".into(),
@@ -1392,8 +1396,19 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
         } else {
             raw_prop.to_ascii_lowercase()
         };
+        let prop = match prop.as_str() {
+            "grid-column-gap" | "grid-row-gap" | "grid-gap" => canonical_css_property(&prop).to_owned(),
+            _ => prop,
+        };
         if !prop.is_empty() {
             let raw = raw_val.trim();
+            if matches!(prop.as_str(), "grid-template-columns" | "grid-template-rows")
+                && crate::box_model::subgrid::suffix(raw).is_some()
+                && !raw.contains("var(")
+                && crate::box_model::subgrid::names(raw, 0).is_none()
+            {
+                return;
+            }
             let value = if matches!(prop.as_str(), "opacity" | "content-visibility" | "grid-lanes-direction" | "fit-tolerance") {
                 let lower = ascii_lowercase(raw);
                 if lower.contains("var(") {
@@ -1839,6 +1854,20 @@ fn cascade_declarations(
             }
             return;
         }
+        if prop == "gap" {
+            let resolved;
+            let value = if val.contains("var(") {
+                resolved = resolve_css_variables(val, style.properties.custom());
+                resolved.as_str()
+            } else { val };
+            let Some(parts) = crate::spacing_components(prop, value) else { return; };
+            for (name, value) in [("row-gap", &parts[0]), ("column-gap", parts.get(1).unwrap_or(&parts[0]))] {
+                if !important && important_props.contains(name) { continue; }
+                if important { important_props.insert(name); }
+                apply_declaration_with_viewport(style, parent_style, name, value, viewport_w, viewport_h);
+            }
+            return;
+        }
         if matches!(prop, "inset-inline" | "inset-block") {
             let resolved;
             let val = if val.contains("var(") {
@@ -1928,8 +1957,8 @@ fn cascade_declarations(
                         for name in ["grid-template-rows", "grid-template-columns", "grid-template-areas"] { apply(name, "none"); }
                     }
                 }
-            } else if let Some(parts) = crate::parse_grid_declarations(prop, value) {
-                for (key, part) in parts { apply(key, &part); }
+            } else if let Some(parts) = crate::grid_declaration_parts(prop, value) {
+                for (key, part) in parts { apply(key, part); }
             }
         }
         if prop == "text-decoration" {
@@ -2296,6 +2325,9 @@ pub fn canonical_css_property(name: &str) -> &str {
         "-webkit-text-decoration-line" => "text-decoration-line",
         "-webkit-text-decoration-style" => "text-decoration-style",
         "-webkit-text-decoration-color" => "text-decoration-color",
+        "grid-column-gap" => "column-gap",
+        "grid-row-gap" => "row-gap",
+        "grid-gap" => "gap",
         "word-wrap" => "overflow-wrap",
         other => other,
     }
@@ -2515,8 +2547,17 @@ fn apply_declaration_with_viewport(
                 style.font_size = px;
             }
         }
-        "grid-template-columns" => {
-            style.grid_columns = parse_grid_columns_count(val);
+        "grid-template-columns" | "grid-template-rows" => {
+            let bit = if prop == "grid-template-rows" { 2 } else { 1 };
+            let subgrid = crate::box_model::subgrid::suffix(val).is_some();
+            if subgrid {
+                style.properties.subgrid_axes |= bit;
+            } else {
+                style.properties.subgrid_axes &= !bit;
+            }
+            if prop == "grid-template-columns" {
+                style.grid_columns = if subgrid { 1 } else { parse_grid_columns_count(val) };
+            }
         }
         "content-visibility" => {
             style.content_visibility = if val.eq_ignore_ascii_case("hidden") { ContentVisibility::Hidden }

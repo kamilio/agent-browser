@@ -9,6 +9,7 @@ use std::fmt::Write;
 #[derive(Clone, Debug)]
 pub(super) struct Columns {
     pub tracks: Vec<GridResolvedTrack>,
+    pub(super) subgrid: bool,
     pub(super) lines: Vec<(usize, std::sync::Arc<str>)>,
 }
 
@@ -207,6 +208,7 @@ pub(super) fn resolve(
         })
         .collect::<Option<_>>()?;
     Some(Columns {
+        subgrid: false,
         tracks: resolve_grid_tracks(&definitions, width.into(), gap.into()).ok()?,
         lines,
     })
@@ -649,6 +651,7 @@ pub(super) fn resolve_rows(
             })
             .collect();
         return Columns {
+            subgrid: false,
             tracks,
             lines: Vec::new(),
         };
@@ -676,7 +679,76 @@ pub(super) fn resolve_rows(
         .map(|i| i >= occupied && fit.contains(&i))
         .collect();
     let tracks = size_tracks(&defs, &contributions, &collapsed, height, s.row_gap, align);
-    Columns { tracks, lines }
+    Columns {
+        tracks,
+        lines,
+        subgrid: false,
+    }
+}
+
+// Named areas establish explicit tracks and implicit start/end line names.
+pub(super) fn area_lines(
+    raw: &str,
+    rows: bool,
+    names: &mut Vec<(usize, std::sync::Arc<str>)>,
+) -> Option<usize> {
+    let mut parser = cssparser::Parser::new(raw);
+    let mut areas = BTreeMap::<String, ([usize; 4], usize)>::new();
+    let mut width = None;
+    let mut h = 0;
+    while !parser.is_exhausted() {
+        let row = parser.expect_string().ok()?;
+        let mut col = 0;
+        let mut tail = row.as_ref();
+        while !tail.trim_start().is_empty() {
+            tail = tail.trim_start();
+            let dots = tail.starts_with('.');
+            let end = tail
+                .find(|c: char| c.is_whitespace() || (c == '.') != dots)
+                .unwrap_or(tail.len());
+            if !dots {
+                let token = &tail[..end];
+                if !token
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || !c.is_ascii())
+                {
+                    return None;
+                }
+                let (r, n) = areas
+                    .entry(token.to_owned())
+                    .or_insert(([h, h, col, col], 0));
+                r[1] = h;
+                r[2] = r[2].min(col);
+                r[3] = r[3].max(col);
+                *n += 1;
+            }
+            tail = &tail[end..];
+            col += 1;
+            if col > GRID_TRACK_MAX_TRACKS {
+                return None;
+            }
+        }
+        if col == 0 || width.replace(col).is_some_and(|w| w != col) {
+            return None;
+        }
+        h += 1;
+        if h > GRID_TRACK_MAX_TRACKS {
+            return None;
+        }
+    }
+    if areas
+        .values()
+        .any(|(r, n)| (r[1] - r[0] + 1) * (r[3] - r[2] + 1) != *n)
+    {
+        return None;
+    }
+    for (name, (r, _)) in areas {
+        let i = if rows { 0 } else { 2 };
+        names.push((r[i], format!("{name}-start").into()));
+        names.push((r[i + 1] + 1, format!("{name}-end").into()));
+    }
+    names.sort_by_key(|n| n.0);
+    if rows { Some(h) } else { width }
 }
 
 // Keep signed line positions until implicit tracks before line 1 are known.
@@ -684,43 +756,163 @@ pub(super) fn placement(
     s: Option<&ComputedStyle>,
     rows: bool,
     explicit: usize,
+    names: &[(usize, std::sync::Arc<str>)],
 ) -> (Option<isize>, usize) {
     let get = |name| {
         s.and_then(|s| s.properties.get(name))
             .map(String::as_str)
             .unwrap_or("auto")
     };
+    if s.is_none_or(|s| !s.properties.grid_placement) {
+        return (None, 1);
+    }
     let (a, b) = if rows {
         (get("grid-row-start"), get("grid-row-end"))
     } else {
         (get("grid-column-start"), get("grid-column-end"))
     };
+    if b == "auto" {
+        if a == "auto" {
+            return (None, 1);
+        }
+        if let Ok(n) = a.parse::<isize>() {
+            let n = n.clamp(
+                -(GRID_TRACK_MAX_TRACKS as isize),
+                GRID_TRACK_MAX_TRACKS as isize,
+            );
+            return (
+                (n != 0).then_some(if n > 0 {
+                    n - 1
+                } else {
+                    explicit as isize + 1 + n
+                }),
+                1,
+            );
+        }
+        if let Some(n) = a
+            .strip_prefix("span ")
+            .and_then(|v| v.parse::<isize>().ok())
+        {
+            return (None, n.clamp(1, GRID_TRACK_MAX_TRACKS as isize) as usize);
+        }
+    }
     let bound = GRID_TRACK_MAX_TRACKS as isize;
-    let line = |v: &str| {
-        let n = v.parse::<isize>().ok()?.clamp(-bound, bound);
-        (n != 0).then_some(if n > 0 {
-            n - 1
+    fn parse(v: &str, bound: isize) -> (bool, Option<isize>, Option<&str>) {
+        let (mut span, mut num, mut name) = (false, None, None);
+        for word in v.split_ascii_whitespace() {
+            if word.eq_ignore_ascii_case("auto") {
+                return (false, None, None);
+            }
+            if word.eq_ignore_ascii_case("span") {
+                span = true;
+            } else if let Ok(n) = word.parse::<isize>() {
+                num = Some(n.clamp(-bound, bound));
+            } else {
+                name = Some(word);
+            }
+        }
+        (span, num, name)
+    }
+    fn search(
+        names: &[(usize, std::sync::Arc<str>)],
+        name: &str,
+        n: isize,
+        origin: isize,
+        last: isize,
+    ) -> isize {
+        let mut left = n.unsigned_abs().max(1);
+        let mut prior = None;
+        let mut visit = |entry: &(usize, std::sync::Arc<str>)| {
+            let pos = entry.0 as isize;
+            if (if n < 0 { pos < origin } else { pos > origin })
+                && prior != Some(pos)
+                && entry.1.split_ascii_whitespace().any(|v| v == name)
+            {
+                prior = Some(pos);
+                left -= 1;
+                if left == 0 {
+                    return Some(pos);
+                }
+            }
+            None
+        };
+        if n < 0 {
+            names
+                .iter()
+                .rev()
+                .find_map(&mut visit)
+                .unwrap_or_else(|| origin.min(0) - left as isize)
         } else {
-            explicit as isize + 1 + n
-        })
+            names
+                .iter()
+                .find_map(&mut visit)
+                .unwrap_or_else(|| origin.max(last) + left as isize)
+        }
+    }
+    let last = explicit as isize;
+    let line = |(span, num, name): (bool, Option<isize>, Option<&str>), side: &str| {
+        if span {
+            return None;
+        }
+        if let Some(name) = name {
+            if num.is_none()
+                && let Some((idx, _)) = names.iter().find(|(_, set)| {
+                    set.split_ascii_whitespace()
+                        .any(|v| v.strip_suffix(side) == Some(name))
+                })
+            {
+                return Some(*idx as isize);
+            }
+            let n = num.unwrap_or(1);
+            return Some(search(
+                names,
+                name,
+                n,
+                if n < 0 { last + 1 } else { -1 },
+                last,
+            ));
+        }
+        let n = num?;
+        (n != 0).then_some(if n > 0 { n - 1 } else { last + 1 + n })
     };
-    let span = |v: &str| {
-        v.strip_prefix("span ")?
-            .trim()
-            .parse::<usize>()
-            .ok()
-            .filter(|&n| n > 0)
-            .map(|n| n.min(GRID_TRACK_MAX_TRACKS))
+    let a = parse(a, bound);
+    let b = parse(b, bound);
+    let span = |(is_span, num, name): (bool, Option<isize>, Option<&str>),
+                anchor: Option<isize>,
+                dir: isize| {
+        if !is_span {
+            return 1;
+        }
+        let n = num.unwrap_or(1).max(1);
+        if let Some(name) = name {
+            anchor.map_or(1, |i| {
+                i.abs_diff(search(names, name, dir * n, i, last))
+                    .clamp(1, GRID_TRACK_MAX_TRACKS)
+            })
+        } else {
+            n as usize
+        }
     };
-    let n = span(a).or_else(|| span(b)).unwrap_or(1);
-    match (line(a), line(b)) {
+    let i = line(a, "-start");
+    let j = line(b, "-end");
+    match (i, j) {
         (Some(i), Some(j)) => (
             Some(i.min(j)),
             i.abs_diff(j).clamp(1, GRID_TRACK_MAX_TRACKS),
         ),
-        (Some(i), None) => (Some(i), n),
-        (None, Some(j)) => (Some(j - n as isize), n),
-        _ => (None, n),
+        (Some(i), None) => (Some(i), span(b, Some(i), 1)),
+        (None, Some(j)) => {
+            let n = span(a, Some(j), -1);
+            (Some(j - n as isize), n)
+        }
+        _ => (
+            None,
+            if a.0 {
+                span(a, None, 1)
+            } else {
+                span(b, None, 1)
+            },
+        ),
     }
 }
 
@@ -764,9 +956,46 @@ pub(super) fn extend_implicit(
     }
 }
 
+pub(super) fn column_contribution(cs: &ComputedStyle, widths: IntrinsicWidths) -> [f32; 3] {
+    let margin = cs.layout_margin().horizontal();
+    let min = if cs.width.is_some() {
+        widths.max
+    } else {
+        widths.min
+    };
+    let minimum =
+        if cs.width.is_none() && cs.properties.get("min-width").is_some_and(|v| v != "auto") {
+            cs.outer_size(
+                cs.min_width,
+                cs.layout_padding().horizontal() + cs.border.horizontal(),
+            )
+        } else {
+            min
+        };
+    [minimum + margin, min + margin, widths.max + margin]
+}
+
+pub(super) fn row_contribution(
+    id: NodeId,
+    cs: &ComputedStyle,
+    boxes: &BTreeMap<NodeId, Rect>,
+    pass: &LayoutPass,
+) -> Option<[f32; 3]> {
+    let h = if let Some(h) = cs.height {
+        let edges = cs.layout_padding().vertical() + cs.border.vertical();
+        cs.clamp_height(cs.outer_size(h, edges), edges)
+    } else if let Some(m) = pass.intrinsic_heights.get(&id) {
+        m.height
+    } else {
+        boxes.get(&id)?.height
+    };
+    Some([h + cs.layout_margin().vertical(); 3])
+}
+
 // Place items before sizing intrinsic and implicit columns: unlike lanes, an
 // auto-placed item contributes only to the columns it actually occupies.
 pub(super) fn item_columns(
+    tree: &DocumentTree,
     plan: Option<&super::grid_placement::Placement>,
     children: &[NodeId],
     s: &ComputedStyle,
@@ -778,7 +1007,7 @@ pub(super) fn item_columns(
     let template = s
         .properties
         .get("grid-template-columns")
-        .filter(|v| v.as_str() != "none");
+        .filter(|v| v.as_str() != "none" && super::subgrid::suffix(v).is_none());
     let pattern = s.properties.get("grid-auto-columns");
     let inflow = || {
         children.iter().filter_map(|id| {
@@ -822,29 +1051,36 @@ pub(super) fn item_columns(
     let mut collapsed: Vec<_> = (0..count)
         .map(|i| usize::try_from(i as isize + first).is_ok_and(|i| fit.contains(&i)))
         .collect();
+    let intrinsic_tracks = tracks
+        .iter()
+        .any(|t| !matches!((t.min, t.max), (Breadth::Length(_), Breadth::Length(_))));
     let mut cursor = 0;
     let mut spans = Vec::new();
     for (id, cs) in inflow() {
-        let (a, b) = plan.map_or_else(|| (cursor, cursor + 1), |p| p.areas[&id].column);
+        let (a, b) = plan.map_or_else(|| (cursor, cursor + 1), |p| p.area(id).unwrap().column);
         cursor = if b == count { 0 } else { b };
         collapsed[a..b].fill(false);
-        let margin = cs.layout_margin().horizontal();
-        let widths = intrinsic[&id];
-        let min = if cs.width.is_some() {
-            widths.max
-        } else {
-            widths.min
-        };
-        let minimum =
-            if cs.width.is_none() && cs.properties.get("min-width").is_some_and(|v| v != "auto") {
-                cs.outer_size(
-                    cs.min_width,
-                    cs.layout_padding().horizontal() + cs.border.horizontal(),
-                )
-            } else {
-                min
-            };
-        let parts = [minimum + margin, min + margin, widths.max + margin];
+        if !intrinsic_tracks {
+            continue;
+        }
+        if cs.properties.subgrid_axes != 0
+            && super::subgrid::contributions(
+                tree,
+                id,
+                s,
+                false,
+                &lines,
+                (a, b),
+                s.column_gap,
+                styles,
+                viewport,
+                &|item, cs| Some(column_contribution(cs, intrinsic[&item])),
+                &mut spans,
+            )
+        {
+            continue;
+        }
+        let parts = column_contribution(cs, intrinsic[&id]);
         if b - a == 1 {
             for (v, n) in contributions[a].iter_mut().zip(parts) {
                 *v = f32::max(*v, n);
@@ -866,7 +1102,11 @@ pub(super) fn item_columns(
         s.column_gap,
         align,
     );
-    Some(Columns { tracks, lines })
+    Some(Columns {
+        subgrid: false,
+        tracks,
+        lines,
+    })
 }
 
 pub(super) fn distribute_spans(
@@ -904,6 +1144,9 @@ pub(super) fn distribute_spans(
 }
 
 pub(super) fn placed_rows(
+    tree: &DocumentTree,
+    boxes: &BTreeMap<NodeId, Rect>,
+    pass: &LayoutPass,
     style: &ComputedStyle,
     height: Option<f32>,
     plan: &super::grid_placement::Placement,
@@ -911,6 +1154,22 @@ pub(super) fn placed_rows(
     styles: &BTreeMap<NodeId, ComputedStyle>,
     viewport: (f32, f32),
 ) -> Columns {
+    // Column placement alone does not require the general row sizing
+    // algorithm. A single implicit auto row takes the largest item height.
+    if plan.rows == 1
+        && style.properties.get("grid-template-rows").is_none()
+        && style.properties.get("grid-auto-rows").is_none()
+        && items.iter().all(|i| {
+            let cs = &styles[&i.id];
+            cs.properties.subgrid_axes & (if cs.has_vertical_writing_mode() { 1 } else { 2 }) == 0
+        })
+    {
+        let natural = items
+            .iter()
+            .map(|i| i.natural.height + styles[&i.id].layout_margin().vertical())
+            .fold(0., f32::max);
+        return resolve_rows(style, height, std::iter::once(natural), viewport);
+    }
     let gap = style.row_gap;
     let (mut defs, mut lines, fit) = style
         .properties
@@ -934,9 +1193,26 @@ pub(super) fn placed_rows(
     let mut contributions = vec![[0.; 3]; plan.rows];
     let mut spans = Vec::new();
     for item in items {
-        let (a, b) = plan.areas[&item.id].row;
+        let (a, b) = plan.area(item.id).unwrap().row;
         let h = item.natural.height + styles[&item.id].layout_margin().vertical();
         collapsed[a..b].fill(false);
+        if styles[&item.id].properties.subgrid_axes != 0
+            && super::subgrid::contributions(
+                tree,
+                item.id,
+                style,
+                true,
+                &lines,
+                (a, b),
+                gap,
+                styles,
+                viewport,
+                &|id, cs| row_contribution(id, cs, boxes, pass),
+                &mut spans,
+            )
+        {
+            continue;
+        }
         if b - a == 1 {
             contributions[a] = [f32::max(h, contributions[a][0]); 3];
         } else {
@@ -949,7 +1225,11 @@ pub(super) fn placed_rows(
         .get("align-content")
         .map_or("normal", String::as_str);
     let tracks = size_tracks(&defs, &contributions, &collapsed, height, gap, align);
-    Columns { tracks, lines }
+    Columns {
+        tracks,
+        lines,
+        subgrid: false,
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -976,47 +1256,96 @@ pub(super) fn layout(
     let mut children_max_bottom = inner_y;
     let vertical = style.has_vertical_writing_mode();
     let measuring = pass.measuring_item == Some(node_id);
-    let plan = (!vertical
-        && (sizes.placed_items
+    let inherited = |rows: bool| {
+        if style.properties.subgrid_axes & (1 << usize::from(rows)) != 0 {
+            pass.subgrids.get(&(node_id, rows)).cloned()
+        } else {
+            None
+        }
+    };
+    let subcols = inherited(false);
+    let subrows = inherited(true);
+    let mut plan = (!vertical
+        && (subrows.is_some()
+            || subcols.is_some()
+            || sizes.placed_items
+            || style
+                .properties
+                .get("grid-template-areas")
+                .is_some_and(|s| s != "none")
             || style
                 .properties
                 .get("grid-auto-flow")
                 .is_some_and(|v| v.contains("column") || v.contains("dense"))))
     .then(|| {
-        let count = |name, gap, space| {
+        let axis = |name, gap, space, sub: &Option<std::sync::Arc<Columns>>| {
+            if let Some(sub) = sub {
+                return (sub.tracks.len(), sub.lines.clone());
+            }
             style
                 .properties
                 .get(name)
                 .and_then(|v| template_tracks(v, space, gap, style.font_size, pass.viewport))
-                .map_or(0, |t| t.0.len())
+                .map(|(t, n, _)| (t.len(), n))
+                .unwrap_or_default()
         };
-        super::grid_placement::place(
-            &node.children,
-            style,
-            [
-                count("grid-template-rows", style.row_gap, content_height),
-                count(
-                    "grid-template-columns",
-                    style.column_gap,
-                    Some(inner_avail_w),
-                ),
-            ],
-            styles,
-        )
+        let (mut nr, mut r) = axis(
+            "grid-template-rows",
+            style.row_gap,
+            content_height,
+            &subrows,
+        );
+        let (mut nc, mut c) = axis(
+            "grid-template-columns",
+            style.column_gap,
+            Some(inner_avail_w),
+            &subcols,
+        );
+        if let Some(v) = style
+            .properties
+            .get("grid-template-areas")
+            .filter(|v| v.as_str() != "none")
+        {
+            nr = nr.max(area_lines(v, true, &mut r).unwrap_or(0));
+            nc = nc.max(area_lines(v, false, &mut c).unwrap_or(0));
+        }
+        super::grid_placement::place(&node.children, style, [nr, nc], [&r, &c], styles)
     });
-    let mut columns = style
-        .properties
-        .get("grid-template-columns")
-        .filter(|_| !vertical && plan.is_none())
-        .and_then(|raw| {
-            pass.tracks.resolve(
-                raw,
-                inner_avail_w,
-                style.column_gap,
-                style.font_size,
-                pass.viewport,
-            )
-        });
+    if let Some(p) = &mut plan {
+        for (axis, sub) in [(false, &subcols), (true, &subrows)] {
+            if let Some(sub) = sub {
+                let n = sub.tracks.len();
+                let first = if axis { p.first_row } else { p.first_column };
+                for a in p.areas_mut() {
+                    let r = if axis { &mut a.row } else { &mut a.column };
+                    r.0 = (r.0 as isize + first).clamp(0, n as isize - 1) as usize;
+                    r.1 = (r.1 as isize + first).clamp(r.0 as isize + 1, n as isize) as usize;
+                }
+                if axis {
+                    p.first_row = 0;
+                    p.rows = n;
+                } else {
+                    p.first_column = 0;
+                    p.columns = n;
+                }
+            }
+        }
+    }
+    let mut columns = subcols.clone().or_else(|| {
+        style
+            .properties
+            .get("grid-template-columns")
+            .filter(|_| !vertical && plan.is_none())
+            .and_then(|raw| {
+                pass.tracks.resolve(
+                    raw,
+                    inner_avail_w,
+                    style.column_gap,
+                    style.font_size,
+                    pass.viewport,
+                )
+            })
+    });
     if columns.is_none()
         && !vertical
         && (plan.is_some()
@@ -1026,6 +1355,7 @@ pub(super) fn layout(
                 .get("grid-template-columns")
                 .is_some_and(|s| s != "none"))
         && let Some(sized) = item_columns(
+            tree,
             plan.as_ref(),
             &node.children,
             style,
@@ -1119,7 +1449,7 @@ pub(super) fn layout(
         let (offset, area_width, cell_avail_w, next_col) = if let Some(c) = &columns {
             let (start, end) = plan
                 .as_ref()
-                .and_then(|p| p.areas.get(&child))
+                .and_then(|p| p.area(child))
                 .map_or((col_idx, col_idx + 1), |area| area.column);
             let first = &c.tracks[start];
             let last = &c.tracks[end - 1];
@@ -1152,19 +1482,42 @@ pub(super) fn layout(
         {
             cs.resolve_percentage_spacing(area_width, pass.viewport);
         }
+        let inherited_width = if !is_oof
+            && cs.properties.subgrid_axes != 0
+            && let Some(c) = &columns
+            && let Some(area) = plan.as_ref().and_then(|p| p.area(child))
+        {
+            super::subgrid::inherit(
+                pass,
+                child,
+                cs,
+                style,
+                false,
+                &c.tracks,
+                &c.lines,
+                area.column,
+            )
+        } else {
+            false
+        };
         let margins = cs.layout_margin();
-        let align = cs
-            .properties
-            .get("justify-self")
-            .filter(|v| *v != "auto")
-            .map_or(justify_items, String::as_str);
+        let align = if inherited_width {
+            "stretch"
+        } else {
+            cs.properties
+                .get("justify-self")
+                .filter(|v| *v != "auto")
+                .map_or(justify_items, String::as_str)
+        };
         let safe = align.starts_with("safe ");
         let align = align
             .trim_start_matches("unsafe ")
             .trim_start_matches("safe ");
         let auto_width = !is_oof && !vertical && cs.width.is_none() && cs.width_pct.is_none();
         let room = (cell_avail_w - margins.horizontal()).max(0.);
-        let assigned = if auto_width && !matches!(align, "normal" | "stretch" | "legacy") {
+        let assigned = if inherited_width {
+            Some((room, None))
+        } else if auto_width && !matches!(align, "normal" | "stretch" | "legacy") {
             Some((intrinsic[&child].shrink_to_fit(room), None))
         } else if auto_width
             && matches!(cs.display, Display::Inline | Display::InlineBlock)
@@ -1378,14 +1731,47 @@ pub(super) fn layout(
         }
     }
     if let Some(plan) = &plan {
-        let rows = placed_rows(style, content_height, plan, &stretch, styles, pass.viewport);
+        let rows = subrows.map_or_else(
+            || {
+                placed_rows(
+                    tree,
+                    boxes,
+                    pass,
+                    style,
+                    content_height,
+                    plan,
+                    &stretch,
+                    styles,
+                    pass.viewport,
+                )
+            },
+            |r| (*r).clone(),
+        );
         if !measuring {
             for item in &stretch {
-                let (a, b) = plan.areas[&item.id].row;
+                let (a, b) = plan.area(item.id).unwrap().row;
+                let cs = &styles[&item.id];
+                let mut item = *item;
+                if cs.properties.subgrid_axes != 0 {
+                    if super::subgrid::inherit(
+                        pass,
+                        item.id,
+                        cs,
+                        style,
+                        true,
+                        &rows.tracks,
+                        &rows.lines,
+                        (a, b),
+                    ) {
+                        item.stretch = true;
+                        item.cached = true;
+                        item.move_only = false;
+                    }
+                }
                 let top = rows.tracks[a].offset;
                 let last = &rows.tracks[b - 1];
                 finish_row(
-                    std::slice::from_ref(item),
+                    std::slice::from_ref(&item),
                     style,
                     top as f32,
                     (last.offset + last.size - top) as f32,

@@ -645,3 +645,25 @@ fn grid_column_flow_extends_columns_after_filling_explicit_rows() {
         assert_eq!((r.x, r.y, r.width, r.height), (x, y, 30., h), "{id}");
     }
 }
+
+#[test]
+fn nested_subgrids_contribute_to_the_named_ancestor_track_across_directions() {
+    let tree = parse_html_document(r#"<style>
+        body { margin: 0 } #grid { display:grid; width:220px; grid-template-columns:1fr [start] auto [end] }
+        #outer,#inner { display:grid; grid-column:1 / -1; grid-template-columns:subgrid }
+        #outer { direction:rtl; padding-left:5px; padding-right:10px }
+        #inner { direction:ltr }
+        #item { grid-column:start / end; width:50px; border:5px solid }
+        </style><div id="grid"><div id="outer"><div id="inner"><div id="item"></div></div></div></div>"#,
+        "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 320., 200.);
+    let item = rect(&tree, &layout, "item");
+    assert_eq!((item.x, item.width), (150., 60.));
+    let grid = DocumentQueries::get_element_by_id(&tree, tree.root(), "grid")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        layout.resolved_grid_columns(grid).as_deref(),
+        Some("150px [start] 70px [end]")
+    );
+}

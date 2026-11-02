@@ -10,6 +10,8 @@ pub struct StyleProperties {
     pub(crate) used_spacing: u8,
     pub(crate) has_stretch_size: bool,
     pub(crate) grid_placement: bool,
+    pub(crate) vertical_writing: bool,
+    pub(crate) subgrid_axes: u8,
     pub(crate) intrinsic_width: crate::style::IntrinsicWidth,
     pub(crate) size_containment: bool,
     pub(crate) skips_auto: bool,
@@ -39,12 +41,16 @@ impl StyleProperties {
             }
             Arc::make_mut(&mut self.custom).insert(name, value)
         } else {
+            if name == "writing-mode" {
+                self.vertical_writing = matches!(value.as_str(), "vertical-rl" | "vertical-lr" | "sideways-rl" | "sideways-lr");
+            }
             self.has_overflow |= matches!(name.as_str(), "overflow" | "overflow-x" | "overflow-y");
             self.ordinary.insert(name, value)
         }
     }
 
     pub(crate) fn remove_ordinary(&mut self, name: &str) {
+        if name == "writing-mode" { self.vertical_writing = false; }
         self.ordinary.remove(name);
     }
 
@@ -91,7 +97,9 @@ impl StyleProperties {
             percentage_spacing: None,
             used_spacing: 0,
             has_stretch_size: false,
+            vertical_writing: parent.vertical_writing,
             grid_placement: false,
+            subgrid_axes: 0,
             intrinsic_width: Default::default(),
             size_containment: false,
             skips_auto: false,

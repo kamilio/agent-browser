@@ -10,11 +10,28 @@ pub(super) struct Area {
     pub column: (usize, usize),
 }
 pub(super) struct Placement {
-    pub areas: HashMap<NodeId, Area>,
+    areas: HashMap<NodeId, Area>,
+    single: Option<(NodeId, Area)>,
     pub rows: usize,
     pub columns: usize,
     pub first_row: isize,
     pub first_column: isize,
+}
+
+impl Placement {
+    pub(super) fn area(&self, id: NodeId) -> Option<Area> {
+        if let Some((key, area)) = self.single {
+            (key == id).then_some(area)
+        } else {
+            self.areas.get(&id).copied()
+        }
+    }
+    pub(super) fn areas_mut(&mut self) -> impl Iterator<Item = &mut Area> {
+        self.single
+            .iter_mut()
+            .map(|(_, a)| a)
+            .chain(self.areas.values_mut())
+    }
 }
 
 // A bit per cell, allocated only out to the last occupied column in each row.
@@ -50,8 +67,35 @@ pub(super) fn place(
     children: &[NodeId],
     style: &ComputedStyle,
     explicit: [usize; 2],
+    names: [&[(usize, std::sync::Arc<str>)]; 2],
     styles: &BTreeMap<NodeId, ComputedStyle>,
 ) -> Placement {
+    // A single grid item can resolve both axes directly: no other item
+    // can reserve a cell or advance its auto-placement cursor.
+    if let [id] = children
+        && let Some(cs) = styles.get(id)
+        && cs.display != Display::None
+        && !matches!(cs.position, Position::Absolute | Position::Fixed)
+    {
+        let axis = |a: usize| {
+            let (line, span) = grid::placement(Some(cs), a == 0, explicit[a], names[a]);
+            let line = line.unwrap_or(0);
+            let first = line.min(0);
+            let start = line.max(0).min((MAX - span) as isize) as usize;
+            let count = (explicit[a] + (-first) as usize).max(start + span).min(MAX);
+            ((start, start + span), first, count)
+        };
+        let (row, first_row, rows) = axis(0);
+        let (column, first_column, columns) = axis(1);
+        return Placement {
+            areas: HashMap::new(),
+            single: Some((*id, Area { row, column })),
+            rows,
+            columns,
+            first_row,
+            first_column,
+        };
+    }
     let flow = style
         .properties
         .get("grid-auto-flow")
@@ -69,7 +113,7 @@ pub(super) fn place(
         {
             continue;
         }
-        let pos = axes.map(|a| grid::placement(Some(cs), a == 0, explicit[a]));
+        let pos = axes.map(|a| grid::placement(Some(cs), a == 0, explicit[a], names[a]));
         for (i, &a) in axes.iter().enumerate() {
             if let (Some(v), span) = pos[i] {
                 first[a] = first[a].min(v);
@@ -185,6 +229,7 @@ pub(super) fn place(
         }
     }
     Placement {
+        single: None,
         areas,
         rows: count[axes[0]],
         columns: count[axes[1]],

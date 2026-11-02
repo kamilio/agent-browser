@@ -1374,6 +1374,8 @@
             }
         }
     }
+    spacingSides.gap = ['row-gap', 'column-gap'];
+    spacingOwner['row-gap'] = spacingOwner['column-gap'] = 'gap';
     spacingSides['contain-intrinsic-size'] = ['contain-intrinsic-width', 'contain-intrinsic-height'];
     for (const side of spacingSides['contain-intrinsic-size']) {
         spacingOwner[side] = 'contain-intrinsic-size';
@@ -1404,6 +1406,8 @@
             value = host.parseDeclarations(name + ':' + value)[0]?.[1];
             if (!value) return false;
         }
+        if (!parsing && (name === 'grid-template-rows' || name === 'grid-template-columns') &&
+            /^subgrid\b/i.test(value) && !host.cssSupports(name, value)) return false;
         const prev = map.get(name);
         if (parsing && !priority && prev?.priority) return false;
         let moved = false;
@@ -1454,7 +1458,9 @@
     const toKebab = prop => String(prop).startsWith('--')
         ? String(prop)
         : String(prop).replace(/[A-Z]/g, m => '-' + m.toLowerCase());
-    host.stylePropertyName = prop => toKebab(styleAttributeName(prop));
+    const gapAlias = name => name === 'grid-gap' || name === 'grid-column-gap' || name === 'grid-row-gap'
+        ? name.slice(5) : name;
+    host.stylePropertyName = prop => gapAlias(toKebab(styleAttributeName(prop)));
     host.hasStyleProperty = (target, prop) => {
         if (prop in target) return true;
         if (typeof prop !== 'string') return false;
@@ -1464,7 +1470,7 @@
 
     const cssName = prop => {
         prop = String(prop);
-        return prop.startsWith('--') ? prop : prop.toLowerCase();
+        return prop.startsWith('--') ? prop : gapAlias(prop.toLowerCase());
     };
     const declarations = new WeakMap();
     class CSSStyleDeclaration {

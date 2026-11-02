@@ -58,6 +58,47 @@ pub(super) fn layout(
         .get(template)
         .and_then(|v| grid::template_tracks(v, track_space, gap, s.font_size, pass.viewport))
         .unwrap_or_default();
+    let inherited = if s.properties.subgrid_axes != 0 {
+        pass.subgrids.get(&(id, rows)).cloned()
+    } else {
+        None
+    };
+    if let Some(c) = &inherited {
+        tracks = c
+            .tracks
+            .iter()
+            .map(|t| grid::Track {
+                min: Breadth::Length(t.size as f32),
+                max: Breadth::Length(t.size as f32),
+            })
+            .collect();
+        lines = c.lines.clone();
+    }
+    let mut placement_lines = std::borrow::Cow::Borrowed(lines.as_slice());
+    if let Some(v) = s
+        .properties
+        .get("grid-template-areas")
+        .filter(|v| v.as_str() != "none")
+    {
+        let n = grid::area_lines(v, rows, placement_lines.to_mut()).unwrap_or(0);
+        if n > tracks.len() && inherited.is_none() {
+            grid::extend_implicit(
+                &mut tracks,
+                &mut [],
+                0,
+                n,
+                s.properties.get(if rows {
+                    "grid-auto-rows"
+                } else {
+                    "grid-auto-columns"
+                }),
+                track_space,
+                gap,
+                s.font_size,
+                pass.viewport,
+            );
+        }
+    }
     let explicit = tracks.len();
     let mut first = 0isize;
     let mut end = explicit as isize;
@@ -68,10 +109,14 @@ pub(super) fn layout(
     });
     let mut items = Vec::with_capacity(children.len());
     for child in children {
-        let (start, span) = grid::placement(styles.get(&child), rows, explicit);
+        let (start, span) = grid::placement(styles.get(&child), rows, explicit, &placement_lines);
         first = first.min(start.unwrap_or(0));
         end = end.max(start.unwrap_or(0) + span as isize);
         items.push((child, start, span, None));
+    }
+    if inherited.is_some() {
+        first = 0;
+        end = explicit as isize;
     }
     if end == first {
         if rows {
@@ -146,6 +191,30 @@ pub(super) fn layout(
             r.height + margin.vertical()
         };
         let (lo, hi) = start.map_or((0, count), |i| (i as usize, i as usize + *span));
+        if start.is_some()
+            && cs.is_some_and(|v| v.properties.subgrid_axes != 0)
+            && super::subgrid::contributions(
+                tree,
+                *child,
+                s,
+                rows,
+                &lines,
+                (lo, hi),
+                gap,
+                styles,
+                pass.viewport,
+                &|id, cs| {
+                    if horizontal {
+                        Some(grid::column_contribution(cs, intrinsic[&id]))
+                    } else {
+                        grid::row_contribution(id, cs, boxes, pass)
+                    }
+                },
+                &mut spans,
+            )
+        {
+            continue;
+        }
         let min_content = if horizontal && cs.is_none_or(|s| s.width.is_none()) {
             intrinsic[child].min + margin.horizontal()
         } else {
@@ -228,13 +297,18 @@ pub(super) fn layout(
         "flow-end" => "end",
         _ => v,
     };
-    let resolved = grid::size_tracks(
-        &tracks,
-        &contributions,
-        &collapsed,
-        track_space,
-        gap,
-        flow_align(content_align),
+    let resolved = inherited.as_ref().map_or_else(
+        || {
+            grid::size_tracks(
+                &tracks,
+                &contributions,
+                &collapsed,
+                track_space,
+                gap,
+                flow_align(content_align),
+            )
+        },
+        |c| c.tracks.clone(),
     );
     let total = |t: &GridResolvedTrack| (t.offset + t.size) as f32;
     let extent = total(resolved.last().unwrap());
@@ -344,6 +418,20 @@ pub(super) fn layout(
                 pass.viewport,
             );
         }
+        if let Some(cs) = cs
+            && cs.properties.subgrid_axes != 0
+        {
+            super::subgrid::inherit(
+                pass,
+                child,
+                cs,
+                s,
+                rows,
+                &resolved,
+                &lines,
+                (start, start + span),
+            );
+        }
         let m = cs.map_or_else(Default::default, ComputedStyle::layout_margin);
         let room = (cw - m.horizontal()).max(0.);
         let align = cs
@@ -402,7 +490,8 @@ pub(super) fn layout(
         } else {
             (x + run, y + pos)
         };
-        let r = if let Some(r) = measured
+        let r = if cs.is_none_or(|s| s.properties.subgrid_axes == 0)
+            && let Some(r) = measured
             && r.width == w
             && h.is_none_or(|h| h == r.height)
             && !pass.percentage_height_ancestors.contains(&child)
@@ -469,6 +558,7 @@ pub(super) fn layout(
         );
     }
     let used = grid::Columns {
+        subgrid: inherited.is_some(),
         tracks: resolved,
         lines,
     };
