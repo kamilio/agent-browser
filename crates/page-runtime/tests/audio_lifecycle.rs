@@ -230,3 +230,39 @@ fn offline_sources_render_distinct_acquisitions_to_their_connected_channels() {
         "0,0,-0.25,0.5,-1,0,0;0,0.75,-0.5,0.25,0,0,0"
     );
 }
+
+#[test]
+fn looped_pcm_holds_and_reverses_at_the_next_render_quantum() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const ctx = new OfflineAudioContext(1, 260, 8192);
+        const buf = ctx.createBuffer(1, 8, 4096);
+        buf.getChannelData(0).set([0,1,2,3,4,5,6,7]);
+        const s = new AudioBufferSourceNode(ctx, {
+            buffer:buf, loop:true, loopStart:2/4096, loopEnd:6/4096, detune:1200
+        });
+        // The last event in each quantum sets the rate for the next quantum.
+        s.playbackRate.setValueAtTime(-1, 192/8192);
+        s.playbackRate.setValueAtTime(2, 16/8192);
+        s.playbackRate.setValueAtTime(0, 17/8192);
+        if (s.playbackRate.value !== 1) throw Error('Future rate applied early');
+        s.connect(ctx.destination);
+        s.start();
+        ctx.startRendering().then(b => {
+            const pcm = b.getChannelData(0);
+            globalThis.boundaries = [
+                ...pcm.slice(0,8), ...pcm.slice(126,131), ...pcm.slice(254)
+            ].join();
+        });
+    "#,
+        "k-rate-loop.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("boundaries", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "0,1,2,3,4,5,2,3,2,3,4,4,4,4,4,4,3,2,5"
+    );
+}

@@ -2035,15 +2035,56 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return value;
     }
     const audioParamKey = Symbol();
+    let bufferRates;
     class AudioParam {
         #value;
-        constructor(key, value) {
+        #context;
+        #events;
+        constructor(key, value, context) {
             if (key !== audioParamKey) throw new TypeError('Illegal constructor');
             this.#value = value;
+            this.#context = context;
         }
-        get value() { return this.#value; }
-        set value(v) { this.#value = audioDouble(Math.fround(v)); }
-        setValueAtTime(v) { this.value = v; return this; }
+        get value() {
+            if (this.#events) {
+                const now = this.#context.currentTime;
+                for (let i = this.#events.length - 1; i >= 0; i--)
+                    if (this.#events[i][0] <= now) return this.#events[i][1];
+            }
+            return this.#value;
+        }
+        set value(v) {
+            if (this.#events) this.setValueAtTime(v, this.#context.currentTime);
+            else this.#value = audioDouble(Math.fround(v));
+        }
+        setValueAtTime(v, time) {
+            v = audioDouble(Math.fround(v));
+            time = audioDouble(time);
+            if (time < 0) throw new RangeError('Negative automation time');
+            time = Math.max(this.#context.currentTime, time);
+            const events = this.#events ??= [];
+            let i = events.length;
+            while (i && events[i - 1][0] > time) i--;
+            if (i && events[i - 1][0] === time) events[i - 1][1] = v;
+            else events.splice(i, 0, [time, v]);
+            return this;
+        }
+        static {
+            bufferRates = (rate, detune) => {
+                const a = rate.#events, b = detune.#events;
+                let r = rate.#value, d = detune.#value, i = 0, j = 0;
+                const result = [[0, r * 2 ** (d / 1200)]];
+                while (i < (a?.length ?? 0) || j < (b?.length ?? 0)) {
+                    const time = Math.min(a?.[i]?.[0] ?? Infinity, b?.[j]?.[0] ?? Infinity);
+                    if (a?.[i]?.[0] === time) r = a[i++][1];
+                    if (b?.[j]?.[0] === time) d = b[j++][1];
+                    const effective = r * 2 ** (d / 1200);
+                    if (time === 0) result[0][1] = effective;
+                    else result.push([time, effective]);
+                }
+                return result;
+            };
+        }
     }
     globalThis.AudioParam = AudioParam;
 
@@ -2052,8 +2093,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         static { offlineSourceInfo = node => node.#offline; }
         #buffer = null;
         #bufferSet = false;
-        #detune = new AudioParam(audioParamKey, 0);
-        #playbackRate = new AudioParam(audioParamKey, 1);
+        #detune;
+        #playbackRate;
         #loop = false;
         #loopEnd = 0;
         #loopStart = 0;
@@ -2090,8 +2131,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this.#buffer = value ?? null;
             if (this.#buffer && this._started) this.#acquire();
         }
-        get detune() { return this.#detune; }
-        get playbackRate() { return this.#playbackRate; }
+        get detune() { return this.#detune ??= new AudioParam(audioParamKey, 0, this.context); }
+        get playbackRate() { return this.#playbackRate ??= new AudioParam(audioParamKey, 1, this.context); }
         get loop() { return this.#loop; }
         set loop(v) { this.#loop = Boolean(v); }
         get loopStart() { return this.#loopStart; }
@@ -2563,9 +2604,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 let description;
                 if (node instanceof AudioBufferSourceNode) {
                     const source = offlineSourceInfo(node);
-                    if (node.loop || node.playbackRate.value !== 1 || node.detune.value !== 0 ||
-                        (source && !Number.isInteger(source.rate))) unsupported();
-                    description = {kind:'buffer', inputs, when:0, offset:0, stop:Infinity, channels:[], ...source};
+                    if (source && !Number.isInteger(source.rate)) unsupported();
+                    description = {kind:'buffer', inputs, when:0, offset:0, stop:Infinity, channels:[], ...source,
+                        rates:bufferRates(node.playbackRate, node.detune), loop:node.loop,
+                        loopStart:node.loopStart, loopEnd:node.loopEnd};
                 } else if (node === this.destination || node._mergerPorts) {
                     const merger = node._mergerPorts;
                     if (merger && node.numberOfInputs !== 2) unsupported();

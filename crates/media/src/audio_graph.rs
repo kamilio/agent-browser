@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-const MAX_AUTOMATION_EVENTS: usize = 512;
+pub const MAX_AUTOMATION_EVENTS: usize = 512;
 const MAX_SHARED_AUDIO_QUEUE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -357,6 +357,37 @@ pub enum AudioNodeKind {
     ChannelMerger,
 }
 
+// Comparing in seconds preserves times supplied as frame / rate even when
+// converting them back to frames would round slightly above the integer.
+fn first_frame(time: f64, rate: f64) -> f64 {
+    let frame = (time * rate).floor();
+    if frame / rate < time {
+        frame + 1.0
+    } else {
+        frame
+    }
+}
+
+// A constant k-rate interval. Coordinates are in context and buffer frames
+// respectively, so random-access quantum rendering does not accumulate drift.
+#[derive(Clone, Debug)]
+struct PlaybackSegment {
+    frame: f64,
+    position: f64,
+    step: f64,
+}
+impl PlaybackSegment {
+    fn position_at(&self, frame: f64, region: Option<(f64, f64)>) -> f64 {
+        let pos = self.position + (frame - self.frame) * self.step;
+        if let Some((lo, hi)) = region
+            && ((self.step > 0.0 && pos >= hi) || (self.step < 0.0 && pos < lo))
+        {
+            return lo + (pos - lo).rem_euclid(hi - lo);
+        }
+        pos
+    }
+}
+
 #[derive(Clone, Debug)]
 struct GraphNode {
     kind: AudioNodeKind,
@@ -364,7 +395,8 @@ struct GraphNode {
     parameter: Option<AudioValue>,
     started: Option<f64>,
     stopped: f64,
-    offset: f64,
+    playback: Vec<PlaybackSegment>,
+    loop_region: Option<(f64, f64)>,
     natural_end: Option<f64>,
     buffer_channels: Vec<Vec<f32>>,
     buffer_sample_rate: u32,
@@ -380,7 +412,7 @@ pub struct NativeAudioGraph {
 
 impl NativeAudioGraph {
     pub fn new(sample_rate: u32) -> Result<Self, String> {
-        if !(8_000..=96_000).contains(&sample_rate) {
+        if !(3_000..=384_000).contains(&sample_rate) {
             return Err("Invalid audio sample rate".to_owned());
         }
         Ok(Self {
@@ -413,7 +445,8 @@ impl NativeAudioGraph {
                 parameter: param,
                 started: None,
                 stopped: f64::INFINITY,
-                offset: 0.0,
+                playback: Vec::new(),
+                loop_region: None,
                 natural_end: None,
                 buffer_channels: Vec::new(),
                 buffer_sample_rate: self.sample_rate,
@@ -472,7 +505,7 @@ impl NativeAudioGraph {
         channels: Vec<Vec<f32>>,
         sample_rate: u32,
     ) -> Result<(), String> {
-        if !(8_000..=96_000).contains(&sample_rate)
+        if !(3_000..=384_000).contains(&sample_rate)
             || channels.is_empty()
             || channels.len() > 2
             || channels[0].is_empty()
@@ -586,28 +619,108 @@ impl NativeAudioGraph {
         offset: f64,
         duration: Option<f64>,
     ) -> Result<(), String> {
-        let node = self
+        if self
             .nodes
-            .get_mut(&node_id)
-            .ok_or_else(|| "Audio node not found".to_owned())?;
-        if !matches!(node.kind, AudioNodeKind::Oscillator | AudioNodeKind::Buffer)
-            || node.started.is_some()
+            .get(&node_id)
+            .is_some_and(|n| n.kind == AudioNodeKind::Buffer)
         {
-            return Err("Audio source already started or invalid source".to_owned());
+            return self.start_buffer(node_id, when, offset, duration, &[(0.0, 1.0)], None);
         }
-        let start_time = when.max(0.0);
-        if node.kind == AudioNodeKind::Buffer {
-            let len = if let Some(ch0) = node.buffer_channels.first() {
-                (ch0.len() as f64) / f64::from(node.buffer_sample_rate)
-            } else {
-                0.0
+        let node = self.nodes.get_mut(&node_id).ok_or("Audio node not found")?;
+        if node.kind != AudioNodeKind::Oscillator || node.started.is_some() {
+            return Err("Audio source already started or invalid source".into());
+        }
+        node.started = Some(when.max(0.0));
+        Ok(())
+    }
+
+    pub fn start_buffer(
+        &mut self,
+        id: AudioNodeId,
+        when: f64,
+        offset: f64,
+        duration: Option<f64>,
+        rates: &[(f64, f64)],
+        loop_points: Option<(f64, f64)>,
+    ) -> Result<(), String> {
+        let node = self.nodes.get_mut(&id).ok_or("Audio node not found")?;
+        if node.kind != AudioNodeKind::Buffer || node.started.is_some() {
+            return Err("Audio source already started or invalid source".into());
+        }
+        if rates.first().map(|r| r.0) != Some(0.0)
+            || rates.len() > MAX_AUTOMATION_EVENTS
+            || rates.iter().any(|&(t, r)| !t.is_finite() || !r.is_finite())
+            || rates.windows(2).any(|r| r[0].0 > r[1].0)
+        {
+            return Err("Invalid audio playback timeline".into());
+        }
+        let sr = f64::from(self.sample_rate);
+        let buf_sr = f64::from(node.buffer_sample_rate);
+        let len = node.buffer_channels.first().map_or(0, Vec::len) as f64;
+        let when = when.max(0.0);
+        node.started = Some(when);
+        if len == 0.0 {
+            node.natural_end = Some(when);
+            return Ok(());
+        }
+        let region = loop_points.map(|(lo, hi)| {
+            let lo = (lo * buf_sr).clamp(0.0, len);
+            let hi = (hi * buf_sr).clamp(0.0, len);
+            if lo < hi { (lo, hi) } else { (0.0, len) }
+        });
+        node.loop_region = region;
+        let mut position = (offset * buf_sr).clamp(0.0, len);
+        let mut remaining = duration.unwrap_or(f64::INFINITY) * buf_sr;
+        let mut frame = when * sr;
+        let quantum = AUDIO_QUANTUM_FRAMES as f64;
+        for (i, &(_, rate)) in rates.iter().enumerate() {
+            let until = rates
+                .get(i + 1)
+                .map_or(f64::INFINITY, |r| first_frame(r.0, sr / quantum) * quantum);
+            if until <= frame {
+                continue;
+            }
+            if node.playback.is_empty()
+                && let Some((lo, hi)) = region
+            {
+                if rate > 0.0 {
+                    position = position.min(hi);
+                }
+                if rate < 0.0 {
+                    position = position.max(lo);
+                }
+            }
+            let step = rate * (buf_sr / sr);
+            let segment = PlaybackSegment {
+                frame,
+                position,
+                step,
             };
-            let sel_offset = offset.max(0.0).min(len);
-            let dur = duration.unwrap_or(len).min(len - sel_offset);
-            node.offset = sel_offset;
-            node.natural_end = Some(start_time + dur);
+            let mut end = if remaining == 0.0 {
+                frame
+            } else if step == 0.0 {
+                f64::INFINITY
+            } else {
+                frame + remaining / step.abs()
+            };
+            if region.is_none() {
+                if step > 0.0 {
+                    end = end.min(frame + (len - position) / step);
+                }
+                if step < 0.0 {
+                    // Frame zero is playable in reverse, unlike the exclusive upper bound.
+                    end = end.min((frame + position / -step).floor() + 1.0);
+                }
+            }
+            node.playback.push(segment);
+            if end <= until {
+                node.natural_end = Some(end / sr);
+                break;
+            }
+            remaining -= (until - frame) * step.abs();
+            position = node.playback.last().unwrap().position_at(until, region);
+            frame = until;
         }
-        node.started = Some(start_time);
         Ok(())
     }
 
@@ -675,26 +788,64 @@ impl NativeAudioGraph {
                     && !node.buffer_channels.is_empty()
                 {
                     let end = node.stopped.min(node.natural_end.unwrap_or(f64::INFINITY));
-                    let buf_sr = f64::from(node.buffer_sample_rate);
+                    let first = (first_frame(started, sr) as usize).saturating_sub(start_frame);
+                    let last = ((first_frame(end, sr) as usize).saturating_sub(start_frame))
+                        .min(AUDIO_QUANTUM_FRAMES);
                     let src0 = &node.buffer_channels[0];
                     let src1 = node.buffer_channels.get(1).unwrap_or(src0);
-                    for i in 0..AUDIO_QUANTUM_FRAMES {
-                        let time = ((start_frame + i) as f64) / sr;
-                        if time < started || time >= end {
+                    let mut i = first;
+                    let mut part = node
+                        .playback
+                        .partition_point(|s| s.frame <= start_frame as f64 + i as f64)
+                        .saturating_sub(1);
+                    while i < last {
+                        let segment = &node.playback[part];
+                        part += 1;
+                        let limit = node.playback.get(part).map_or(last, |s| {
+                            ((s.frame.ceil() as usize).saturating_sub(start_frame)).min(last)
+                        });
+                        let pos = segment.position_at((start_frame + i) as f64, node.loop_region);
+                        if node.loop_region.is_none()
+                            && segment.step == 1.0
+                            && pos >= 0.0
+                            && pos.fract() == 0.0
+                        {
+                            let index = pos as usize;
+                            let n = (limit - i).min(src0.len().saturating_sub(index));
+                            if n != 0 {
+                                ch0[i..i + n].copy_from_slice(&src0[index..index + n]);
+                                ch1[i..i + n].copy_from_slice(&src1[index..index + n]);
+                            }
+                            i = limit;
                             continue;
                         }
-                        let pos = (time - started + node.offset) * buf_sr;
-                        let idx = pos.floor() as usize;
-                        if idx >= src0.len() {
-                            continue;
+                        for i in i..limit {
+                            let frame = (start_frame + i) as f64;
+                            let pos = segment.position_at(frame, node.loop_region);
+                            if pos < 0.0 {
+                                continue;
+                            }
+                            let idx = pos.floor() as usize;
+                            if idx >= src0.len() {
+                                continue;
+                            }
+                            let frac = (pos - (idx as f64)) as f32;
+                            let next = if let Some((lo, hi)) = node.loop_region
+                                && pos < hi
+                                && (idx + 1) as f64 >= hi
+                            {
+                                lo.floor() as usize
+                            } else {
+                                idx + 1
+                            };
+                            let a0 = src0[idx];
+                            let b0 = src0.get(next).copied().unwrap_or(a0);
+                            ch0[i] = a0 + (b0 - a0) * frac;
+                            let a1 = src1[idx];
+                            let b1 = src1.get(next).copied().unwrap_or(a1);
+                            ch1[i] = a1 + (b1 - a1) * frac;
                         }
-                        let frac = (pos - (idx as f64)) as f32;
-                        let a0 = src0[idx];
-                        let b0 = src0.get(idx + 1).copied().unwrap_or(a0);
-                        ch0[i] = a0 + (b0 - a0) * frac;
-                        let a1 = src1[idx];
-                        let b1 = src1.get(idx + 1).copied().unwrap_or(a1);
-                        ch1[i] = a1 + (b1 - a1) * frac;
+                        i = limit;
                     }
                 }
             }

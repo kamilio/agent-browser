@@ -59,12 +59,28 @@ pub(super) fn render<'js>(
                         .set_buffer(id, pcm, item.get("rate")?)
                         .map_err(error)?;
                 }
+                let timeline: Array = item.get("rates")?;
+                if timeline.len() > agent_browser_media::audio_graph::MAX_AUTOMATION_EVENTS {
+                    return Err(error("Audio automation event limit exceeded".into()));
+                }
+                let mut rates = Vec::with_capacity(timeline.len());
+                for event in timeline.iter::<Array>() {
+                    let event = event?;
+                    rates.push((event.get(0)?, event.get(1)?));
+                }
+                let region = if item.get("loop")? {
+                    Some((item.get("loopStart")?, item.get("loopEnd")?))
+                } else {
+                    None
+                };
                 graph
-                    .start(
+                    .start_buffer(
                         id,
                         item.get("when")?,
                         item.get("offset")?,
                         item.get("duration")?,
+                        &rates,
+                        region,
                     )
                     .map_err(error)?;
                 graph.stop(id, item.get("stop")?).map_err(error)?;
