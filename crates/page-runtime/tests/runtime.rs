@@ -256,13 +256,15 @@ fn exception_formatting_remains_under_the_execution_deadline() {
 
 #[test]
 fn synchronous_loop_expires_and_revokes_page() {
-    let mut page = page();
-    assert_eq!(
-        page.evaluate("while (true) {}", "loop.js", Duration::from_millis(20)),
-        Err(RuntimeError::TimedOut)
-    );
-    assert!(page.is_closed());
-    assert_eq!(run(&mut page, "1"), Err(RuntimeError::Closed));
+    for source in ["while (true) {}", "(function() { for (var i = 0;; i++) {} })()"] {
+        let mut page = page();
+        assert_eq!(
+            page.evaluate(source, "loop.js", Duration::from_millis(20)),
+            Err(RuntimeError::TimedOut)
+        );
+        assert!(page.is_closed());
+        assert_eq!(run(&mut page, "1"), Err(RuntimeError::Closed));
+    }
 }
 
 #[test]

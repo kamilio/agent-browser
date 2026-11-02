@@ -19786,6 +19786,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                 goto exception;
             BREAK;
         CASE(OP_goto8):
+        jump_short:
             pc += (int8_t)pc[0];
             if (unlikely(js_poll_interrupts(ctx)))
                 goto exception;
@@ -21109,6 +21110,13 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                         goto exception;
                     set_value(ctx, &var_buf[idx], op1);
                 }
+            }
+            /* Counted loops commonly increment their local immediately before
+               the loop backedge. Keep the jump's usual interrupt checkpoint. */
+            if (*pc == OP_goto8) {
+                DUMP_BYTECODE_OR_DONT(pc);
+                pc++;
+                goto jump_short;
             }
             BREAK;
         CASE(OP_dec_loc):
