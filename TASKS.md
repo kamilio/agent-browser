@@ -15,6 +15,18 @@
 
 ## Current status
 
+- Class edits reuse parsed stylesheets; complex selectors still rematch the document
+  (`8072724b`, local `wpt/deferred-frame-realms`). Over 15 paired release runs,
+  1,200 vertical-grid class edits plus layout took 38.7 ms, versus 60.3 ms on
+  `72511cb8` and 53.8 ms before vertical-grid support. Inline resizes also remain
+  faster than the pre-grid baseline. Live DOM token lists and custom-element
+  attribute callbacks (`36ee778e`, `98324a6b`) raised 17 WPT pages from
+  1,086 to 1,781/1,826 assertions, including all 1,420 classList assertions.
+  All previous results held on 771 grid, align, flexbox and selector-invalidation
+  pages. Link feature detection, other custom-element reactions and the vertical
+  baseline regressions below remain open. All 67 offline media, two Zoom shell
+  and 11 viewport tests passed; reference Chrome still could not start for live Zoom.
+
 - Grid writing modes and self-alignment (`58fccaf4`, `72511cb8`, local branch
   `wpt/deferred-frame-realms`): 2,200/2,728 grid assertions (+119, −2);
   self-alignment passes 72/72 and the nine parsing pages pass 189/189.
