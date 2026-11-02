@@ -660,6 +660,13 @@
   among 140 frame controls fell 103→7 ms; 20 gallery layouts held at 38 ms.
   The five Zoom render workloads had zero median paired change; all 66 offline
   Zoom checks passed. Suite 25 now checks paint before and after visible text.
+  At `f129d3dd` and `47222521`, element scroll offsets and nested clips agree
+  across CSSOM rectangles, point queries and framebuffer pixels. In 81 pinned
+  CSSOM/overflow pages, 431→682 of 927 subtests passed, none lost. The hit-test
+  crashtest still paints. Forty negative-margin cases still fail on flex columns.
+  In 20 paired release runs, 1,000 scroll measurements fell 59→5 ms, 120 gallery
+  layouts took 124→123 ms, and 90 fresh video captures/draws held at 11 ms.
+  Sixty clipped gallery paints took 6.38→5.71 ms. All 66 offline Zoom checks passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
