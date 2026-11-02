@@ -572,8 +572,12 @@
   still fail. All 38 audio lifecycle, 14 media integration, six video/color and 66
   isolated Zoom checks passed. In 15 pinned groups of four release runs, median
   ms were PCM 16.4→14.0, sine 11.0→10.8, tone capture 40.2→38.6, and 960
-  gallery tile writes 34.2→5.6. The 18 upstream canvas putImageData pages need
-  static response headers that the offline runner does not serve.
+  gallery tile writes 34.2→5.6.
+  At `de07733`, the offline runner serves literal Content-Type headers. At WPT
+  `b05966edb`, 17/18 putImageData pages pass; across pixel manipulation, 67
+  pass, three fail from 8-bit clipping on float16 paths, and one requests a
+  missing relative image. For drawImage, 26 pass, eight fail, and three lack
+  offline responses. Audio remains at 128/167 pages and 2385/2634 assertions.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
