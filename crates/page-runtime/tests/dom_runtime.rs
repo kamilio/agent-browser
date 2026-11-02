@@ -1580,6 +1580,35 @@ fn contextual_fragments_use_the_start_node_after_markup_conversion() {
 }
 
 #[test]
+fn contextual_fragment_uses_the_start_documents_registry_before_upgrade() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const doc = document.body.appendChild(document.createElement('iframe')).contentDocument;
+        const scope = new CustomElementRegistry();
+        class Scoped extends HTMLElement {}
+        class Global extends HTMLElement {}
+        scope.define('x-fragment', Scoped);
+        customElements.define('x-fragment', Global);
+        const range = document.createRange();
+        const target = doc.createElement('div', {customElementRegistry:scope});
+        range.selectNodeContents(target.appendChild(doc.createTextNode('start')));
+        const fragment = range.createContextualFragment('<div><x-fragment></x-fragment></div>');
+        const child = fragment.firstChild.firstChild;
+        if (fragment.ownerDocument !== doc || child.ownerDocument !== doc ||
+            fragment.firstChild.customElementRegistry !== scope || !(child instanceof Scoped))
+            throw Error('wrong document or scoped upgrade');
+        range.selectNodeContents(document.createElement('template', {customElementRegistry:scope}));
+        const inert = range.createContextualFragment('<x-fragment></x-fragment>').firstChild;
+        if (inert.customElementRegistry !== null || inert instanceof Scoped || inert instanceof Global)
+            throw Error('upgraded in template context');
+        range.selectNodeContents(doc);
+        const ordinary = range.createContextualFragment('<span></span>');
+        if (ordinary.ownerDocument !== doc || ordinary.firstChild.customElementRegistry !== doc.customElementRegistry)
+            throw Error('fallback body belonged to the wrong document');
+    "#).unwrap();
+}
+
+#[test]
 fn contextual_inline_scripts_run_once_on_connection_in_tree_order_under_csp() {
     let mut page = PageRuntime::from_html(
         default_limits(),

@@ -822,7 +822,8 @@ fn parse_fragment(
     let ctx_node = tree.get(context_element)?;
     let normalized = normalize_html_input(source);
     let tag = ctx_node.tag_name.as_str();
-    let scripting = tree.node_document(context_element) == tree.root();
+    let doc = tree.node_document(context_element);
+    let scripting = doc == tree.root();
     if is_html_text_tag(tag)
         && (tag != "noscript" || scripting)
         && ctx_node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
@@ -835,14 +836,14 @@ fn parse_fragment(
         } else {
             normalized
         };
-        let fragment = tree.create_fragment()?;
+        let fragment = tree.create_fragment_in(doc)?;
         if !text.is_empty() {
             let child = tree.create_text(&text)?;
             tree.append(fragment, child)?;
         }
         return Ok(fragment);
     }
-    let fragment = tree.create_fragment()?;
+    let fragment = tree.create_fragment_in(doc)?;
     build_tree(
         tree,
         HtmlTokenizer::new(&normalized),

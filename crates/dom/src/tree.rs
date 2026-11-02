@@ -2209,8 +2209,12 @@ impl DocumentTree {
     }
 
     pub fn create_fragment(&mut self) -> Result<NodeId, DomError> {
+        self.create_fragment_in(self.root)
+    }
+
+    pub(crate) fn create_fragment_in(&mut self, doc: NodeId) -> Result<NodeId, DomError> {
         self.allocate_node(
-            self.root,
+            doc,
             NodeKind::Fragment,
             String::new(),
             None,

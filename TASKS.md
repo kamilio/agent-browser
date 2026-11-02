@@ -15,6 +15,13 @@
 
 ## Current status
 
+- Range fragments use the context document and registry before custom elements upgrade.
+  Fragment registry tests pass 12/12 (10 before); 76 of 78 neighboring pages reported
+  results, up from 3,334 to 3,336/3,484 with no lost pass. The 35 HTML Range
+  assertions and detached-XML crashtest held. In 21 paired release runs, 2,500
+  text/ordinary markup fragments fell from 6/7 to 4/6 ms; assigning scoped
+  registries increased nested fragments from 7 to 10 ms. Clone timings held.
+
 - Shadow tree adoption: 36/36 registry adoption assertions pass (20 before).
   Creation and import reject foreign global registries; all five global-registry checks pass.
   Across 91 related offline WPT pages, 88 reported results: 3,357/3,524 pass,

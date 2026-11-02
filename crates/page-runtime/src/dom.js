@@ -7216,8 +7216,15 @@
         return wrapNode(host.commonAncestor(a[ID], b[ID]));
     };
     host.rangeFragment = (start, markup) => {
-        const frag = wrapNode(host.parseRangeFragment(start[ID], markup));
-        if (registeredTags.size && (markup.includes('-') || (builtinTags.size && markup.includes('&')))) upgradeSubtree(frag);
+        const parsed = host.parseRangeFragment(start[ID], markup);
+        const frag = Object.create(DocumentFragment.prototype);
+        registerNode(frag, parsed[0]);
+        const context = parsed[1];
+        // Template contents parse without a registry, even when their host has one.
+        const registry = context ? nodeRegistries.get(context) : null;
+        if (registry !== undefined && !registryData.get(registry)?.globalDocument)
+            setParsedRegistry(frag, registry);
+        if (registry !== null && registeredTags.size && (markup.includes('-') || (builtinTags.size && markup.includes('&')))) upgradeSubtree(frag);
         return frag;
     };
     globalThis.__ab_getNodeById = id => wrapNode(id);

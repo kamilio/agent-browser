@@ -4910,28 +4910,33 @@ pub fn install_dom_bindings<'js>(
             "parseRangeFragment",
             Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, markup: String| {
                 let mut dom = st.borrow_mut();
-                let mut parse = || -> Result<NodeId, DomError> {
+                let mut parse = || -> Result<_, DomError> {
+                    let doc = dom.tree.node_document(NodeId(id));
                     let start = dom.tree.get(NodeId(id))?;
                     let element = match start.kind {
                         NodeKind::Element => Some(start),
-                        NodeKind::Text | NodeKind::CData | NodeKind::Comment => start
-                            .parent
-                            .map(|id| dom.tree.get(id))
-                            .transpose()?
-                            .filter(|p| p.kind == NodeKind::Element),
+                        NodeKind::Text | NodeKind::CData | NodeKind::Comment
+                            if !dom.tree.is_shadow_child(start.id) =>
+                        {
+                            start.parent.map(|id| dom.tree.get(id)).transpose()?
+                                .filter(|p| p.kind == NodeKind::Element)
+                        }
                         _ => None,
                     };
-                    let context = element
-                        .filter(|el| {
-                            !(el.tag_name == "html"
-                                && el.namespace_uri.as_deref() == Some(HTML_NAMESPACE))
-                        })
-                        .map_or(dom.tree.root(), |el| el.id);
+                    let context = element.filter(|el| {
+                        !(el.tag_name == "html" && el.namespace_uri.as_deref() == Some(HTML_NAMESPACE))
+                    });
+                    let registry_context = match context {
+                        Some(el) if el.template_content.is_some() => 0,
+                        Some(el) => el.id.0,
+                        None => doc.0,
+                    };
+                    let context = context.map_or(doc, |el| el.id);
                     let (fragment, scripts) = parse_range_fragment(&mut dom.tree, &markup, context)?;
                     dom.unstarted_scripts.extend(scripts);
-                    Ok(fragment)
+                    Ok(vec![fragment.0, registry_context])
                 };
-                parse().map(|id| id.0).map_err(|e| throw_dom_err(&ctx, e))
+                parse().map_err(|e| throw_dom_err(&ctx, e))
             })?,
         )?;
     }
