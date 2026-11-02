@@ -411,6 +411,17 @@
   unchanged writes 21.5→20.1, mixed shorthand edits 23.6→21.2 and PCM 32.6→32.6.
   Offline Zoom/media and screenshot checks passed; live Zoom, broad performance
   and full WPT remain unverified.
+  Prototype `7b1426ef` resolves percentage margins and padding once layout knows
+  the containing block. Against `94504b2f`, all eight CSS2 resize assertions and
+  both absolute-position padding assertions now pass. The percentage selection rose
+  from 4 to 18/42 (13 grid pages produced no assertions). CSSOM/box/logical rose
+  from 1,770 to 1,785/3,085; a separate computed-value selection rose from 9,054
+  to 9,132/17,222. None lost a pass. The four prior trimming failures remain;
+  grid track sizing and indefinite vertical containing blocks are still incomplete.
+  In 31 paired release runs, medians (ms) were gallery 108.1→107.7, percentage
+  resizes 30.9→31.0 and synthetic PCM 32.5→32.8. Offline Zoom/media and screenshot
+  checks passed. Reference Chrome aborted on about:blank with “No usable sandbox”;
+  live Zoom, full WPT and broader performance remain unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
