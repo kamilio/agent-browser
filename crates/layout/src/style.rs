@@ -629,7 +629,7 @@ impl ComputedStyle {
             | "top" | "right" | "bottom" | "left" | "text-underline-offset" => "auto".into(),
             "caret-color" | "outline-color" => self.color.clone(),
             "row-gap" | "column-gap" | "grid-lanes-direction" | "fit-tolerance" => "normal".into(),
-            "background-image" | "grid-template-rows" | "grid-template-columns" | "text-transform" => "none".into(),
+            "background-image" | "grid-template-areas" | "grid-template-rows" | "grid-template-columns" | "text-transform" => "none".into(),
             "align-items" | "content" | "justify-content" | "line-height" | "overflow-wrap" => "normal".into(),
             "word-spacing" | "text-indent" => "0px".into(),
             "border-collapse" => "separate".into(),
@@ -1407,7 +1407,15 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
             {
                 return;
             }
-            let value = if matches!(prop.as_str(), "opacity" | "content-visibility" | "grid-lanes-direction" | "fit-tolerance") {
+            let value = if prop == "grid-template-areas" {
+                if let Some(value) = crate::grid_template::area_value(raw) {
+                    value
+                } else if crate::supports_css_value(&prop, raw) {
+                    if raw.contains('(') { raw.to_owned() } else { raw.to_ascii_lowercase() }
+                } else {
+                    return;
+                }
+            } else if matches!(prop.as_str(), "opacity" | "content-visibility" | "grid-lanes-direction" | "fit-tolerance") {
                 let lower = ascii_lowercase(raw);
                 if lower.contains("var(") {
                     raw.to_owned()
@@ -2381,6 +2389,19 @@ fn apply_declaration_with_viewport(
     } else {
         raw_val.trim()
     };
+    if prop == "grid-template-areas" {
+        let computed = if val.eq_ignore_ascii_case("inherit") {
+            parent_style.map_or_else(|| "none".into(), |p| p.get_property_value(prop))
+        } else if raw_val.contains("var(") {
+            crate::grid_template::area_value(val).unwrap_or_else(|| "none".into())
+        } else if val.starts_with('"') {
+            val.to_owned()
+        } else {
+            "none".into()
+        };
+        style.properties.insert(prop.into(), computed);
+        return;
+    }
     if prop == "color" {
         style.color = if val.eq_ignore_ascii_case("inherit") || val.eq_ignore_ascii_case("currentcolor") {
             parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone())

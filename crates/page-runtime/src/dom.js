@@ -1414,7 +1414,7 @@
         return valid;
     };
     function setDeclaration(map, name, value, priority, parsing) {
-        if (!parsing && (name === 'opacity' || name === 'grid-lanes-direction' || name === 'fit-tolerance' || name === 'content-visibility' || name === 'contain-intrinsic-inline-size' || name === 'contain-intrinsic-block-size')) {
+        if (!parsing && (name === 'grid-template-areas' || name === 'opacity' || name === 'grid-lanes-direction' || name === 'fit-tolerance' || name === 'content-visibility' || name === 'contain-intrinsic-inline-size' || name === 'contain-intrinsic-block-size')) {
             if (!host.supportsStyleValue(name, value)) return false;
             value = host.parseDeclarations(name + ':' + value)[0]?.[1];
             if (!value) return false;

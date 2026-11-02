@@ -2344,6 +2344,7 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
             spacing_components(name, val).is_some(),
         "grid-template-columns" | "grid-template-rows" | "grid-auto-columns" | "grid-auto-rows" =>
             grid_template::valid(canonical, val),
+        "grid-template-areas" => val == "none" || grid_template::areas(value.trim(), |_, _, _| {}).is_some(),
         "grid-lanes-direction" => style::lane_direction(val).is_some(),
         "fit-tolerance" => matches!(val, "normal" | "infinite") || spacing_components("padding-top", val).is_some(),
         "display" => Display::parse(val).is_some(),
@@ -2410,6 +2411,7 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "grid-auto-columns",
     "grid-auto-rows",
     "grid-lanes-direction",
+    "grid-template-areas",
     "grid-template-columns",
     "grid-template-rows",
     "height",

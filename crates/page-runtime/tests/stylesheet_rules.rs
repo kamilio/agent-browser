@@ -399,3 +399,27 @@ fn grid_track_grammar_is_shared_by_supports_stylesheets_and_inline_edits() {
         check(c.gridTemplateColumns === 'none', 'invalid substitution did not reset the computed value');
     "#, "grid-declarations.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn named_grid_areas_validate_rectangles_and_preserve_names_after_substitution() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<style>body {grid-template-areas:'X...x'}</style><div></div>"#, "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const el = document.querySelector('div'), s = el.style, c = getComputedStyle(el);
+        s.gridTemplateAreas = 'inherit';
+        if (c.gridTemplateAreas !== '"X . x"') throw Error('inherited case-sensitive areas');
+        s.gridTemplateAreas = "'a\u00a0b..c'";
+        for (const bad of ['"a a" "a ."', '"a" ". ."']) {
+            s.gridTemplateAreas = bad;
+            if (CSS.supports('grid-template-areas', bad) || s.gridTemplateAreas !== '"a\u00a0b . c"')
+                throw Error('invalid edit replaced previous areas');
+        }
+        s.setProperty('--areas', "'X...x'");
+        s.gridTemplateAreas = 'var(--areas)';
+        if (c.gridTemplateAreas !== '"X . x"') throw Error('specified variable');
+        s.setProperty('--areas', '"a.a"');
+        if (c.gridTemplateAreas !== 'none') throw Error('invalid computed rectangle');
+    "#, "grid-areas.js", Duration::from_secs(2)).unwrap();
+}

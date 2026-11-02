@@ -700,54 +700,8 @@ pub(super) fn area_lines(
     limit: Option<usize>,
     names: &mut Vec<(usize, std::sync::Arc<str>)>,
 ) -> Option<usize> {
-    let mut parser = cssparser::Parser::new(raw);
-    let mut areas = BTreeMap::<String, ([usize; 4], usize)>::new();
-    let mut width = None;
-    let mut h = 0;
-    while !parser.is_exhausted() {
-        let row = parser.expect_string().ok()?;
-        let mut col = 0;
-        let mut tail = row.as_ref();
-        while !tail.trim_start().is_empty() {
-            tail = tail.trim_start();
-            let dots = tail.starts_with('.');
-            let end = tail
-                .find(|c: char| c.is_whitespace() || (c == '.') != dots)
-                .unwrap_or(tail.len());
-            if !dots {
-                let token = &tail[..end];
-                if !token
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || !c.is_ascii())
-                {
-                    return None;
-                }
-                let (r, n) = areas
-                    .entry(token.to_owned())
-                    .or_insert(([h, h, col, col], 0));
-                r[1] = h;
-                r[2] = r[2].min(col);
-                r[3] = r[3].max(col);
-                *n += 1;
-            }
-            tail = &tail[end..];
-            col += 1;
-            if col > GRID_TRACK_MAX_TRACKS {
-                return None;
-            }
-        }
-        if col == 0 || width.replace(col).is_some_and(|w| w != col) {
-            return None;
-        }
-        h += 1;
-        if h > GRID_TRACK_MAX_TRACKS {
-            return None;
-        }
-    }
-    if areas
-        .values()
-        .any(|(r, n)| (r[1] - r[0] + 1) * (r[3] - r[2] + 1) != *n)
-    {
+    let ([h, width], areas) = crate::grid_template::areas(raw, |_, _, _| {})?;
+    if h.max(width) > GRID_TRACK_MAX_TRACKS {
         return None;
     }
     // Areas may name the edge of a subgrid, but cannot extend its axis.
@@ -758,7 +712,7 @@ pub(super) fn area_lines(
         names.push(((r[i + 1] + 1).min(limit), format!("{name}-end").into()));
     }
     names.sort_by_key(|n| n.0);
-    (if rows { Some(h) } else { width }).map(|n| n.min(limit))
+    Some((if rows { h } else { width }).min(limit))
 }
 
 // Keep signed line positions until implicit tracks before line 1 are known.
