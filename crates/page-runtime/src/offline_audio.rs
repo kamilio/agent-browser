@@ -10,7 +10,6 @@ pub(super) fn render<'js>(
     on_end: Function<'js>,
 ) -> Result<()> {
     let error = |msg: String| Exception::throw_message(&ctx, &msg);
-    let mut graph = NativeAudioGraph::new(rate).map_err(error)?;
     let mut ids = Vec::new();
     // Bound the graph's native PCM copies by this QuickJS runtime's heap limit.
     let mut usage = std::mem::MaybeUninit::uninit();
@@ -29,6 +28,7 @@ pub(super) fn render<'js>(
         .checked_mul(block_bytes)
         .and_then(|cost| remaining.checked_sub(cost))
         .ok_or_else(|| error("Offline audio graph exceeds page memory budget".into()))?;
+    let mut graph = NativeAudioGraph::with_node_limit(rate, nodes.len()).map_err(error)?;
     for item in nodes.iter::<Object>() {
         let item = item?;
         let kind: String = item.get("kind")?;

@@ -241,3 +241,25 @@ fn resampling_extrapolates_the_fractional_tail_before_the_buffer_ends() {
         assert_eq!(block[0][..expected.len()], expected);
     }
 }
+
+#[test]
+fn exact_and_fractional_buffer_starts_survive_silent_quanta() {
+    use agent_browser_media::NativeAudioGraph;
+
+    let mut graph = NativeAudioGraph::new(44_100).unwrap();
+    let mut starts = Vec::new();
+    // 90 / 44100 converts back to just above frame 90 in double precision.
+    for frame in [90.0, 90.5] {
+        let source = graph.create_buffer_source().unwrap();
+        graph
+            .set_buffer(source, vec![vec![1.0, 0.5]], 44_100)
+            .unwrap();
+        graph.start(source, frame / 44_100.0, 0.0, None).unwrap();
+        starts.push(source);
+    }
+    for (source, expected) in starts.into_iter().zip([[1., 0.5, 0.], [0., 0.75, 0.25]]) {
+        let mut blocks = graph.render_channels(source);
+        assert_eq!(blocks.next().unwrap().unwrap()[0][90..93], expected);
+        assert_eq!(blocks.next().unwrap().unwrap(), vec![vec![0.; 128]]);
+    }
+}

@@ -422,6 +422,7 @@ pub struct NativeAudioGraph {
     pub sample_rate: u32,
     nodes: BTreeMap<AudioNodeId, GraphNode>,
     next_id: u64,
+    node_limit: usize,
     edges: usize,
     filter_tail: usize,
     closed: bool,
@@ -429,6 +430,10 @@ pub struct NativeAudioGraph {
 
 impl NativeAudioGraph {
     pub fn new(sample_rate: u32) -> Result<Self, String> {
+        Self::with_node_limit(sample_rate, MAX_AUDIO_GRAPH_NODES)
+    }
+
+    pub fn with_node_limit(sample_rate: u32, node_limit: usize) -> Result<Self, String> {
         if !(3_000..=384_000).contains(&sample_rate) {
             return Err("Invalid audio sample rate".to_owned());
         }
@@ -436,6 +441,7 @@ impl NativeAudioGraph {
             sample_rate,
             nodes: BTreeMap::new(),
             next_id: 1,
+            node_limit,
             edges: 0,
             filter_tail: 0,
             closed: false,
@@ -450,7 +456,7 @@ impl NativeAudioGraph {
         if self.closed {
             return Err("Audio context is closed".to_owned());
         }
-        if self.nodes.len() >= MAX_AUDIO_GRAPH_NODES {
+        if self.nodes.len() >= self.node_limit {
             return Err("Audio node limit exceeded".to_owned());
         }
         let id = AudioNodeId(self.next_id);
@@ -884,6 +890,12 @@ impl NativeAudioGraph {
         let mut position = (offset * buf_sr).clamp(0.0, len);
         let mut remaining = duration.unwrap_or(f64::INFINITY) * buf_sr;
         let mut frame = when * sr;
+        // Recover an integral frame supplied as frame / rate without rounding
+        // genuine sub-sample starts to the nearest sample.
+        let nearest = frame.round();
+        if nearest / sr == when {
+            frame = nearest;
+        }
         let quantum = AUDIO_QUANTUM_FRAMES as f64;
         for (i, &(_, rate)) in rates.iter().enumerate() {
             let until = rates
@@ -1023,15 +1035,19 @@ impl NativeAudioGraph {
                 }
             }
         }
+        let valid = !order.is_empty();
         let mut filters = BTreeMap::new();
         let mut cache = BTreeMap::new();
         (frame..).step_by(AUDIO_QUANTUM_FRAMES).map(move |frame| {
             for &(current, node) in &order {
                 self.render_node(current, node, frame, &mut cache, &mut filters);
             }
-            cache
+            if !valid {
+                return Err("Audio node not found".to_owned());
+            }
+            Ok(cache
                 .remove(&id)
-                .ok_or_else(|| "Audio node not found".to_owned())
+                .unwrap_or_else(|| vec![vec![0.; AUDIO_QUANTUM_FRAMES]]))
         })
     }
 
@@ -1044,22 +1060,23 @@ impl NativeAudioGraph {
         filters: &mut BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
     ) {
         use crate::channel_mix::sum;
-        // Consecutive silent quanta from a scheduled buffer have the same mono block.
-        // Keep it in the cache until playback can affect this or the previous quantum.
-        if node.kind == AudioNodeKind::Buffer
-            && let Some(start) = node.started
-        {
+        // An inactive buffer has one silent output channel. Leave its block
+        // out of the cache so its consumers need not mix 128 zero samples.
+        if node.kind == AudioNodeKind::Buffer {
             let sr = f64::from(self.sample_rate);
             let end = node.stopped.min(node.natural_end.unwrap_or(f64::INFINITY));
-            if (first_frame(start, sr) >= (start_frame + AUDIO_QUANTUM_FRAMES) as f64
-                || first_frame(end, sr) <= start_frame.saturating_sub(AUDIO_QUANTUM_FRAMES) as f64)
-                && cache.contains_key(&node_id)
+            if node.started.is_none_or(|start| {
+                start > (start_frame as f64 + (AUDIO_QUANTUM_FRAMES - 1) as f64) / sr
+            }) || end <= start_frame as f64 / sr
             {
+                cache.remove(&node_id);
                 return;
             }
         }
         let input_block = |source: AudioNodeId, output: usize| {
-            let b = &cache[&source];
+            let Some(b) = cache.get(&source) else {
+                return &[][..];
+            };
             if self.nodes[&source].kind == AudioNodeKind::ChannelSplitter {
                 &b[output..output + 1]
             } else {
@@ -1077,7 +1094,7 @@ impl NativeAudioGraph {
                     node.inputs
                         .iter()
                         .filter(|(_, port, _)| *port == 0)
-                        .map(|&(src, _, out)| input_block(src, out).len())
+                        .map(|&(src, _, out)| input_block(src, out).len().max(1))
                         .max()
                         .unwrap_or(1)
                         .min(node.max_channels.into())
@@ -1202,6 +1219,9 @@ impl NativeAudioGraph {
                 let mut modulation = Vec::new();
                 for &(source, input, output) in &node.inputs {
                     let src = input_block(source, output);
+                    if src.is_empty() {
+                        continue;
+                    }
                     if node.kind == AudioNodeKind::ChannelMerger {
                         sum(src, &mut pcm[input..input + 1], node.discrete);
                     } else if matches!(node.kind, AudioNodeKind::Gain | AudioNodeKind::StereoPanner)

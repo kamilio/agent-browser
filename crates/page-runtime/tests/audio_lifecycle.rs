@@ -791,3 +791,26 @@ fn capture_tones_follow_oscillator_start_stop_and_detune() {
         "1"
     );
 }
+
+#[test]
+fn offline_source_graph_must_fit_the_page_memory_budget() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(1, 1, 44100);
+        for (let i=0; i<1000; ++i) c.createConstantSource().start();
+        c.startRendering().then(() => globalThis.outcome = 'rendered',
+            e => globalThis.outcome = String(e));
+        "#,
+        "graph-budget.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let error = page
+        .evaluate_to_string("outcome", "result.js", Duration::from_secs(2))
+        .unwrap();
+    assert!(
+        error.contains("Offline audio graph exceeds page memory budget"),
+        "{error}"
+    );
+}
