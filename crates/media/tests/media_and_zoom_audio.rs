@@ -225,3 +225,19 @@ fn seek_reconstructs_convolution_tails_through_fanout() {
         assert_eq!(left, right);
     }
 }
+
+#[test]
+fn resampling_extrapolates_the_fractional_tail_before_the_buffer_ends() {
+    use agent_browser_media::NativeAudioGraph;
+    let mut graph = NativeAudioGraph::new(16_000).unwrap();
+    for (samples, expected) in [
+        (vec![-0.5, 0.25], [-0.5, -0.125, 0.25, 0.625, 0.0]),
+        (vec![0.25], [0.25, 0.25, 0.0, 0.0, 0.0]),
+    ] {
+        let source = graph.create_buffer_source().unwrap();
+        graph.set_buffer(source, vec![samples], 8_000).unwrap();
+        graph.start(source, 0.0, 0.0, None).unwrap();
+        let block = graph.render_quantum(source, 0).unwrap();
+        assert_eq!(block[0][..expected.len()], expected);
+    }
+}

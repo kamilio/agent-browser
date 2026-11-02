@@ -1180,8 +1180,13 @@ impl NativeAudioGraph {
                             };
                             for (dst, src) in pcm.iter_mut().zip(&node.buffer_channels) {
                                 let a = src[idx];
-                                let b = src.get(next).copied().unwrap_or(a);
-                                dst[i] = a + (b - a) * frac;
+                                let slope = if let Some(&b) = src.get(next) {
+                                    b - a
+                                } else {
+                                    // Continue the last interval through the fractional tail.
+                                    a - src[idx.saturating_sub(1)]
+                                };
+                                dst[i] = a + slope * frac;
                             }
                         }
                         i = limit;
