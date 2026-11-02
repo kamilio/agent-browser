@@ -909,3 +909,65 @@ fn periodic_wave_tables_fit_within_the_page_memory_budget() {
         "{error}"
     );
 }
+
+#[test]
+fn modulated_delay_interpolates_across_quanta_and_keeps_the_tail() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(1, 400, 8192);
+        const b = c.createBuffer(1, 260, c.sampleRate);
+        const data = b.getChannelData(0);
+        for(let i=0;i<data.length;i++) data[i]=i+1;
+        const src = new AudioBufferSourceNode(c,{buffer:b});
+        const delay = c.createDelay(256/8192);
+        delay.delayTime.value=1/8192;
+        delay.delayTime.setValueAtTime(129/8192,167/8192);
+        const ctl = new ConstantSourceNode(c,{offset:0.5/8192});
+        ctl.connect(delay.delayTime);
+        src.connect(delay).connect(c.destination);
+        ctl.start(); src.start();
+        const sample = i=>i<0||i>=260 ? 0 : i+1;
+        c.startRendering().then(b=>{
+            const a=b.getChannelData(0);
+            for(let i=0;i<a.length;i++){
+                const j=i-(i<167?1:129);
+                const expected=(sample(j)+sample(j-1))/2;
+                if(a[i]!==expected) throw Error([i,a[i],expected]);
+            }
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+        "#,
+        "delay.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn long_modulated_delay_must_fit_the_page_memory_budget() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(1, 180000, 48000);
+        const delay = new DelayNode(c,{maxDelayTime:179, channelCountMode:'explicit', channelCount:32});
+        const ctl = c.createConstantSource();
+        ctl.connect(delay.delayTime); delay.connect(c.destination); ctl.start();
+        c.startRendering().then(()=>globalThis.outcome='rendered',e=>globalThis.outcome=String(e));
+        "#,
+        "delay-budget.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let error = page
+        .evaluate_to_string("outcome", "result.js", Duration::from_secs(2))
+        .unwrap();
+    assert!(
+        error.contains("Offline delay exceeds page memory budget"),
+        "{error}"
+    );
+}

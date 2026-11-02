@@ -1,6 +1,18 @@
 //! Web Audio speaker conversion for mono, stereo, quad and 5.1; other layouts are discrete.
 use crate::AUDIO_QUANTUM_FRAMES as Q;
 
+pub(crate) fn upmix_channel(from: usize, to: usize, ch: usize, discrete: bool) -> Option<usize> {
+    if discrete {
+        return Some(ch);
+    }
+    match (from, to) {
+        (1, 2 | 4) if ch < 2 => Some(0),
+        (1, 6) => (ch == 2).then_some(0),
+        (4, 6) if ch >= 2 => (ch >= 4).then(|| ch - 2),
+        _ => Some(ch),
+    }
+}
+
 pub(crate) fn sum(input: &[Vec<f32>], output: &mut [Vec<f32>], discrete: bool) {
     let widths = (input.len(), output.len());
     let k = std::f64::consts::FRAC_1_SQRT_2;
@@ -9,9 +21,6 @@ pub(crate) fn sum(input: &[Vec<f32>], output: &mut [Vec<f32>], discrete: bool) {
             Some(ch)
         } else {
             match widths {
-                (1, 2 | 4) if ch < 2 => Some(0),
-                (1, 6) => (ch == 2).then_some(0),
-                (4, 6) if ch >= 2 => (ch >= 4).then(|| ch - 2),
                 (6, 4) if ch >= 2 => Some(ch + 2),
                 (2 | 4 | 6, 1) | (4 | 6, 2) | (6, 4) => {
                     for (i, sample) in dst.iter_mut().enumerate() {
@@ -29,7 +38,7 @@ pub(crate) fn sum(input: &[Vec<f32>], output: &mut [Vec<f32>], discrete: bool) {
                     }
                     None
                 }
-                _ => Some(ch),
+                _ => upmix_channel(widths.0, widths.1, ch, false),
             }
         };
         if let Some(src) = source.and_then(|n| input.get(n)) {

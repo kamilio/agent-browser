@@ -13,7 +13,7 @@ struct AutomationEvent {
 #[derive(Clone, Debug)]
 pub struct AudioValue {
     min: f64,
-    max: f64,
+    pub(crate) max: f64,
     events: Vec<AutomationEvent>,
 }
 
@@ -69,7 +69,7 @@ impl AudioValue {
         self.find_event(time).value
     }
 
-    fn modulated_at(&self, time: f64, input: f32, default: f32) -> f32 {
+    pub(crate) fn modulated_at(&self, time: f64, input: f32, default: f32) -> f32 {
         let value = self.at(time) as f32 + input;
         if value.is_nan() {
             default
@@ -363,6 +363,7 @@ pub enum AudioNodeKind {
     Oscillator,
     Gain,
     StereoPanner,
+    Delay,
     Buffer,
     Destination,
     ChannelMerger,
@@ -419,13 +420,34 @@ struct GraphNode {
     buffer_sample_rate: u32,
 }
 
+impl GraphNode {
+    fn delay_blocks(&self, rate: f64) -> usize {
+        let time = self.parameter.as_ref().unwrap();
+        let maximum = if self.inputs.iter().any(|edge| edge.1 == 1) {
+            time.max
+        } else {
+            time.events.iter().map(|e| e.value).fold(0., f64::max)
+        };
+        (f64::from(maximum as f32 * rate as f32)
+            .min(time.max * rate)
+            .ceil() as usize)
+            .div_ceil(AUDIO_QUANTUM_FRAMES)
+    }
+}
+
+#[derive(Default)]
+struct RenderHistory {
+    filters: BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
+    waves: BTreeMap<AudioNodeId, (usize, Vec<f64>)>,
+    delays: BTreeMap<AudioNodeId, crate::delay::DelayLine>,
+}
+
 pub struct NativeAudioGraph {
     pub sample_rate: u32,
     nodes: BTreeMap<AudioNodeId, GraphNode>,
     next_id: u64,
     node_limit: usize,
     edges: usize,
-    filter_tail: usize,
     closed: bool,
 }
 
@@ -444,7 +466,6 @@ impl NativeAudioGraph {
             next_id: 1,
             node_limit,
             edges: 0,
-            filter_tail: 0,
             closed: false,
         })
     }
@@ -522,6 +543,30 @@ impl NativeAudioGraph {
         )
     }
 
+    pub fn create_delay(&mut self, maximum: f64) -> Result<AudioNodeId, String> {
+        if !(maximum > 0. && maximum < 180.) {
+            return Err("Invalid maximum delay".into());
+        }
+        let id = self.alloc_node(AudioNodeKind::Delay, Some(AudioValue::new(0., 0., maximum)))?;
+        Ok(id)
+    }
+
+    pub fn delay_history_bytes(&self, id: AudioNodeId, frames: usize) -> Option<usize> {
+        let node = self.nodes.get(&id)?;
+        if node.kind != AudioNodeKind::Delay {
+            return None;
+        }
+        let blocks = node
+            .delay_blocks(self.sample_rate.into())
+            .min(frames.div_ceil(AUDIO_QUANTUM_FRAMES));
+        let width = usize::from(node.input_channels.unwrap_or(node.max_channels));
+        // The current mixed block is charged separately by the offline renderer.
+        blocks.checked_mul(
+            width * (AUDIO_QUANTUM_FRAMES * size_of::<f32>() + size_of::<Vec<f32>>())
+                + 2 * size_of::<Vec<Vec<f32>>>(),
+        )
+    }
+
     pub fn create_stereo_panner(&mut self) -> Result<AudioNodeId, String> {
         let id = self.alloc_node(
             AudioNodeKind::StereoPanner,
@@ -540,7 +585,8 @@ impl NativeAudioGraph {
         let node = self.nodes.get_mut(&id).ok_or("Audio node not found")?;
         if !matches!(
             node.kind,
-            AudioNodeKind::Gain
+            AudioNodeKind::Delay
+                | AudioNodeKind::Gain
                 | AudioNodeKind::StereoPanner
                 | AudioNodeKind::Convolver
                 | AudioNodeKind::Destination
@@ -595,7 +641,6 @@ impl NativeAudioGraph {
             }
         }
         let id = self.alloc_node(AudioNodeKind::Convolver, None)?;
-        self.filter_tail += len.saturating_sub(1);
         let node = self.nodes.get_mut(&id).unwrap();
         node.buffer_channels = impulse;
         node.max_channels = 2;
@@ -608,7 +653,10 @@ impl NativeAudioGraph {
         if !(1..=32).contains(&limit)
             || !matches!(
                 node.kind,
-                AudioNodeKind::Gain | AudioNodeKind::StereoPanner | AudioNodeKind::Convolver
+                AudioNodeKind::Delay
+                    | AudioNodeKind::Gain
+                    | AudioNodeKind::StereoPanner
+                    | AudioNodeKind::Convolver
             )
         {
             return Err("Invalid channel count limit".into());
@@ -765,7 +813,7 @@ impl NativeAudioGraph {
         to: AudioNodeId,
     ) -> Result<(), String> {
         let port = match self.nodes.get(&to).map(|n| n.kind) {
-            Some(AudioNodeKind::Gain | AudioNodeKind::StereoPanner) => 1,
+            Some(AudioNodeKind::Delay | AudioNodeKind::Gain | AudioNodeKind::StereoPanner) => 1,
             Some(AudioNodeKind::Constant) => 0,
             _ => return Err("Expected an audio parameter destination".into()),
         };
@@ -988,14 +1036,7 @@ impl NativeAudioGraph {
         // For a seek, reconstruct only the history that could affect this block.
         let offset = start_frame % AUDIO_QUANTUM_FRAMES;
         let aligned = start_frame - offset;
-        let warmup = self
-            .filter_tail
-            .div_ceil(AUDIO_QUANTUM_FRAMES)
-            .min(aligned / AUDIO_QUANTUM_FRAMES);
-        let mut stream = self.quanta_from(node_id, aligned - warmup * AUDIO_QUANTUM_FRAMES);
-        for _ in 0..warmup {
-            stream.next().unwrap()?;
-        }
+        let mut stream = self.quanta_from(node_id, aligned);
         let block = stream.next().unwrap()?;
         if offset == 0 {
             return Ok(block);
@@ -1049,21 +1090,42 @@ impl NativeAudioGraph {
                 }
             }
         }
+        // A seek needs the tails of upstream filters, including cascaded delays.
+        let warmup = if frame == 0 {
+            0
+        } else {
+            order
+                .iter()
+                .map(|(_, node)| match node.kind {
+                    AudioNodeKind::Delay => node.delay_blocks(self.sample_rate.into()),
+                    AudioNodeKind::Convolver => node.buffer_channels.first().map_or(0, |c| {
+                        c.len().saturating_sub(1).div_ceil(AUDIO_QUANTUM_FRAMES)
+                    }),
+                    _ => 0,
+                })
+                .fold(0usize, usize::saturating_add)
+                .min(frame / AUDIO_QUANTUM_FRAMES)
+        };
         let valid = !order.is_empty();
-        let mut filters = BTreeMap::new();
-        let mut waves = BTreeMap::new();
+        let mut history = RenderHistory::default();
         let mut cache = BTreeMap::new();
-        (frame..).step_by(AUDIO_QUANTUM_FRAMES).map(move |frame| {
-            for &(current, node) in &order {
-                self.render_node(current, node, frame, &mut cache, &mut filters, &mut waves);
-            }
-            if !valid {
-                return Err("Audio node not found".to_owned());
-            }
-            Ok(cache
-                .remove(&id)
-                .unwrap_or_else(|| vec![vec![0.; AUDIO_QUANTUM_FRAMES]]))
-        })
+        let mut stream = (frame - warmup * AUDIO_QUANTUM_FRAMES..)
+            .step_by(AUDIO_QUANTUM_FRAMES)
+            .map(move |frame| {
+                for &(current, node) in &order {
+                    self.render_node(current, node, frame, &mut cache, &mut history);
+                }
+                if !valid {
+                    return Err("Audio node not found".to_owned());
+                }
+                Ok(cache
+                    .remove(&id)
+                    .unwrap_or_else(|| vec![vec![0.; AUDIO_QUANTUM_FRAMES]]))
+            });
+        for _ in 0..warmup {
+            let _ = stream.next();
+        }
+        stream
     }
 
     fn render_node(
@@ -1072,8 +1134,7 @@ impl NativeAudioGraph {
         node: &GraphNode,
         start_frame: usize,
         cache: &mut BTreeMap<AudioNodeId, Vec<Vec<f32>>>,
-        filters: &mut BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
-        waves: &mut BTreeMap<AudioNodeId, (usize, Vec<f64>)>,
+        history: &mut RenderHistory,
     ) {
         use crate::channel_mix::sum;
         // An inactive buffer has one silent output channel. Leave its block
@@ -1168,7 +1229,7 @@ impl NativeAudioGraph {
                                     samples,
                                     cycles,
                                     step,
-                                    waves.entry(node_id).or_default(),
+                                    history.waves.entry(node_id).or_default(),
                                 );
                             } else {
                                 crate::periodic_wave::sinusoid(samples, cycles, step, 0., 1.);
@@ -1253,7 +1314,8 @@ impl NativeAudioGraph {
                     }
                 }
             }
-            AudioNodeKind::Gain
+            AudioNodeKind::Delay
+            | AudioNodeKind::Gain
             | AudioNodeKind::StereoPanner
             | AudioNodeKind::Destination
             | AudioNodeKind::ChannelMerger
@@ -1267,8 +1329,10 @@ impl NativeAudioGraph {
                     }
                     if node.kind == AudioNodeKind::ChannelMerger {
                         sum(src, &mut pcm[input..input + 1], node.discrete);
-                    } else if matches!(node.kind, AudioNodeKind::Gain | AudioNodeKind::StereoPanner)
-                        && input == 1
+                    } else if matches!(
+                        node.kind,
+                        AudioNodeKind::Delay | AudioNodeKind::Gain | AudioNodeKind::StereoPanner
+                    ) && input == 1
                     {
                         if modulation.is_empty() {
                             modulation = silence(1);
@@ -1277,6 +1341,20 @@ impl NativeAudioGraph {
                     } else {
                         sum(src, &mut pcm, node.discrete);
                     }
+                }
+                if node.kind == AudioNodeKind::Delay {
+                    pcm = history
+                        .delays
+                        .entry(node_id)
+                        .or_insert_with(|| crate::delay::DelayLine::new(node.delay_blocks(sr)))
+                        .render(
+                            pcm,
+                            node.parameter.as_ref().unwrap(),
+                            &modulation,
+                            start_frame,
+                            sr,
+                            node.discrete,
+                        );
                 }
                 if node.kind == AudioNodeKind::Gain {
                     let gain = node.parameter.as_ref().unwrap();
@@ -1341,7 +1419,7 @@ impl NativeAudioGraph {
                             ch.fill(0.);
                         }
                     } else {
-                        let filter = filters.entry(node_id).or_insert_with(|| {
+                        let filter = history.filters.entry(node_id).or_insert_with(|| {
                             Box::new(crate::convolution::Convolution::new(&node.buffer_channels))
                         });
                         if pcm.len() == 2 {
@@ -1352,7 +1430,11 @@ impl NativeAudioGraph {
                         let stereo =
                             node.buffer_channels.len() > 1 || start_frame < filter.stereo_until;
                         if pcm.len() == 1 {
-                            pcm.push(pcm[0].clone());
+                            pcm.push(if node.discrete && node.buffer_channels.len() == 1 {
+                                vec![0.; AUDIO_QUANTUM_FRAMES]
+                            } else {
+                                pcm[0].clone()
+                            });
                         }
                         let (l, r) = pcm.split_at_mut(1);
                         filter.process(&mut l[0], &mut r[0]);

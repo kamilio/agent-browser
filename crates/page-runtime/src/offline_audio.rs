@@ -94,8 +94,9 @@ pub(super) fn render<'js>(
                 graph.stop(id, item.get("stop")?).map_err(error)?;
                 id
             }
-            "oscillator" | "periodic" | "constant" | "gain" | "stereoPanner" => {
+            "oscillator" | "periodic" | "constant" | "delay" | "gain" | "stereoPanner" => {
                 let id = match kind.as_str() {
+                    "delay" => graph.create_delay(item.get("maximum")?),
                     "gain" => graph.create_gain(),
                     "stereoPanner" => graph.create_stereo_panner(),
                     "oscillator" => graph.create_oscillator(),
@@ -112,7 +113,7 @@ pub(super) fn render<'js>(
                     _ => graph.create_constant_source(item.get("value")?),
                 }
                 .map_err(error)?;
-                if matches!(kind.as_str(), "gain" | "stereoPanner") {
+                if matches!(kind.as_str(), "delay" | "gain" | "stereoPanner") {
                     graph
                         .set_parameter_at_time(id, item.get("value")?, 0.)
                         .map_err(error)?;
@@ -164,7 +165,7 @@ pub(super) fn render<'js>(
         };
         if matches!(
             kind.as_str(),
-            "gain" | "stereoPanner" | "convolver" | "destination"
+            "delay" | "gain" | "stereoPanner" | "convolver" | "destination"
         ) {
             graph
                 .set_input_channels(id, item.get("count")?, item.get("discrete")?)
@@ -183,13 +184,19 @@ pub(super) fn render<'js>(
             let input = edge.get(1)?;
             let output = edge.get(2)?;
             if kind == "constant"
-                || (matches!(kind.as_str(), "gain" | "stereoPanner") && input == 1)
+                || (matches!(kind.as_str(), "delay" | "gain" | "stereoPanner") && input == 1)
             {
                 graph.connect_param_output(*source, output, id)
             } else {
                 graph.connect_ports(*source, output, id, input)
             }
             .map_err(error)?;
+        }
+        if kind == "delay" {
+            remaining = graph
+                .delay_history_bytes(id, frames as usize)
+                .and_then(|bytes| remaining.checked_sub(bytes))
+                .ok_or_else(|| error("Offline delay exceeds page memory budget".into()))?;
         }
         ids.push(id);
     }

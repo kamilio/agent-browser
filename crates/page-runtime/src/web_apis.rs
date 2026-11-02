@@ -2153,14 +2153,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         #events;
         #default;
         #limit;
-        constructor(key, value, context, limit) {
+        #minimum;
+        constructor(key, value, context, limit, minimum) {
             if (key !== audioParamKey) throw new TypeError('Illegal constructor');
             this.#value = this.#default = value;
             this.#limit = limit;
+            this.#minimum = minimum ?? -(limit ?? 3.4028234663852886e38);
             this.#context = context;
         }
         get defaultValue() { return this.#default; }
-        get minValue() { return -(this.#limit ?? 3.4028234663852886e38); }
+        get minValue() { return this.#minimum; }
         get maxValue() { return this.#limit ?? 3.4028234663852886e38; }
         get value() {
             let value = this.#value;
@@ -2169,7 +2171,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 for (let i = this.#events.length - 1; i >= 0; i--)
                     if (this.#events[i][0] <= now) { value = this.#events[i][1]; break; }
             }
-            return this.#limit === undefined ? value : Math.max(-this.#limit, Math.min(this.#limit, value));
+            return this.#limit === undefined ? value : Math.max(this.#minimum, Math.min(this.#limit, value));
         }
         set value(v) {
             if (this.#events) this.setValueAtTime(v, this.#context.currentTime);
@@ -2210,6 +2212,27 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.AudioParam = AudioParam;
 
+    let delayMaximum;
+    class DelayNode extends AudioNode {
+        #delay;
+        #maximum;
+        static { delayMaximum = node => node.#maximum; }
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context, options);
+            const {delayTime = 0, maxDelayTime = 1} = options ?? {};
+            const value = audioDouble(Math.fround(delayTime));
+            this.#maximum = audioDouble(maxDelayTime);
+            if (this.#maximum <= 0 || this.#maximum >= 180)
+                throw new DOMException('Maximum delay must be between zero and 180 seconds', 'NotSupportedError');
+            this.#delay = new AudioParam(audioParamKey, 0, context, Math.fround(this.#maximum), 0);
+            this.#delay.value = value;
+        }
+        get delayTime() { return this.#delay; }
+        get numberOfInputs() { return 1; }
+        get numberOfOutputs() { return 1; }
+    }
+    globalThis.DelayNode = DelayNode;
     class GainNode extends AudioNode {
         #gain;
         constructor(context, options) {
@@ -2659,13 +2682,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const tones = [];
         let hasAnyOscillator = false;
         let hasOtherActiveSource = false;
-        const mediaDestNodes = new Set();
+        let mediaDestNodes;
         if (globalThis.document && typeof globalThis.document.querySelectorAll === 'function') {
             for (const el of globalThis.document.querySelectorAll('audio,video')) {
                 if (el && el.srcObject && typeof el.srcObject.getAudioTracks === 'function') {
                     for (const t of el.srcObject.getAudioTracks()) {
                         if (t && t.readyState === 'live' && t._destNode) {
-                            mediaDestNodes.add(t._destNode);
+                            (mediaDestNodes ??= new Set()).add(t._destNode);
                         }
                     }
                 }
@@ -2679,12 +2702,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (ctx._oscillators?.size) {
                 const visited = new Set();
                 const walk = (curr, currentGain) => {
-                    if (visited.has(curr)) return 0;
                     if (curr === ctx.destination) return currentGain;
+                    if (visited.has(curr)) return 0;
                     const gain = curr.gain?.value;
                     let nextGain = typeof gain === 'number' ? currentGain * gain : currentGain;
                     if (curr._isChannelMerger && curr.numberOfInputs > 1) nextGain /= curr.numberOfInputs;
-                    let sum = mediaDestNodes.has(curr) ? nextGain : 0;
+                    let sum = mediaDestNodes?.has(curr) ? nextGain : 0;
                     visited.add(curr);
                     for (const out of curr._outputs ?? []) sum += walk(out, nextGain);
                     visited.delete(curr);
@@ -2850,6 +2873,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             node.release = { value: 0.25, setValueAtTime(v) { this.value = v; } };
             return node;
         }
+        createDelay(maxDelayTime = 1) { return new DelayNode(this, {maxDelayTime}); }
         createStereoPanner() { return new StereoPannerNode(this); }
         createPeriodicWave(real, imag, constraints = {}) {
             if (!isAudioContext(this)) throw new TypeError('Expected an audio context');
@@ -3014,6 +3038,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         if (node instanceof GainNode) {
                             addInputs(node.gain, 1);
                             description = {kind:'gain', inputs, ...parameterTimeline(node.gain)};
+                        } else if (node instanceof DelayNode) {
+                            addInputs(node.delayTime, 1);
+                            description = {kind:'delay', inputs, maximum:delayMaximum(node), ...parameterTimeline(node.delayTime)};
                         } else if (node instanceof StereoPannerNode) {
                             addInputs(node.pan, 1);
                             description = {kind:'stereoPanner', inputs, ...parameterTimeline(node.pan)};

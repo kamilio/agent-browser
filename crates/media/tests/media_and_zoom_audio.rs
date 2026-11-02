@@ -263,3 +263,22 @@ fn exact_and_fractional_buffer_starts_survive_silent_quanta() {
         assert_eq!(blocks.next().unwrap().unwrap(), vec![vec![0.; 128]]);
     }
 }
+
+#[test]
+fn seeking_into_cascaded_delays_preserves_fractional_impulse_tails() {
+    use agent_browser_media::NativeAudioGraph;
+    let mut graph = NativeAudioGraph::new(8192).unwrap();
+    let source = graph.create_buffer_source().unwrap();
+    graph.set_buffer(source, vec![vec![1.0]], 8192).unwrap();
+    graph.start(source, 0., 0., None).unwrap();
+    let mut output = source;
+    for frames in [154.5, 190.0] {
+        let delay = graph.create_delay(179.).unwrap();
+        graph.set_parameter_at_time(delay, frames / 8192., 0.).unwrap();
+        graph.connect(output, delay).unwrap();
+        output = delay;
+    }
+    let [left, right] = graph.render_quantum(output, 341).unwrap();
+    assert_eq!(&left[..7], &[0., 0., 0., 0.5, 0.5, 0., 0.]);
+    assert_eq!(left, right);
+}

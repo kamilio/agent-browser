@@ -2,6 +2,7 @@ pub mod audio_graph;
 pub mod audio_hub;
 mod channel_mix;
 mod convolution;
+mod delay;
 mod periodic_wave;
 pub mod mp4;
 pub mod wasm_and_worker;
