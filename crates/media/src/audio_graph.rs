@@ -4,12 +4,43 @@ pub const MAX_AUTOMATION_EVENTS: usize = 512;
 const MAX_SHARED_AUDIO_QUEUE_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Automation {
+    Step,
+    Linear,
+    Exponential,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct AutomationEvent {
+    kind: Automation,
     time: f64,
     value: f64,
     integral: f64,
 }
 
+impl AutomationEvent {
+    fn area(self, end: Self, time: f64) -> f64 {
+        let dt = time - self.time;
+        if dt == 0. {
+            return 0.;
+        }
+        let mean = match end.kind {
+            Automation::Linear => {
+                self.value + (end.value - self.value) * 0.5 * (dt / (end.time - self.time))
+            }
+            Automation::Exponential if self.value * end.value > 0. && self.value != end.value => {
+                let x = (end.value / self.value).ln() * (dt / (end.time - self.time));
+                if x == 0. {
+                    self.value
+                } else {
+                    self.value * x.exp_m1() / x
+                }
+            }
+            _ => self.value,
+        };
+        dt * mean
+    }
+}
 #[derive(Clone, Debug)]
 pub struct AudioValue {
     min: f64,
@@ -24,6 +55,7 @@ impl AudioValue {
             min,
             max,
             events: vec![AutomationEvent {
+                kind: Automation::Step,
                 time: 0.0,
                 value: clamped,
                 integral: 0.0,
@@ -32,41 +64,68 @@ impl AudioValue {
     }
 
     pub fn set(&mut self, value: f64, time: f64) -> Result<(), String> {
-        if !value.is_finite() || !time.is_finite() || time < 0.0 {
-            return Err("Invalid AudioValue parameter or time".to_owned());
+        if !value.is_finite() {
+            return Err("Invalid audio parameter".into());
         }
-        let selected = value.clamp(self.min, self.max);
-        if let Some(existing) = self
-            .events
-            .iter_mut()
-            .find(|e| (e.time - time).abs() < f64::EPSILON)
+        self.schedule(value.clamp(self.min, self.max), time, Automation::Step)
+    }
+
+    pub fn schedule(&mut self, value: f64, time: f64, kind: Automation) -> Result<(), String> {
+        if !value.is_finite()
+            || !time.is_finite()
+            || time < 0.0
+            || (kind == Automation::Exponential && value == 0.)
         {
-            existing.value = selected;
+            return Err("Invalid AudioValue parameter or time".into());
+        }
+        let i = self.events.partition_point(|e| e.time <= time);
+        let event = AutomationEvent {
+            time,
+            value,
+            kind,
+            integral: 0.,
+        };
+        let pos = if i > 0
+            && kind == Automation::Step
+            && self.events[i - 1].time == time
+            && self.events[i - 1].kind == kind
+        {
+            self.events[i - 1] = event;
+            i - 1
         } else {
             if self.events.len() >= MAX_AUTOMATION_EVENTS {
-                return Err("Audio automation event limit exceeded".to_owned());
+                return Err("Audio automation event limit exceeded".into());
             }
-            self.events.push(AutomationEvent {
-                time,
-                value: selected,
-                integral: 0.0,
-            });
-            self.events.sort_by(|a, b| {
-                a.time
-                    .partial_cmp(&b.time)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-        }
-        for i in 1..self.events.len() {
-            let prev = self.events[i - 1];
-            let dt = self.events[i].time - prev.time;
-            self.events[i].integral = prev.integral + dt * prev.value;
+            self.events.insert(i, event);
+            i
+        };
+        for k in pos.max(1)..self.events.len() {
+            let prev = self.events[k - 1];
+            let end = self.events[k];
+            self.events[k].integral = prev.integral + prev.area(end, end.time);
         }
         Ok(())
     }
 
     pub fn at(&self, time: f64) -> f64 {
-        self.find_event(time).value
+        if self.events.len() == 1 {
+            return self.events[0].value;
+        }
+        let i = self.find_event(time);
+        let prev = self.events[i];
+        match self.events.get(i + 1) {
+            Some(next) if next.kind != Automation::Step && time > prev.time => {
+                let t = (time - prev.time) / (next.time - prev.time);
+                match next.kind {
+                    Automation::Linear => prev.value + (next.value - prev.value) * t,
+                    Automation::Exponential if prev.value * next.value > 0. => {
+                        prev.value * (next.value / prev.value).powf(t)
+                    }
+                    _ => prev.value,
+                }
+            }
+            _ => prev.value,
+        }
     }
 
     pub(crate) fn modulated_at(&self, time: f64, input: f32, default: f32) -> f32 {
@@ -79,21 +138,27 @@ impl AudioValue {
     }
 
     pub fn integral(&self, time: f64) -> f64 {
-        let ev = self.find_event(time);
-        ev.integral + (time - ev.time) * ev.value
+        let i = self.find_event(time);
+        let ev = self.events[i];
+        ev.integral
+            + self
+                .events
+                .get(i + 1)
+                .map_or_else(|| (time - ev.time) * ev.value, |next| ev.area(*next, time))
     }
 
     pub fn release(&mut self, time: f64) {
         let val = self.at(time);
         let integ = self.integral(time);
         self.events = vec![AutomationEvent {
+            kind: Automation::Step,
             time,
             value: val,
             integral: integ,
         }];
     }
 
-    fn find_event(&self, time: f64) -> AutomationEvent {
+    fn find_event(&self, time: f64) -> usize {
         let mut low = 0usize;
         let mut high = self.events.len();
         while low + 1 < high {
@@ -104,7 +169,7 @@ impl AudioValue {
                 high = mid;
             }
         }
-        self.events[low]
+        low
     }
 }
 
@@ -410,6 +475,7 @@ struct GraphNode {
     kind: AudioNodeKind,
     inputs: BTreeSet<(AudioNodeId, usize, usize)>,
     parameter: Option<AudioValue>,
+    pitch: Option<Box<[AudioValue; 2]>>,
     oversample: u8,
     wave: Option<Box<crate::periodic_wave::PeriodicWave>>,
     started: Option<f64>,
@@ -442,6 +508,7 @@ impl GraphNode {
 #[derive(Default)]
 struct RenderHistory {
     filters: BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
+    oscillator_phase: BTreeMap<AudioNodeId, f64>,
     waves: BTreeMap<AudioNodeId, (usize, Vec<f64>)>,
     biquad: BTreeMap<AudioNodeId, Vec<[f64; 4]>>,
     iir: BTreeMap<AudioNodeId, Vec<Vec<f64>>>,
@@ -458,6 +525,18 @@ pub struct NativeAudioGraph {
     node_limit: usize,
     edges: usize,
     closed: bool,
+}
+
+fn compound_rate(rate: &AudioValue, detune: &AudioValue, time: f64) -> f64 {
+    let r = f64::from(rate.at(time) as f32);
+    let d = f64::from(detune.at(time) as f32);
+    if r == 0. {
+        0.
+    } else if d == 0. {
+        r
+    } else {
+        (r * 2.0_f64.powf(d / 1200.)).clamp(f32::MIN.into(), f32::MAX.into())
+    }
 }
 
 impl NativeAudioGraph {
@@ -500,6 +579,7 @@ impl NativeAudioGraph {
                 kind,
                 inputs: BTreeSet::new(),
                 parameter: param,
+                pitch: None,
                 wave: None,
                 oversample: 1,
                 started: None,
@@ -534,6 +614,18 @@ impl NativeAudioGraph {
             AudioNodeKind::Oscillator,
             Some(AudioValue::new(440.0, -half, half)),
         )
+    }
+
+    pub fn set_oscillator_pitch(
+        &mut self,
+        id: AudioNodeId,
+        pitch: [AudioValue; 2],
+    ) -> Result<(), String> {
+        if self.nodes.get(&id).map(|n| n.kind) != Some(AudioNodeKind::Oscillator) {
+            return Err("Expected oscillator".into());
+        }
+        self.nodes.get_mut(&id).unwrap().pitch = Some(Box::new(pitch));
+        Ok(())
     }
 
     pub fn create_periodic_oscillator(
@@ -791,15 +883,14 @@ impl NativeAudioGraph {
         value: f64,
         time: f64,
     ) -> Result<(), String> {
-        let node = self
-            .nodes
-            .get_mut(&node_id)
-            .ok_or_else(|| "Audio node not found".to_owned())?;
-        let param = node
-            .parameter
-            .as_mut()
-            .ok_or_else(|| "Audio node has no parameter".to_owned())?;
-        param.set(value, time)
+        self.parameter_mut(node_id)?.set(value, time)
+    }
+
+    pub fn parameter_mut(&mut self, id: AudioNodeId) -> Result<&mut AudioValue, String> {
+        self.nodes
+            .get_mut(&id)
+            .and_then(|n| n.parameter.as_mut())
+            .ok_or_else(|| "Audio node has no parameter".into())
     }
 
     pub fn set_buffer(
@@ -1007,16 +1098,69 @@ impl NativeAudioGraph {
         rates: &[(f64, f64)],
         loop_points: Option<(f64, f64)>,
     ) -> Result<(), String> {
-        let node = self.nodes.get_mut(&id).ok_or("Audio node not found")?;
-        if node.kind != AudioNodeKind::Buffer || node.started.is_some() {
-            return Err("Audio source already started or invalid source".into());
-        }
         if rates.first().map(|r| r.0) != Some(0.0)
             || rates.len() > MAX_AUTOMATION_EVENTS
             || rates.iter().any(|&(t, r)| !t.is_finite() || !r.is_finite())
             || rates.windows(2).any(|r| r[0].0 > r[1].0)
         {
             return Err("Invalid audio playback timeline".into());
+        }
+        self.start_buffer_segments(
+            id,
+            when,
+            offset,
+            duration,
+            rates.iter().copied(),
+            loop_points,
+        )
+    }
+
+    pub fn start_ramped_buffer(
+        &mut self,
+        id: AudioNodeId,
+        when: f64,
+        offset: f64,
+        duration: Option<f64>,
+        pitch: [AudioValue; 2],
+        loop_points: Option<(f64, f64)>,
+        frames: u32,
+    ) -> Result<(), String> {
+        let sr = f64::from(self.sample_rate);
+        let rate_at = |frame: u32| compound_rate(&pitch[0], &pitch[1], f64::from(frame) / sr);
+        let mut previous = None;
+        let last = pitch
+            .iter()
+            .map(|p| p.events.last().unwrap().time)
+            .fold(0., f64::max);
+        let quantum = AUDIO_QUANTUM_FRAMES as u32;
+        let last_block = (first_frame(last, sr / f64::from(quantum)) as u32)
+            .min(frames.saturating_sub(1) / quantum);
+        let changes = (0..=last_block * quantum)
+            .step_by(AUDIO_QUANTUM_FRAMES)
+            .filter_map(|frame| {
+                let value = rate_at(frame);
+                if previous == Some(value) {
+                    None
+                } else {
+                    previous = Some(value);
+                    Some((f64::from(frame) / sr, value))
+                }
+            });
+        self.start_buffer_segments(id, when, offset, duration, changes, loop_points)
+    }
+
+    fn start_buffer_segments(
+        &mut self,
+        id: AudioNodeId,
+        when: f64,
+        offset: f64,
+        duration: Option<f64>,
+        rates: impl Iterator<Item = (f64, f64)>,
+        loop_points: Option<(f64, f64)>,
+    ) -> Result<(), String> {
+        let node = self.nodes.get_mut(&id).ok_or("Audio node not found")?;
+        if node.kind != AudioNodeKind::Buffer || node.started.is_some() {
+            return Err("Audio source already started or invalid source".into());
         }
         let sr = f64::from(self.sample_rate);
         let buf_sr = f64::from(node.buffer_sample_rate);
@@ -1044,9 +1188,10 @@ impl NativeAudioGraph {
             frame = nearest;
         }
         let quantum = AUDIO_QUANTUM_FRAMES as f64;
-        for (i, &(_, rate)) in rates.iter().enumerate() {
+        let mut rates = rates.peekable();
+        while let Some((_, rate)) = rates.next() {
             let until = rates
-                .get(i + 1)
+                .peek()
                 .map_or(f64::INFINITY, |r| first_frame(r.0, sr / quantum) * quantum);
             if until <= frame {
                 continue;
@@ -1187,6 +1332,9 @@ impl NativeAudioGraph {
                     {
                         1
                     }
+                    AudioNodeKind::Oscillator if node.pitch.is_some() => {
+                        frame / AUDIO_QUANTUM_FRAMES
+                    }
                     AudioNodeKind::BiquadFilter => frame / AUDIO_QUANTUM_FRAMES,
                     AudioNodeKind::IirFilter => {
                         let taps = &self.iir_taps[&current];
@@ -1321,7 +1469,6 @@ impl NativeAudioGraph {
             }
             AudioNodeKind::Oscillator => {
                 if let (Some(started), Some(param)) = (node.started, node.parameter.as_ref()) {
-                    let phase0 = param.integral(started);
                     let local_frame = |time| {
                         (first_frame(time, sr) as usize)
                             .saturating_sub(start_frame)
@@ -1329,35 +1476,67 @@ impl NativeAudioGraph {
                     };
                     let mut i = local_frame(started);
                     let stop = local_frame(node.stopped);
-                    let mut part = param
-                        .events
-                        .partition_point(|event| event.time <= (start_frame + i) as f64 / sr)
-                        .saturating_sub(1);
-                    while i < stop {
-                        let event = param.events[part];
-                        part += 1;
-                        let until = param
-                            .events
-                            .get(part)
-                            .map_or(stop, |event| local_frame(event.time).min(stop));
-                        if event.value.abs() < sr / 2. && i < until {
-                            let time = (start_frame + i) as f64 / sr;
-                            let cycles =
-                                event.integral + (time - event.time) * event.value - phase0;
-                            let step = event.value / sr;
-                            let samples = &mut pcm[0][i..until];
-                            if let Some(wave) = &node.wave {
-                                wave.render(
-                                    samples,
-                                    cycles,
-                                    step,
-                                    history.waves.entry(node_id).or_default(),
-                                );
-                            } else {
-                                crate::periodic_wave::sinusoid(samples, cycles, step, 0., 1.);
+                    if let Some([frequency, detune]) = node.pitch.as_deref() {
+                        if i < stop {
+                            let phase =
+                                history.oscillator_phase.entry(node_id).or_insert_with(|| {
+                                    let time = (start_frame + i) as f64 / sr;
+                                    (time - started)
+                                        * compound_rate(frequency, detune, time)
+                                            .clamp(-sr / 2., sr / 2.)
+                                });
+                            for j in i..stop {
+                                let t = (start_frame + j) as f64 / sr;
+                                let step = compound_rate(frequency, detune, t)
+                                    .clamp(-sr / 2., sr / 2.)
+                                    / sr;
+                                if step.abs() < 0.5 {
+                                    if let Some(wave) = &node.wave {
+                                        wave.render(
+                                            &mut pcm[0][j..=j],
+                                            *phase,
+                                            step,
+                                            history.waves.entry(node_id).or_default(),
+                                        );
+                                    } else {
+                                        pcm[0][j] = (*phase * std::f64::consts::TAU).sin() as f32;
+                                    }
+                                }
+                                *phase += step;
                             }
                         }
-                        i = until;
+                    } else {
+                        let phase0 = param.integral(started);
+                        let mut part = param
+                            .events
+                            .partition_point(|event| event.time <= (start_frame + i) as f64 / sr)
+                            .saturating_sub(1);
+                        while i < stop {
+                            let event = param.events[part];
+                            part += 1;
+                            let until = param
+                                .events
+                                .get(part)
+                                .map_or(stop, |event| local_frame(event.time).min(stop));
+                            if event.value.abs() < sr / 2. && i < until {
+                                let time = (start_frame + i) as f64 / sr;
+                                let cycles =
+                                    event.integral + (time - event.time) * event.value - phase0;
+                                let step = event.value / sr;
+                                let samples = &mut pcm[0][i..until];
+                                if let Some(wave) = &node.wave {
+                                    wave.render(
+                                        samples,
+                                        cycles,
+                                        step,
+                                        history.waves.entry(node_id).or_default(),
+                                    );
+                                } else {
+                                    crate::periodic_wave::sinusoid(samples, cycles, step, 0., 1.);
+                                }
+                            }
+                            i = until;
+                        }
                     }
                 }
             }

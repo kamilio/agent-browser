@@ -350,3 +350,19 @@ fn biquad_seek_keeps_the_stereo_tail_after_an_impulse() {
         assert_eq!(r, -0.5 * l);
     }
 }
+
+#[test]
+fn coincident_ramp_and_step_preserve_the_interval_before_the_step() {
+    use agent_browser_media::{AudioValue, audio_graph::Automation};
+    let mut p = AudioValue::new(1., -10., 10.);
+    p.schedule(4., 2., Automation::Exponential).unwrap();
+    p.set(-2., 2.).unwrap();
+    p.schedule(2., 4., Automation::Linear).unwrap();
+    assert_eq!(p.at(1.), 2.);
+    assert_eq!(p.at(2.), -2.);
+    assert_eq!(p.at(3.), 0.);
+    let area = 3. / 2_f64.ln();
+    assert!((p.integral(2.) - area).abs() < 1e-12);
+    assert!((p.integral(3.) - (area - 1.)).abs() < 1e-12);
+    assert!((p.integral(4.) - area).abs() < 1e-12);
+}

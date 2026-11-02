@@ -1157,3 +1157,67 @@ fn tone_capture_respects_biquad_gain_at_each_oscillator_frequency() {
         Duration::from_secs(2),
     ).unwrap();
 }
+
+#[test]
+fn oscillator_ramps_sample_frequency_and_detune_before_accumulating_phase() {
+    let mut page = page();
+    page.evaluate(r#"
+        const rate=8192, c=new OfflineAudioContext(1,385,rate);
+        const o=new OscillatorNode(c,{frequency:128});
+        o.frequency.linearRampToValueAtTime(256,256/rate);
+        o.detune.setValueAtTime(-1200,0);
+        o.detune.linearRampToValueAtTime(0,256/rate);
+        o.connect(c.destination); o.start();
+        c.startRendering().then(buf=>{
+            const data=buf.getChannelData(0); let phase=0;
+            for(let i=0;i<data.length;i++){
+                if(Math.abs(data[i]-Math.sin(2*Math.PI*phase))>1e-6) throw Error('phase at '+i);
+                const t=Math.min(1,i/256);
+                phase+=(128+128*t)*2**(t-1)/rate;
+            }
+        }).then(()=>globalThis.result='ok',e=>globalThis.result=String(e));
+    "#,"pitch-ramp.js",Duration::from_secs(2)).unwrap();
+    assert_eq!(page.evaluate_to_string("result","result.js",Duration::from_secs(2)).unwrap(),"ok");
+}
+
+#[test]
+fn buffer_pitch_ramps_sample_each_quantum_and_keep_the_completion_frame() {
+    let mut page = page();
+    page.evaluate(r#"
+        const rate=8192, c=new OfflineAudioContext(1,515,rate), b=c.createBuffer(1,1000,rate);
+        const data=b.getChannelData(0); for(let i=0;i<data.length;i++) data[i]=i;
+        const s=new AudioBufferSourceNode(c,{buffer:b});
+        s.playbackRate.exponentialRampToValueAtTime(4,256/rate);
+        s.detune.setValueAtTime(-1200,384/rate);
+        s.connect(c.destination); s.start();
+        c.startRendering().then(buf=>{
+            let p=0;
+            for(const [i,v] of buf.getChannelData(0).entries()){
+                if(v!==(p<1000?p:0)) throw Error('buffer at '+i+' got '+v+' vs '+p);
+                p+=i<128?1:i<256?2:i<384?4:2;
+            }
+        }).then(()=>globalThis.result='ok',e=>globalThis.result=String(e));
+    "#,"buffer-ramp.js",Duration::from_secs(2)).unwrap();
+    assert_eq!(page.evaluate_to_string("result","result.js",Duration::from_secs(2)).unwrap(),"ok");
+}
+
+#[test]
+fn tone_capture_reads_ramped_pitch_and_gain_at_the_current_time() {
+    let mut page = page();
+    page.evaluate(r#"
+        const c = new AudioContext(), o = new OscillatorNode(c, {frequency:128});
+        const g = new GainNode(c, {gain:0.25});
+        let now=1;
+        Object.defineProperty(c,'currentTime',{get:()=>now});
+        o.connect(g).connect(c.destination); o.start();
+        o.frequency.setValueAtTime(1024,4);
+        o.frequency.exponentialRampToValueAtTime(512,3);
+        g.gain.linearRampToValueAtTime(0.75,3);
+        g.gain.setValueAtTime(0,3);
+        now=2;
+        const t=__getActiveWebAudioTones()[0];
+        if(t.freq!==256 || t.amp!==0.5) throw Error(JSON.stringify(t));
+        now=3;
+        if(__getActiveWebAudioTones()[0].amp!==0) throw Error('step lost at ramp endpoint');
+    "#,"capture-ramp.js",Duration::from_secs(2)).unwrap();
+}

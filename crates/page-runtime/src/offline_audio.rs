@@ -18,6 +18,61 @@ pub(super) fn biquad_coefficients(
         .to_vec())
 }
 
+fn automation(
+    ctx: &Ctx,
+    param: &mut agent_browser_media::AudioValue,
+    events: Array,
+    remaining: &mut usize,
+) -> Result<()> {
+    use agent_browser_media::audio_graph::{Automation, MAX_AUTOMATION_EVENTS};
+    if events.len() > MAX_AUTOMATION_EVENTS {
+        return Err(Exception::throw_message(
+            ctx,
+            "Audio automation event limit exceeded",
+        ));
+    }
+    // Allow for the native event vector's spare capacity.
+    *remaining = remaining
+        .checked_sub((1 + events.len()) * 64)
+        .ok_or_else(|| {
+            Exception::throw_message(ctx, "Offline automation exceeds page memory budget")
+        })?;
+    for event in events.iter::<Array>() {
+        let e = event?;
+        let kind = match e.get::<Option<u8>>(2)? {
+            None | Some(0) => Automation::Step,
+            Some(1) => Automation::Linear,
+            Some(2) => Automation::Exponential,
+            _ => return Err(Exception::throw_message(ctx, "Invalid automation event")),
+        };
+        param
+            .schedule(e.get(1)?, e.get(0)?, kind)
+            .map_err(|e| Exception::throw_message(ctx, &e))?;
+    }
+    Ok(())
+}
+
+fn pitch_automation(
+    ctx: &Ctx,
+    params: Array,
+    remaining: &mut usize,
+) -> Result<[agent_browser_media::AudioValue; 2]> {
+    if params.len() != 2 {
+        return Err(Exception::throw_message(
+            ctx,
+            "Expected rate and detune parameters",
+        ));
+    }
+    let read = |index, remaining: &mut usize| -> Result<_> {
+        let p: Object = params.get(index)?;
+        let mut v =
+            agent_browser_media::AudioValue::new(p.get("value")?, f32::MIN.into(), f32::MAX.into());
+        automation(ctx, &mut v, p.get("events")?, remaining)?;
+        Ok(v)
+    };
+    Ok([read(0, remaining)?, read(1, remaining)?])
+}
+
 pub(super) fn render<'js>(
     ctx: Ctx<'js>,
     rate: u32,
@@ -87,30 +142,38 @@ pub(super) fn render<'js>(
                         .set_buffer(id, pcm, item.get("rate")?)
                         .map_err(error)?;
                 }
-                let timeline: Array = item.get("rates")?;
-                if timeline.len() > agent_browser_media::audio_graph::MAX_AUTOMATION_EVENTS {
-                    return Err(error("Audio automation event limit exceeded".into()));
-                }
-                let mut rates = Vec::with_capacity(timeline.len());
-                for event in timeline.iter::<Array>() {
-                    let event = event?;
-                    rates.push((event.get(0)?, event.get(1)?));
-                }
                 let region = if item.get("loop")? {
                     Some((item.get("loopStart")?, item.get("loopEnd")?))
                 } else {
                     None
                 };
-                graph
-                    .start_buffer(
-                        id,
-                        item.get("when")?,
-                        item.get("offset")?,
-                        item.get("duration")?,
-                        &rates,
-                        region,
-                    )
-                    .map_err(error)?;
+                let when = item.get("when")?;
+                let offset = item.get("offset")?;
+                let duration = item.get("duration")?;
+                if let Some(pitch) = item.get::<_, Option<Array>>("pitch")? {
+                    let params = pitch_automation(&ctx, pitch, &mut remaining)?;
+                    remaining = remaining
+                        .checked_sub((frames as usize).div_ceil(AUDIO_QUANTUM_FRAMES) * 48)
+                        .ok_or_else(|| {
+                            error("Offline buffer rate timeline exceeds page budget".into())
+                        })?;
+                    graph
+                        .start_ramped_buffer(id, when, offset, duration, params, region, frames)
+                        .map_err(error)?;
+                } else {
+                    let timeline: Array = item.get("rates")?;
+                    if timeline.len() > agent_browser_media::audio_graph::MAX_AUTOMATION_EVENTS {
+                        return Err(error("Audio automation event limit exceeded".into()));
+                    }
+                    let mut rates = Vec::with_capacity(timeline.len());
+                    for event in timeline.iter::<Array>() {
+                        let event = event?;
+                        rates.push((event.get(0)?, event.get(1)?));
+                    }
+                    graph
+                        .start_buffer(id, when, offset, duration, &rates, region)
+                        .map_err(error)?;
+                }
                 graph.stop(id, item.get("stop")?).map_err(error)?;
                 id
             }
@@ -135,18 +198,21 @@ pub(super) fn render<'js>(
                 .map_err(error)?;
                 if matches!(kind.as_str(), "delay" | "gain" | "stereoPanner") {
                     graph
-                        .set_parameter_at_time(id, item.get("value")?, 0.)
+                        .parameter_mut(id)
+                        .map_err(error)?
+                        .schedule(
+                            item.get("value")?,
+                            0.,
+                            agent_browser_media::audio_graph::Automation::Step,
+                        )
                         .map_err(error)?;
                 }
-                let events: Array = item.get("events")?;
-                if events.len() > agent_browser_media::audio_graph::MAX_AUTOMATION_EVENTS {
-                    return Err(error("Audio automation event limit exceeded".into()));
-                }
-                for event in events.iter::<Array>() {
-                    let event = event?;
-                    graph
-                        .set_parameter_at_time(id, event.get(1)?, event.get(0)?)
-                        .map_err(error)?;
+                if let Some(pitch) = item.get::<_, Option<Array>>("pitch")? {
+                    let params = pitch_automation(&ctx, pitch, &mut remaining)?;
+                    graph.set_oscillator_pitch(id, params).map_err(error)?;
+                } else {
+                    let param = graph.parameter_mut(id).map_err(error)?;
+                    automation(&ctx, param, item.get("events")?, &mut remaining)?;
                 }
                 if matches!(kind.as_str(), "constant" | "oscillator" | "periodic")
                     && let Some(when) = item.get::<_, Option<f64>>("when")?
@@ -189,21 +255,12 @@ pub(super) fn render<'js>(
                 if params.len() != 4 {
                     return Err(error("Expected four biquad parameters".into()));
                 }
-                let mut cost =
-                    32 * size_of::<[f64; 4]>() + 4 * AUDIO_QUANTUM_FRAMES * size_of::<f32>();
+                let cost = 32 * size_of::<[f64; 4]>() + 4 * AUDIO_QUANTUM_FRAMES * size_of::<f32>();
                 for (index, param) in params.iter::<Object>().enumerate() {
                     let param = param?;
-                    let timeline: Array = param.get("events")?;
-                    if timeline.len() > agent_browser_media::audio_graph::MAX_AUTOMATION_EVENTS {
-                        return Err(error("Audio automation event limit exceeded".into()));
-                    }
-                    cost += (1 + timeline.len()) * 3 * size_of::<f64>();
                     let dest = graph.biquad_parameter(id, index).map_err(error)?;
                     dest.set(param.get("value")?, 0.).map_err(error)?;
-                    for event in timeline.iter::<Array>() {
-                        let e = event?;
-                        dest.set(e.get(1)?, e.get(0)?).map_err(error)?;
-                    }
+                    automation(&ctx, dest, param.get("events")?, &mut remaining)?;
                 }
                 remaining = remaining
                     .checked_sub(cost)

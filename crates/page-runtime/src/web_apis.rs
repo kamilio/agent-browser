@@ -2172,36 +2172,52 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this.#events) this.setValueAtTime(v, this.#context.currentTime);
             else this.#value = audioDouble(Math.fround(v));
         }
-        setValueAtTime(v, time) {
+        setValueAtTime(v, time) { return this.#schedule(v, time, 0); }
+        linearRampToValueAtTime(v, time) { return this.#schedule(v, time, 1); }
+        exponentialRampToValueAtTime(v, time) { return this.#schedule(v, time, 2); }
+        #schedule(v, time, ramp) {
             v = audioDouble(Math.fround(v));
             time = audioDouble(time);
-            if (time < 0) throw new RangeError('Negative automation time');
-            time = Math.max(this.#context.currentTime, time);
+            if (time < 0 || (ramp === 2 && v === 0)) throw new RangeError('Invalid automation time or ramp endpoint');
+            const now = this.#context.currentTime;
+            time = Math.max(now, time);
             const events = this.#events ??= [];
             let i = events.length;
             while (i && events[i - 1][0] > time) i--;
-            if (i && events[i - 1][0] === time) events[i - 1][1] = v;
-            else events.splice(i, 0, [time, v]);
+            if (ramp && !i) {
+                events.unshift([now, this.#value, 0]);
+                i++;
+            }
+            // Adjacent steps at the same time are equivalent to their last
+            // value. A ramp ending there still determines the preceding samples.
+            if (!ramp && i && events[i-1][0] === time && !events[i-1][2]) events[i-1][1] = v;
+            else events.splice(i, 0, [time, v, ramp]);
             return this;
         }
         static {
-            intrinsicAudioValue = param => {
-                let value = param.#value;
-                if (param.#events) {
-                    const now = param.#context.currentTime;
-                    for (let i = param.#events.length - 1; i >= 0; i--)
-                        if (param.#events[i][0] <= now) { value = param.#events[i][1]; break; }
-                }
-                return value;
+            intrinsicAudioValue = (param, now = param.#context.currentTime) => {
+                const events = param.#events;
+                if (!events) return param.#value;
+                let i = events.length;
+                while (i && events[i-1][0] > now) i--;
+                if (!i) return param.#value;
+                const [start, value] = events[i-1], next = events[i];
+                if (!next?.[2] || now === start) return value;
+                const t = (now-start)/(next[0]-start);
+                if (next[2] === 1) return Math.fround(value+(next[1]-value)*t);
+                return value*next[1] > 0 ? Math.fround(value*(next[1]/value)**t) : value;
             };
             paramContext = param => param.#context;
             parameterTimeline = param => ({value:param.#value, events:param.#events ?? []});
             effectiveRates = (rate, detune) => {
                 const a = rate.#events, b = detune.#events;
+                if (a?.some(e => e[2]) || b?.some(e => e[2]))
+                    return {pitch:[parameterTimeline(rate),parameterTimeline(detune)]};
                 let r = rate.#value, d = detune.#value, i = 0, j = 0;
-                const effective = () => rate.#limit === undefined ? r * 2 ** (d / 1200) :
-                    Math.max(-rate.#limit, Math.min(rate.#limit, r)) *
-                    2 ** (Math.max(-detune.#limit, Math.min(detune.#limit, d)) / 1200);
+                const effective = () => {
+                    const limit = rate.#limit ?? 3.4028234663852886e38;
+                    return r === 0 ? 0 : Math.max(-limit, Math.min(limit, r * 2 ** (d / 1200)));
+                };
                 const result = [[0, effective()]];
                 while (i < (a?.length ?? 0) || j < (b?.length ?? 0)) {
                     const time = Math.min(a?.[i]?.[0] ?? Infinity, b?.[j]?.[0] ?? Infinity);
@@ -2210,7 +2226,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     if (time === 0) result[0][1] = effective();
                     else result.push([time, effective()]);
                 }
-                return result;
+                return {rates:result};
             };
         }
     }
@@ -3179,7 +3195,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     const source = offlineSourceInfo(node);
                     if (source && !Number.isInteger(source.rate)) unsupported();
                     description = {kind:'buffer', inputs, when:0, offset:0, stop:Infinity, channels:[], ...source,
-                        rates:effectiveRates(node.playbackRate, node.detune), loop:node.loop,
+                        ...effectiveRates(node.playbackRate, node.detune), loop:node.loop,
                         loopStart:node.loopStart, loopEnd:node.loopEnd};
                 } else {
                     const addInputs = (target, defaultInput) => {
@@ -3196,9 +3212,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                             ...sourceSchedule(node)};
                     } else if (node instanceof OscillatorNode) {
                         if (node.frequency._inputs?.length || node.detune._inputs?.length) unsupported();
-                        const events = effectiveRates(node.frequency, node.detune);
+                        const {rates:events, pitch} = effectiveRates(node.frequency, node.detune);
                         const wave = oscillatorWave(node);
-                        description = {kind:wave ? 'periodic' : 'oscillator', inputs, events, ...wave, ...sourceSchedule(node)};
+                        description = {kind:wave ? 'periodic' : 'oscillator', inputs, events, pitch, ...wave, ...sourceSchedule(node)};
                     } else {
                         addInputs(node, 0);
                         if (node instanceof GainNode) {
