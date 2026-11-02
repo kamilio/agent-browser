@@ -582,6 +582,13 @@
   offline image responses. The 67 pixel passes and 66 isolated Zoom checks held.
   In 16 paired release runs, median ms for 12,000 draws were VideoFrame 30→27,
   canvas 46→41 and bitmap 41→40; creating 3,500 divs held at 5 ms.
+  At `92cdcb0`, HTML and offscreen canvas compositing each rose from 29/98 to
+  98/98 offline window testharness pages. The full-mode alpha reftest matched
+  pixel for pixel. drawImage now passes 33/37: transforms fail and three pages
+  lack offline images. Rectangle clips work; general path clipping remains open.
+  All 66 isolated Zoom checks passed. In 16 paired runs, median ms for 12,000
+  VideoFrame/canvas/bitmap draws were 27→25.5, 41→40, and 41→41; 4,800 scaled
+  frames fell from 23 to 21. Tile writes and opaque fills held at 10 and 43 ms.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
