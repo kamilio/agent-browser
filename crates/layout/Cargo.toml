@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+cssparser = { version = "0.38", default-features = false }
 color = "0.3.3"
 agent-browser-dom = { workspace = true }
 agent-browser-svg = { workspace = true }

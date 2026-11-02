@@ -1730,6 +1730,18 @@
     }
 
     host.createStyleDeclaration = createStyleDeclaration;
+    host.bindFontDescriptors = (data, prototype) => {
+        const target = Object.create(prototype);
+        const proxy = new Proxy(target, {
+            ...declarationProxy,
+            get(t, p, receiver) { return styleIndex(p) ? data.names()[p] : Reflect.get(t, p, receiver); },
+            has(t, p) { return styleIndex(p) ? +p < data.names().length : Reflect.has(t, p); },
+            set(t, p, value, receiver) { return !styleIndex(p) && Reflect.set(t, p, value, receiver); },
+        });
+        declarations.set(target, data);
+        declarations.set(proxy, data);
+        return proxy;
+    };
 
     function createDataset(element) {
         const toAttr = prop => 'data-' + String(prop).replace(/[A-Z]/g, m => '-' + m.toLowerCase());

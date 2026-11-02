@@ -1,4 +1,5 @@
 mod color_mix;
+pub mod font_face;
 mod relative_color;
 mod flex_layout;
 mod translation;

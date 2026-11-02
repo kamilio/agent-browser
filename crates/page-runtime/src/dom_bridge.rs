@@ -2637,6 +2637,15 @@ pub fn install_dom_bindings<'js>(
         "spacingComponents",
         Function::new(ctx.clone(), |name: String, value: String| agent_browser_layout::spacing_components(&name, &value))?,
     )?;
+    host.set("fontRuleFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>| {
+        ctx.eval::<Function<'js>, _>(include_str!("font_rules.js"))
+    })?)?;
+    host.set(
+        "fontDescriptor",
+        Function::new(ctx.clone(), |name: String, value: String| {
+            agent_browser_layout::font_face::descriptor(&name, &value)
+        })?,
+    )?;
     host.set(
         "parseDeclarations",
         Function::new(ctx.clone(), |css: String| {

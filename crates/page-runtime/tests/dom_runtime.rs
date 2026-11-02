@@ -2517,9 +2517,9 @@ fn supports_rules_and_script_select_the_same_layout() {
         tile.style.cssFloat = 'left';
         tile.style.setProperty('--Theme', 'gold');
         for (const style of [tile.style, computed]) {
-            for (const prop of ['backgroundColor', 'background-color', 'cssFloat', 'webkitTextDecorationLine'])
-                if (!(prop in style)) throw Error('missing style attribute ' + prop);
-            for (const prop of ['unknownThing', '--Theme', '-Theme', Symbol.iterator])
+            for (const prop of ['backgroundColor', 'background-color', 'cssFloat', 'webkitTextDecorationLine', Symbol.iterator])
+                if (!(prop in style)) throw Error('missing style attribute ' + String(prop));
+            for (const prop of ['unknownThing', '--Theme', '-Theme'])
                 if (prop in style) throw Error('unexpected style attribute ' + String(prop));
             if (style.cssFloat !== 'left' || style.getPropertyValue('--Theme') !== 'gold')
                 throw Error('style attribute value');

@@ -281,3 +281,34 @@ fn grid_column_sizes_drive_offsets_spacing_and_resolved_style() {
         check(style.gridTemplateColumns, '100px');
     "#, "used-grid-columns.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn font_face_descriptors_stay_attached_across_rule_edits() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<style>@font-face {font-width:75%;src:url("foo;bar.woff2")}</style>"#,
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const sheet = document.styleSheets[0], rule = sheet.cssRules[0], style = rule.style;
+        function check(a, b) { if (a !== b) throw Error(a + ' != ' + b); }
+        check(style instanceof CSSFontFaceDescriptors, true);
+        check(style.parentRule, rule);
+        check('color' in style, false);
+        check(style.fontStretch, '75%');
+        style.fontWidth = '-5%';
+        check(style.fontWidth, '75%');
+        style.fontWidth = '120%';
+        check(style.src, 'url("foo;bar.woff2")');
+        check(rule.cssText.includes('font-stretch: 120%;'), true);
+        rule.style = 'src: local(Example); ascent-override: 20%';
+        check(rule.style, style);
+        check(style.length, 2);
+        check(style.removeProperty('ascent-override'), '20%');
+        sheet.deleteRule(0);
+        style.fontDisplay = 'swap';
+        check(style.parentRule.parentStyleSheet, null);
+        check(style.fontDisplay, 'swap');
+        check(sheet.cssRules.length, 0);
+    "#, "font-face-edits.js", Duration::from_secs(2)).unwrap();
+}

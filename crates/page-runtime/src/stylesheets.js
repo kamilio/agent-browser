@@ -112,6 +112,7 @@
     function serializeRule(rule, canonical) {
         const s = data.get(rule);
         const body = s.children ? s.children.map(r => serializeRule(r, canonical)).join('\n') :
+            canonical && s.type === 5 ? rule.style.cssText :
             canonical && s.type === 1 ? host.serializeDeclarationBlock(rule.style.cssText) : s.body;
         if (s.type === 4) {
             if (!canonical) return '@media ' + s.condition + ' {' + body + '}';
@@ -139,6 +140,16 @@
                 setAttribute: (_, v) => updateField(this, 'body', v),
             }, this);
         }
+    }
+    let fontInterfaces;
+    function fontRules() {
+        return fontInterfaces ??= host.fontRuleFactory()(host, CSSRule, data, updateField);
+    }
+    for (const name of ['CSSFontFaceRule','CSSFontFaceDescriptors']) {
+        Object.defineProperty(globalThis, name, {configurable:true,
+            get() { return fontRules()[name]; },
+            set(value) { Object.defineProperty(globalThis, name, {value, configurable:true, writable:true}); }
+        });
     }
     class CSSGroupingRule extends CSSRule {
         get cssRules() { return ruleList(this); }
@@ -187,7 +198,7 @@
                     case 'media': cls = CSSMediaRule; type = 4; break;
                     case 'supports': cls = CSSSupportsRule; type = 12; break;
                     case 'layer': cls = body === undefined ? CSSRule : CSSLayerBlockRule; type = 0; break;
-                    case 'font-face': type = 5; break;
+                    case 'font-face': if (!condition) { cls = fontRules().CSSFontFaceRule; type = 5; } break;
                     case 'keyframes': type = 7; break;
                     case 'page': type = 6; break;
                     case 'import': if (body === undefined) type = 3; break;
