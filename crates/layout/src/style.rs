@@ -627,6 +627,7 @@ impl ComputedStyle {
             "min-height" if self.min_height > 0.0 => format!("{}px", self.min_height),
             "accent-color" | "cursor" | "min-width" | "min-height" | "z-index" | "pointer-events"
             | "top" | "right" | "bottom" | "left" | "text-underline-offset" => "auto".into(),
+            "grid-auto-flow" => "row".into(),
             "caret-color" | "outline-color" => self.color.clone(),
             "row-gap" | "column-gap" | "grid-lanes-direction" | "fit-tolerance" => "normal".into(),
             "background-image" | "grid-template-areas" | "grid-template-rows" | "grid-template-columns" | "text-transform" => "none".into(),
@@ -1373,6 +1374,10 @@ pub(crate) fn lane_direction(value: &str) -> Option<(&str, bool, bool)> {
 }
 
 pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
+    parse_declaration_list(decl_text, true)
+}
+
+fn parse_declaration_list(decl_text: &str, expand_grid: bool) -> Vec<(String, String, bool)> {
     let decl_text = strip_css_comments(decl_text);
     let mut out = Vec::new();
     let mut start = 0;
@@ -1407,7 +1412,23 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
             {
                 return;
             }
-            let value = if prop == "grid-template-areas" {
+            if matches!(prop.as_str(), "grid" | "grid-template") {
+                if let Some(values) = crate::grid_components(&prop, raw) {
+                    if expand_grid {
+                        out.extend(crate::grid_template::GRID_PROPERTIES.into_iter().zip(values)
+                            .map(|(name, value)| (name.into(), value, important.is_some())));
+                    } else if let Some(value) = crate::serialize_grid(&values) {
+                        out.push((prop, value, important.is_some()));
+                    }
+                    return;
+                }
+                if !crate::supports_css_value(&prop, raw) { return; }
+            }
+            let value = if prop == "grid-auto-flow" {
+                if let Some(flow) = crate::grid_template::flow_value(raw) { flow.into() }
+                else if crate::supports_css_value(&prop, raw) { if raw.contains('(') { raw.into() } else { raw.to_ascii_lowercase() } }
+                else { return; }
+            } else if prop == "grid-template-areas" {
                 if let Some(value) = crate::grid_template::area_value(raw) {
                     value
                 } else if crate::supports_css_value(&prop, raw) {
@@ -1470,7 +1491,7 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
 
 pub fn serialize_declaration_block(css: &str) -> String {
     let mut out = String::new();
-    for (name, value, important) in parse_declarations(css) {
+    for (name, value, important) in parse_declaration_list(css, false) {
         if !out.is_empty() {
             out.push(' ');
         }
@@ -1945,24 +1966,13 @@ fn cascade_declarations(
                 }
             };
             if matches!(prop, "grid" | "grid-template") {
-                if !value.contains("auto-flow") && !value.contains(['"', '\'']) {
-                    let mut depth = 0i32;
-                    if let Some(at) = value.char_indices().find_map(|(i, c)| {
-                        match c { '(' => depth += 1, ')' => depth -= 1, '/' if depth == 0 => return Some(i), _ => {} }
-                        None
-                    }) {
-                        apply("grid-template-rows", &value[..at]);
-                        apply("grid-template-columns", &value[at + 1..]);
-                        apply("grid-template-areas", "none");
-                        if prop == "grid" {
-                            apply("grid-auto-columns", "auto");
-                            apply("grid-auto-rows", "auto");
-                            apply("grid-auto-flow", "row");
-                        }
-                    } else if matches!(value, "none" | "initial" | "unset") {
-                        for name in ["grid-template-rows", "grid-template-columns", "grid-template-areas"] { apply(name, "none"); }
-                    }
+                // Only pending variable shorthands reach the cascade unexpanded.
+                let parts = crate::grid_components(prop, value.trim());
+                let n = if prop == "grid" { 6 } else { 3 };
+                for (i, key) in crate::grid_template::GRID_PROPERTIES[..n].iter().enumerate() {
+                    apply(key, parts.as_ref().map_or("unset", |v| v[i].as_str()));
                 }
+                return;
             } else if let Some(parts) = crate::grid_declaration_parts(prop, value) {
                 for (key, part) in parts { apply(key, part); }
             }
@@ -2389,6 +2399,17 @@ fn apply_declaration_with_viewport(
     } else {
         raw_val.trim()
     };
+    if matches!(prop, "grid-auto-flow" | "grid-auto-rows" | "grid-auto-columns" | "grid-template-rows" | "grid-template-columns")
+        && (val.eq_ignore_ascii_case("inherit") || ["initial", "unset", "revert", "revert-layer"].iter().any(|k| val.eq_ignore_ascii_case(k))) {
+        let initial = match prop { "grid-auto-flow" => "row", "grid-auto-rows" | "grid-auto-columns" => "auto", _ => "none" };
+        let value = parent_style.filter(|_| val.eq_ignore_ascii_case("inherit")).map_or_else(|| initial.into(), |p| p.get_property_value(prop));
+        apply_declaration_with_viewport(style, None, prop, &value, viewport_w, viewport_h);
+        return;
+    }
+    if prop == "grid-auto-flow" && raw_val.contains("var(") {
+        style.properties.insert(prop.into(), crate::grid_template::flow_value(val).unwrap_or("row").into());
+        return;
+    }
     if prop == "grid-template-areas" {
         let computed = if val.eq_ignore_ascii_case("inherit") {
             parent_style.map_or_else(|| "none".into(), |p| p.get_property_value(prop))

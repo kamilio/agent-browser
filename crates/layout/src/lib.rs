@@ -3,6 +3,7 @@ pub mod font_face;
 mod relative_color;
 mod flex_layout;
 mod grid_template;
+pub use grid_template::{grid_components, serialize_grid};
 mod translation;
 mod transform;
 pub use transform::parse_absolute_transform;
@@ -2344,6 +2345,8 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
             spacing_components(name, val).is_some(),
         "grid-template-columns" | "grid-template-rows" | "grid-auto-columns" | "grid-auto-rows" =>
             grid_template::valid(canonical, val),
+        "grid" | "grid-template" => grid_components(canonical, value.trim()).is_some(),
+        "grid-auto-flow" => grid_template::flow_value(val).is_some(),
         "grid-template-areas" => val == "none" || grid_template::areas(value.trim(), |_, _, _| {}).is_some(),
         "grid-lanes-direction" => style::lane_direction(val).is_some(),
         "fit-tolerance" => matches!(val, "normal" | "infinite") || spacing_components("padding-top", val).is_some(),
@@ -2409,6 +2412,7 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "font-size",
     "font-weight",
     "grid-auto-columns",
+    "grid-auto-flow",
     "grid-auto-rows",
     "grid-lanes-direction",
     "grid-template-areas",
@@ -2478,6 +2482,8 @@ pub const CSS_SHORTHANDS: &[&str] = &[
     "flex",
     "flex-flow",
     "gap",
+    "grid",
+    "grid-template",
     "list-style",
     "margin",
     "margin-block",

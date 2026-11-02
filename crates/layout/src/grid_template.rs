@@ -246,3 +246,285 @@ pub(crate) fn area_value(raw: &str) -> Option<String> {
     text.push('"');
     Some(text)
 }
+
+pub(crate) const GRID_PROPERTIES: [&str; 6] = [
+    "grid-template-rows",
+    "grid-template-columns",
+    "grid-template-areas",
+    "grid-auto-rows",
+    "grid-auto-columns",
+    "grid-auto-flow",
+];
+
+pub(crate) fn flow_value(raw: &str) -> Option<&'static str> {
+    let mut p = Parser::new(raw);
+    let mut column = None;
+    let mut dense = false;
+    while !p.is_exhausted() {
+        let ident = p.expect_ident().ok()?;
+        if !dense && ident.eq_ignore_ascii_case("dense") {
+            dense = true;
+        } else if column.is_none()
+            && (ident.eq_ignore_ascii_case("row") || ident.eq_ignore_ascii_case("column"))
+        {
+            column = Some(ident.eq_ignore_ascii_case("column"));
+        } else {
+            return None;
+        }
+    }
+    match (column, dense) {
+        (Some(true), true) => Some("column dense"),
+        (Some(true), false) => Some("column"),
+        (_, true) => Some("dense"),
+        (Some(false), false) => Some("row"),
+        _ => None,
+    }
+}
+
+fn wide(v: &str) -> bool {
+    ["initial", "inherit", "unset", "revert", "revert-layer"]
+        .iter()
+        .any(|k| v.eq_ignore_ascii_case(k))
+}
+
+// Read a top-level component, retaining the contents of functions and name groups.
+fn component<'a>(p: &mut Parser<'a>) -> Option<&'a str> {
+    p.skip_whitespace();
+    let start = p.position();
+    if matches!(
+        p.next().ok()?,
+        Token::Function(_)
+            | Token::SquareBracketBlock
+            | Token::ParenthesisBlock
+            | Token::CurlyBracketBlock
+    ) {
+        p.parse_nested_block::<_, _, ()>(|p| {
+            while p.next().is_ok() {}
+            Ok(())
+        })
+        .ok()?;
+    }
+    Some(p.slice_from(start))
+}
+
+fn axis(raw: &str, column: bool, explicit: bool) -> Option<String> {
+    if explicit {
+        list(&mut Parser::new(raw), false).ok()?;
+    } else if !valid(GRID_PROPERTIES[usize::from(column)], raw) {
+        return None;
+    }
+    let mut p = Parser::new(raw);
+    let mut parts = Vec::new();
+    let subgrid = crate::box_model::subgrid::suffix(raw).is_some();
+    while let Some(part) = component(&mut p) {
+        if !subgrid && part.starts_with('[') && line_names(&mut Parser::new(part)).ok()?.is_empty()
+        {
+            continue;
+        }
+        parts.push(if part == "0" {
+            "0px"
+        } else if part.eq_ignore_ascii_case("none") {
+            "none"
+        } else {
+            part
+        });
+    }
+    Some(parts.join(" "))
+}
+
+fn flow_axis(raw: &str, column: bool) -> Option<(String, String)> {
+    let mut p = Parser::new(raw);
+    let dense = p.try_parse(|p| p.expect_ident_matching("dense")).is_ok();
+    p.expect_ident_matching("auto-flow").ok()?;
+    let dense = dense || p.try_parse(|p| p.expect_ident_matching("dense")).is_ok();
+    let mut tracks = Vec::new();
+    while !p.is_exhausted() {
+        p.skip_whitespace();
+        let start = p.position();
+        track(&mut p).ok()?;
+        let v = p.slice_from(start);
+        tracks.push(if v == "0" { "0px" } else { v });
+    }
+    let flow = match (column, dense) {
+        (true, true) => "column dense",
+        (true, false) => "column",
+        (false, true) => "dense",
+        _ => "row",
+    };
+    Some((
+        if tracks.is_empty() {
+            "auto".into()
+        } else {
+            tracks.join(" ")
+        },
+        flow.into(),
+    ))
+}
+
+pub fn grid_components(name: &str, raw: &str) -> Option<Vec<String>> {
+    let n = match name {
+        "grid" => 6,
+        "grid-template" => 3,
+        _ => return None,
+    };
+    if wide(raw) {
+        return Some(vec![raw.to_ascii_lowercase(); n]);
+    }
+    let mut v = ["none", "none", "none", "auto", "auto", "row"].map(String::from);
+    if !raw.eq_ignore_ascii_case("none") {
+        let mut p = Parser::new(raw);
+        let begin = p.position();
+        let mut slash = None;
+        let mut quoted = false;
+        while !p.is_exhausted() {
+            p.skip_whitespace();
+            let start = p.position();
+            let token = component(&mut p)?;
+            if token == "/" {
+                if slash.replace((start, p.position())).is_some() {
+                    return None;
+                }
+            } else {
+                quoted |= token.starts_with(['\'', '"']);
+            }
+        }
+        let (left, right) = slash.map_or((raw, None), |(a, b)| {
+            (
+                p.slice(begin..a).trim(),
+                Some(p.slice(b..p.position()).trim()),
+            )
+        });
+        if quoted {
+            let mut p = Parser::new(left);
+            let mut rows = Vec::new();
+            let mut strings = Vec::new();
+            let mut before = p.try_parse(line_names).unwrap_or("");
+            loop {
+                p.skip_whitespace();
+                let start = p.position();
+                p.expect_string().ok()?;
+                strings.push(p.slice_from(start));
+                if !before.is_empty() {
+                    rows.push(format!("[{before}]"));
+                }
+                p.skip_whitespace();
+                let start = p.position();
+                let size = if p.try_parse(track).is_ok() {
+                    p.slice_from(start)
+                } else {
+                    "auto"
+                };
+                rows.push(if size == "0" { "0px" } else { size }.to_owned());
+                let after = p.try_parse(line_names).unwrap_or("");
+                if p.is_exhausted() {
+                    if !after.is_empty() {
+                        rows.push(format!("[{after}]"));
+                    }
+                    break;
+                }
+                before = p.try_parse(line_names).unwrap_or("");
+                if !after.is_empty() {
+                    if before.is_empty() {
+                        before = after
+                    } else {
+                        rows.push(format!("[{after} {before}]"));
+                        before = "";
+                    }
+                }
+            }
+            v[0] = rows.join(" ");
+            v[2] = area_value(&strings.join(" "))?;
+            if let Some(right) = right {
+                v[1] = axis(right, true, true)?;
+            }
+        } else {
+            let right = right?;
+            if n == 6
+                && let Some((size, flow)) = flow_axis(left, false)
+            {
+                v[1] = axis(right, true, false)?;
+                v[3] = size;
+                v[5] = flow;
+            } else if n == 6
+                && let Some((size, flow)) = flow_axis(right, true)
+            {
+                v[0] = axis(left, false, false)?;
+                v[4] = size;
+                v[5] = flow;
+            } else {
+                v[0] = axis(left, false, false)?;
+                v[1] = axis(right, true, false)?;
+            }
+        }
+    }
+    Some(v.into_iter().take(n).collect())
+}
+
+pub fn serialize_grid(v: &[String]) -> Option<String> {
+    if v.len() != 3 && v.len() != 6 {
+        return None;
+    }
+    if v.iter().any(|s| wide(s)) {
+        return v.iter().all(|s| s == &v[0]).then(|| v[0].clone());
+    }
+    if v.len() == 6 && (v[3] != "auto" || v[4] != "auto" || v[5] != "row") {
+        let column = flow_value(&v[5])?.starts_with("column");
+        let i = usize::from(column);
+        if v[2] != "none" || v[i] != "none" || v[4 - i] != "auto" {
+            return None;
+        }
+        let mut flow = String::from("auto-flow");
+        if v[5].contains("dense") {
+            flow.push_str(" dense")
+        }
+        if v[3 + i] != "auto" {
+            flow.push(' ');
+            flow.push_str(&v[3 + i])
+        }
+        return Some(if column {
+            format!("{} / {flow}", v[0])
+        } else {
+            format!("{flow} / {}", v[1])
+        });
+    }
+    if v[2] == "none" {
+        return Some(if v[0] == "none" && v[1] == "none" {
+            "none".into()
+        } else {
+            format!("{} / {}", v[0], v[1])
+        });
+    }
+    if v[1] != "none" {
+        list(&mut Parser::new(&v[1]), false).ok()?;
+    }
+    let mut rows = Parser::new(&v[0]);
+    let mut areas = Parser::new(&v[2]);
+    let mut text = Vec::new();
+    while !areas.is_exhausted() {
+        if let Ok(names) = rows.try_parse(line_names)
+            && !names.is_empty()
+        {
+            text.push(format!("[{names}]"));
+        }
+        text.push(component(&mut areas)?.into());
+        rows.skip_whitespace();
+        let start = rows.position();
+        track(&mut rows).ok()?;
+        let size = rows.slice_from(start);
+        if !size.eq_ignore_ascii_case("auto") {
+            text.push(size.into());
+        }
+    }
+    if let Ok(names) = rows.try_parse(line_names)
+        && !names.is_empty()
+    {
+        text.push(format!("[{names}]"));
+    }
+    if !rows.is_exhausted() {
+        return None;
+    }
+    if v[1] != "none" {
+        text.push(format!("/ {}", v[1]));
+    }
+    Some(text.join(" "))
+}

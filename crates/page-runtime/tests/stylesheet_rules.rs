@@ -423,3 +423,35 @@ fn named_grid_areas_validate_rectangles_and_preserve_names_after_substitution() 
         if (c.gridTemplateAreas !== 'none') throw Error('invalid computed rectangle');
     "#, "grid-areas.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn grid_shorthand_areas_place_items_and_template_edits_keep_implicit_tracks() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<style>#g{display:grid;grid:'A B' 30px / 20px 40px;grid:'broken' / none} i{grid-area:B}</style><div id=g><i></i></div>"#,
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const g = document.querySelector('#g'), s = g.style, c = getComputedStyle(g);
+        const rule = document.styleSheets[0].cssRules[0];
+        if (!rule.cssText.includes('grid: "A B" 30px / 20px 40px;')) throw Error(rule.cssText);
+        const box = g.firstElementChild.getBoundingClientRect();
+        if (box.x - g.getBoundingClientRect().x !== 20 || box.width !== 40 || box.height !== 30)
+            throw Error('named item geometry: ' + [box.x,box.width,box.height]);
+        s.setProperty('--layout','auto-flow dense 7px / 12px');
+        s.grid = 'var(--layout)';
+        if (s.grid !== 'var(--layout)' || s.gridAutoFlow !== '' || c.gridAutoFlow !== 'dense')
+            throw Error('pending shorthand: '+s.cssText);
+        s.gridTemplate = '12px / 13px';
+        s.cssText = s.cssText;
+        if (s.grid || s.gridTemplate !== '12px / 13px' || c.gridAutoRows !== '7px' || c.gridAutoFlow !== 'dense')
+            throw Error('lost pending implicit tracks: '+s.cssText);
+        s.cssText = 'grid-template-rows: 33px !important; grid: auto-flow 7px / auto';
+        if (s.grid || s.gridTemplateRows !== '33px' || s.gridAutoRows !== '7px') throw Error('priority');
+        s.grid = 'none';
+        if (s.grid !== 'none' || s.getPropertyPriority('grid-template-rows')) throw Error('atomic replacement');
+        s.setProperty('--layout','auto / nonsense');
+        s.grid = 'var(--layout)';
+        if (c.gridAutoRows !== 'auto' || c.gridTemplateAreas !== 'none') throw Error('invalid substitution');
+    "#, "grid-shorthand.js", Duration::from_secs(2)).unwrap();
+}
