@@ -750,6 +750,15 @@
   the repeat hit-test median rose 1 ms. The last two fixes differed by −2/0 ms
   on a nested RTL gallery (15 pairs). All 67 offline media, two Zoom shell
   and 11 viewport checks passed; the locked release workspace built.
+  Track declaration validation and reuse (`f1a51cd2`–`c498b3b8`):
+  1,453→1,604/2,728 assertions on 235 offline grid pages and 452→454/1,009
+  exact image matches, with no lost passes. All 115 invalid track-list cases
+  pass on both axes; grid shorthands and computed lengths remain incomplete.
+  In 21 paired gallery runs, 750 minmax-grid resizes/recascades took 3/2 ms
+  less; template edits followed by layout took 1 ms more. For nested grids,
+  180 resizes/recascades took 15/18 ms less (15 pairs). Bare flex-track
+  resizes took 2 ms more over 750 resizes; hit testing and canvas fills held
+  steady. All 67 offline media, two Zoom shell and 11 viewport checks passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
