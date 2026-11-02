@@ -737,6 +737,19 @@
   for nested grids, 3/1 ms more for ordinary explicit columns and 2/4 ms more
   for implicit columns. Hit testing and canvas fills held steady. All 67
   offline media, two Zoom shell and 11 viewport tests passed.
+  Lane auto-fit, intrinsic repeats, and subgrid sizing/positioning
+  (`e53c03d1` through `eb65fdea`): 1,405→1,453/2,728 assertions on the same
+  235 pages; 422→452/1,009 static pairs match, recovering all seven earlier
+  losses. Neither sample lost a previous pass.
+  The auto-fit overlap matches pinned WPT; Grid 3 §3.3.1 instead says to count
+  unoccupied tracks. Remaining intrinsic-repeat failures include
+  non-grid computed styles, collapse across mixed templates and min-size transfer.
+  Over 21 paired runs vs `80ed64b0`, 960 resizes/recascades took 87/87 ms
+  less for nested grids, 7/7 ms less for mixed spans and 35/34 ms less for
+  intrinsic repeats. Ordinary explicit/implicit grids differed by 0–1 ms;
+  the repeat hit-test median rose 1 ms. The last two fixes differed by −2/0 ms
+  on a nested RTL gallery (15 pairs). All 67 offline media, two Zoom shell
+  and 11 viewport checks passed; the locked release workspace built.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
