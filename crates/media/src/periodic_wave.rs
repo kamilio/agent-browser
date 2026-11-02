@@ -130,9 +130,13 @@ pub(crate) fn sinusoid(dst: &mut [f32], cycles: f64, step: f64, real: f64, imag:
     use std::f64::consts::TAU;
     let (s, c) = (cycles * TAU).sin_cos();
     let (ds, dc) = (step * TAU).sin_cos();
-    let (mut y, mut quadrature) = (real * c + imag * s, imag * c - real * s);
+    // Consecutive samples satisfy y[n+2] = 2 cos(step) y[n+1] - y[n].
+    // Seed both samples from the phase; each render spans at most one quantum.
+    let mut y = real * c + imag * s;
+    let mut next = y * dc + (imag * c - real * s) * ds;
+    let twice_cos = 2. * dc;
     for sample in dst {
         *sample = y as f32;
-        (y, quadrature) = (y * dc + quadrature * ds, quadrature * dc - y * ds);
+        (y, next) = (next, twice_cos * next - y);
     }
 }

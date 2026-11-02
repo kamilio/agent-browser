@@ -1536,14 +1536,25 @@ impl NativeAudioGraph {
                 }
                 if node.kind == AudioNodeKind::Gain {
                     let gain = node.parameter.as_ref().unwrap();
-                    for i in 0..AUDIO_QUANTUM_FRAMES {
-                        let v = gain.modulated_at(
-                            (start_frame + i) as f64 / sr,
-                            modulation.first().map_or(0., |m| m[i]),
-                            1.,
-                        );
-                        for ch in &mut pcm {
-                            ch[i] *= v;
+                    if modulation.is_empty() && gain.events.len() == 1 {
+                        let v = gain.modulated_at(0., 0., 1.);
+                        if v != 1. {
+                            for channel in &mut pcm {
+                                for sample in channel {
+                                    *sample *= v;
+                                }
+                            }
+                        }
+                    } else {
+                        for i in 0..AUDIO_QUANTUM_FRAMES {
+                            let v = gain.modulated_at(
+                                (start_frame + i) as f64 / sr,
+                                modulation.first().map_or(0., |m| m[i]),
+                                1.,
+                            );
+                            for ch in &mut pcm {
+                                ch[i] *= v;
+                            }
                         }
                     }
                 }
