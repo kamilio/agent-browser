@@ -984,3 +984,40 @@ fn replacing_a_frame_in_its_parser_script_abandons_the_old_input() {
             frame.contentDocument.body.textContent !== 'replacement') throw Error('resumed stale parser');
     "#, "parser-navigation.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn unsafe_html_parsing_keeps_scripts_inert_and_uses_its_interfaces_policy() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html_with_setup(
+        Limits { memory_bytes: 32 << 20, stack_bytes: 1 << 20, source_bytes: 1 << 20 },
+        "<iframe src='/restricted.xml'></iframe><iframe></iframe>",
+        "https://example.test/", None, timeout, |page| {
+            page.register_virtual_response_with_headers("/restricted.xml", 200, vec![
+                ("Content-Type".into(), "application/xml".into()),
+                ("Content-Security-Policy".into(), "require-trusted-types-for 'script'".into()),
+            ], "<r/>")
+        },
+    ).unwrap();
+    page.evaluate(r#"
+        const [xml, blank] = document.querySelectorAll('iframe');
+        if (!(xml.contentDocument instanceof xml.contentWindow.Document) ||
+            !(xml.contentDocument instanceof xml.contentWindow.XMLDocument)) throw Error('XML document prototype');
+        const restricted = xml.contentWindow.Document.parseHTMLUnsafe;
+        const FrameDocument = blank.contentWindow.Document;
+        const parse = FrameDocument.parseHTMLUnsafe;
+        const markup = '<div><template shadowrootmode=open>a</template>b</div>';
+        const doc = parse(markup + '<script>globalThis.executed = true</script>');
+        if (!(doc instanceof FrameDocument) || doc.URL !== 'about:blank' || doc.defaultView ||
+            doc.body.firstChild.shadowRoot.textContent !== 'a' || doc.body.firstChild.textContent !== 'b' ||
+            !doc.querySelector('script') || globalThis.executed) throw Error('not an inert, opted-in document');
+        doc.open(); doc.write(markup); doc.close();
+        if (!doc.body.firstChild.shadowRoot) throw Error('lost opt-in on open');
+        let blocked = false;
+        try { restricted.call(FrameDocument, markup); } catch (e) { blocked = e.name === 'TypeError'; }
+        if (!blocked) throw Error('borrowed method escaped XML response policy');
+        try {
+            const filtered = Document.parseHTMLUnsafe(markup, {sanitizer:{removeElements:['div']}});
+            if (filtered.querySelector('div')) throw Error('silently ignored the sanitizer');
+        } catch (e) { if (e.name !== 'NotSupportedError') throw e; }
+    "#, "unsafe-document.js", timeout).unwrap();
+}

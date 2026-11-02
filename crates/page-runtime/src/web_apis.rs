@@ -6819,7 +6819,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const win = state.window;
             const frame = {__proto__: null, window: win, document: state.document, html: !xmlType, url: responseUrl, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
             registerWindow(win, frame);
-            host.installFrameRegistry(win, state.document);
+            host.installFrameDocument(win, state.document);
             frame.documentId = rangeNodeId(state.document);
             host.setFrameDocument(rangeNodeId(iframeEl), frame.documentId);
             host.registerFrameTarget(win, frame);
@@ -6840,7 +6840,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return state;
         }
         if (xmlType) {
-            const doc = host.responseDocument(responseSource, xmlType, responseUrl, charset, owner.characterSet);
+            const doc = host.responseDocument(responseSource, xmlType, responseUrl, charset, owner.characterSet, {headers:responseHeaders});
             const win = {__proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
             Object.defineProperties(win, windowAccessors);
             Object.defineProperties(win, frameViewportAccessors);

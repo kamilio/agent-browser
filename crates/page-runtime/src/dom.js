@@ -4910,7 +4910,7 @@
     const responseEncodings = new WeakMap();
     host.responseDocument = (source, type, url, label, parentEncoding, parser) => {
         const html = type === 'text/html';
-        const result = host.parseResponseDocument(source, url, html, label, parentEncoding, html ? parser : null);
+        const result = host.parseResponseDocument(source, url, html, label, parentEncoding, parser ?? null);
         if (!result) return null;
         const [id, encoding, scripts] = result;
         if (parser) parser.run = scripts;
@@ -4953,6 +4953,7 @@
             return doc;
         }
     }
+    const shadowParsingDocuments = new WeakSet();
     const streams = new WeakMap(), writtenDocuments = host.writtenDocuments = new WeakSet();
     const streamFrames = host.streamFrames = new WeakMap(), streamForDocument = streamFrames.get.bind(streamFrames);
     function checkStreamDocument(doc) {
@@ -4983,7 +4984,7 @@
         // Release a superseded tokenizer, even if it was waiting for the rest of a token.
         const previous = streams.get(doc);
         if (previous?.feed) previous.feed(null, true);
-        const feed = host.openDocumentStream(doc[ID], doc === docObj || !!frame?.scripting, doc === docObj || !!frame);
+        const feed = host.openDocumentStream(doc[ID], doc === docObj || !!frame?.scripting, doc === docObj || !!frame || shadowParsingDocuments.has(doc));
         streams.set(doc, {feed, ready: 'loading', high: ''});
         writtenDocuments.add(doc);
         if (frame) {
@@ -5180,7 +5181,21 @@
     Object.defineProperty(TreeWalker.prototype, Symbol.toStringTag, {value:'TreeWalker', configurable:true});
     globalThis.TreeWalker = TreeWalker;
 
+    function parseUnsafeDocument(realm, proto, args) {
+        if (!args.length) throw new TypeError('Expected HTML');
+        const markup = `${args[0]}`, options = args[1];
+        if (options != null && typeof options !== 'object' && typeof options !== 'function')
+            throw new TypeError('Expected parser options');
+        if (options?.sanitizer !== undefined)
+            throw new DOMException('The HTML sanitizer is unavailable', 'NotSupportedError');
+        const id = host.parseHTMLUnsafe(realm, markup.toWellFormed());
+        const doc = initDocument(Object.create(proto), 'text/html', id);
+        shadowParsingDocuments.add(doc);
+        host.installParsedShadows();
+        return doc;
+    }
     class Document extends Node {
+        static parseHTMLUnsafe(html) { return parseUnsafeDocument(docObj[ID], Document.prototype, arguments); }
         get customElementRegistry() { return documentRegistry(this); }
         constructor() { super(); initDocument(this, 'application/xml'); }
         append(...nodes) {
@@ -6178,7 +6193,20 @@
     function documentRegistry(doc) {
         return doc === docObj ? globalRegistry : nodeRegistries.get(doc[ID]) ?? null;
     }
-    host.installFrameRegistry = (win, doc) => {
+    host.installFrameDocument = (win, doc) => {
+        const realm = doc[ID];
+        const html = !(doc instanceof XMLDocument);
+        // XML frames already share XMLDocument.prototype with the embedding window.
+        const FrameDocument = html ? class extends Document {} : Document.bind(null);
+        if (html) Object.setPrototypeOf(doc, FrameDocument.prototype);
+        else Object.defineProperty(FrameDocument, 'prototype', {value:Document.prototype});
+        Object.defineProperties(FrameDocument, {
+            name:{value:'Document', configurable:true},
+            parseHTMLUnsafe:{value:({parseHTMLUnsafe(html) {
+                return parseUnsafeDocument(realm, FrameDocument.prototype, arguments);
+            }}).parseHTMLUnsafe, enumerable:true, configurable:true, writable:true}
+        });
+        Object.defineProperty(win, 'Document', {value:FrameDocument, writable:true, configurable:true});
         const registry = new CustomElementRegistry();
         registryData.get(registry).globalDocument = doc;
         registryData.get(registry).documents.add(doc[ID]);

@@ -2201,6 +2201,18 @@ pub(crate) fn eval_classic(
     Ok(())
 }
 
+fn add_response_csp(policy: &mut ContentSecurityPolicy, headers: Option<&str>) {
+    for (key, value) in headers
+        .into_iter()
+        .flat_map(str::lines)
+        .filter_map(|s| s.split_once(':'))
+    {
+        if key.eq_ignore_ascii_case("content-security-policy") {
+            policy.add_policy_header(value);
+        }
+    }
+}
+
 fn parse_frame<'js>(
     state: &Rc<RefCell<DomState>>,
     ctx: &Ctx<'js>,
@@ -2221,15 +2233,7 @@ fn parse_frame<'js>(
         Some(blank) => (Some(blank.base), blank.policy),
         None => (None, inherited_from.and_then(|doc| dom.script_policy(doc)).cloned().unwrap_or_default()),
     };
-    for (key, value) in headers
-        .into_iter()
-        .flat_map(str::lines)
-        .filter_map(|s| s.split_once(':'))
-    {
-        if key.eq_ignore_ascii_case("content-security-policy") {
-            policy.add_policy_header(value);
-        }
-    }
+    add_response_csp(&mut policy, headers);
     let (doc, parser) = dom
         .tree
         .start_frame_parser_with_scripting(markup, url, scripting)
@@ -7447,7 +7451,7 @@ pub fn install_dom_bindings<'js>(
                 unsafe { view.as_bytes() }.unwrap_or_default()
             };
             let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(parent.as_deref().unwrap_or("UTF-8")));
-            let (doc, scripts, _) = if let Some(frame) = frame {
+            let (doc, scripts, _) = if let Some(frame) = frame.as_ref().filter(|_| html) {
                 let headers: Option<String> = frame.get("headers")?;
                 parse_frame(&st, &ctx, text.into_owned(), &url, frame.get("scripting")?, None, headers.as_deref(), source_limit)?
             } else {
@@ -7463,6 +7467,13 @@ pub fn install_dom_bindings<'js>(
                         result => result,
                     }
                 }.map_err(|e| throw_dom_err(&ctx, e))?;
+                if let Some(frame) = frame {
+                    drop(dom);
+                    let headers: Option<String> = frame.get("headers")?;
+                    let mut policy = ContentSecurityPolicy::new();
+                    add_response_csp(&mut policy, headers.as_deref());
+                    if !policy.is_empty() { st.borrow_mut().frame_policies.insert(doc, policy); }
+                }
                 (doc, None, false)
             };
             Ok(Some(rquickjs::convert::List((doc.0, encoding, scripts))))
@@ -7479,6 +7490,14 @@ pub fn install_dom_bindings<'js>(
                 },
             )?,
         )?;
+        let st = state.clone();
+        host.set("parseHTMLUnsafe", Function::new(ctx.clone(), move |ctx: Ctx<'_>, realm: u64, markup: String| {
+            let mut dom = st.borrow_mut();
+            if dom.script_policy(NodeId(realm)).is_some_and(ContentSecurityPolicy::requires_trusted_types_for_script) {
+                return Err(Exception::throw_type(&ctx, "This document requires TrustedHTML"));
+            }
+            dom.tree.parse_unsafe_html_document(&markup).map(|id| id.0).map_err(|e| throw_dom_err(&ctx, e))
+        })?)?;
         let st = state.clone();
         host.set("parseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, markup: String, url: String, html: bool, scripting: bool| {
             let mut dom = st.borrow_mut();

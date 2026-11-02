@@ -65,18 +65,18 @@ impl ContentSecurityPolicy {
         self.check_script_element_sources(nonce, source, false, report)
     }
 
+    pub fn requires_trusted_types_for_script(&self) -> bool {
+        self.policies.iter().any(|p| p.directives.get("require-trusted-types-for")
+            .is_some_and(|tokens| tokens.iter().any(|t| t == "'script'")))
+    }
+
     /// Sandbox flags and Trusted Types are independent of script-src. Until a
     /// default Trusted Types policy is available, a required script sink fails closed.
     pub fn permits_javascript_url_sink(&self) -> bool {
-        self.policies.iter().all(|p| {
+        !self.requires_trusted_types_for_script() && self.policies.iter().all(|p| {
             p.directives.get("sandbox").is_none_or(|tokens| {
-                tokens
-                    .iter()
-                    .any(|t| t.eq_ignore_ascii_case("allow-scripts"))
-            }) && !p
-                .directives
-                .get("require-trusted-types-for")
-                .is_some_and(|tokens| tokens.iter().any(|t| t == "'script'"))
+                tokens.iter().any(|t| t.eq_ignore_ascii_case("allow-scripts"))
+            })
         })
     }
 

@@ -669,6 +669,12 @@ impl DocumentTree {
         self.import_parsed_document(parsed, true)
     }
 
+    pub fn parse_unsafe_html_document(&mut self, markup: &str) -> Result<NodeId, DomError> {
+        let parsed = parse_document(markup, "about:blank", Some(self.limits()), None,
+            false, false, ShadowParsing::Attach)?;
+        self.import_parsed_document(parsed, true)
+    }
+
     /// Import a script-enabled frame document, preserving the parser's script order.
     pub fn parse_frame_html_document(
         &mut self,
