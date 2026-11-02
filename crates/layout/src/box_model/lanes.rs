@@ -271,12 +271,13 @@ pub(super) fn layout(
         .map(String::as_str)
         .unwrap_or("normal");
     let backwards = direction.contains("track-reverse");
-    for i in 0..count {
-        let v = &mut occupied[if backwards { count - 1 - i } else { i }];
-        if !*v && auto_span > 0 {
-            *v = true;
-            auto_span -= 1;
-        }
+    // The automatic spans reserve a contiguous range from the flow start,
+    // even where that range overlaps an explicitly positioned item.
+    let reserved = auto_span.min(count);
+    if backwards {
+        occupied[count - reserved..].fill(true);
+    } else {
+        occupied[..reserved].fill(true);
     }
     let collapsed: Vec<_> = (0..count)
         .map(|i| !occupied[i] && i >= (-first) as usize && fit.contains(&(i - (-first) as usize)))

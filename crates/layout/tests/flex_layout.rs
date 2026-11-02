@@ -585,10 +585,10 @@ fn reversed_grid_lanes_reserve_an_auto_fit_span_at_the_last_tracks() {
         .unwrap();
     assert_eq!(
         layout.resolved_grid_columns(grid).as_deref(),
-        Some("0px 0px 40px 40px 40px")
+        Some("0px 0px 0px 40px 40px")
     );
     let r = rect(&tree, &layout, "wide");
-    assert_eq!((r.x, r.y, r.width, r.height), (0., 0., 80., 20.));
+    assert_eq!((r.x, r.y, r.width, r.height), (0., 10., 80., 20.));
 }
 
 #[test]
