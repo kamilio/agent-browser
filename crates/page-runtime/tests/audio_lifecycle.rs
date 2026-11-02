@@ -1051,3 +1051,27 @@ fn wave_shaper_renders_an_immutable_curve_and_accepts_only_one_assignment() {
         "ok"
     );
 }
+
+#[test]
+fn tone_capture_tracks_media_element_destinations_as_they_change() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new AudioContext();
+        const osc = c.createOscillator(), g = c.createGain(), stream = c.createMediaStreamDestination();
+        g.gain.value = 0.25; osc.connect(g).connect(stream); osc.start();
+        const amplitude = () => __getActiveWebAudioTones()[0].amp;
+        if (amplitude() !== 0) throw Error('unattached stream is audible');
+        const player = document.createElement('audio'); document.body.appendChild(player);
+        player.srcObject = stream.stream.clone();
+        if (amplitude() !== 0.25) throw Error('attached clone not audible');
+        g.connect(c.destination);
+        if (amplitude() !== 0.5) throw Error('lost parallel speaker output');
+        player.remove();
+        if (amplitude() !== 0.25) throw Error('removed media element still audible');
+        "#,
+        "media-destinations.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}

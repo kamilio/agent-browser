@@ -2718,22 +2718,26 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (write < entries.length) entries.length = write;
         if (!found) entries.push({freq:frequency, amp:0.25, until:nowMs + 8000});
     }
-    globalThis.__getActiveWebAudioTones = function() {
-        const tones = [];
-        let hasAnyOscillator = false;
-        let hasOtherActiveSource = false;
-        let mediaDestNodes;
+    function attachedAudioDestinations() {
+        const nodes = new Set();
         if (globalThis.document && typeof globalThis.document.querySelectorAll === 'function') {
             for (const el of globalThis.document.querySelectorAll('audio,video')) {
                 if (el && el.srcObject && typeof el.srcObject.getAudioTracks === 'function') {
                     for (const t of el.srcObject.getAudioTracks()) {
                         if (t && t.readyState === 'live' && t._destNode) {
-                            (mediaDestNodes ??= new Set()).add(t._destNode);
+                            nodes.add(t._destNode);
                         }
                     }
                 }
             }
         }
+        return nodes;
+    }
+    globalThis.__getActiveWebAudioTones = function() {
+        const tones = [];
+        let hasAnyOscillator = false;
+        let hasOtherActiveSource = false;
+        let mediaDestNodes;
         for (const ctx of activeAudioContexts) {
             if (ctx.state !== 'running') continue;
             if (ctx.destination && ctx.destination._hasNonOscSource) {
@@ -2747,7 +2751,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     const gain = curr.gain?.value;
                     let nextGain = typeof gain === 'number' ? currentGain * gain : currentGain;
                     if (curr._isChannelMerger && curr.numberOfInputs > 1) nextGain /= curr.numberOfInputs;
-                    let sum = mediaDestNodes?.has(curr) ? nextGain : 0;
+                    let sum = curr._isMediaStreamDestination &&
+                        (mediaDestNodes ??= attachedAudioDestinations()).has(curr) ? nextGain : 0;
                     visited.add(curr);
                     for (const out of curr._outputs ?? []) sum += walk(out, nextGain);
                     visited.delete(curr);
