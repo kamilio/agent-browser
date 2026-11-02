@@ -707,8 +707,17 @@
   with no losses; exact pixel matches rose from 305 to 306/539, none lost.
   In 21 paired gallery runs, resize, recascade, hit testing and canvas fills
   had zero median change. All 67 offline Zoom media checks, two Rust Zoom
-  shell tests and 11 viewport tests passed. Offscreen auto containment still
-  sizes the inline-size containment probe at 500 px wide instead of 123 px.
+  shell tests and 11 viewport tests passed.
+  Intrinsic containment on `wpt/deferred-frame-realms` (`6384142d`) now sizes
+  the offscreen probe at 123 × 456 and passes all 88 parsing/computed assertions.
+  At WPT `b05966edb`, 1,089 offline CSS pages rose from 6,142 to 6,278/10,182
+  assertions with none lost. Exact static pixel matches rose from 563 to
+  586/1,418 (32 gained, nine grid-lanes matches lost). Multicolumn fragments
+  and grid-lanes placement remain open. In 21 paired release runs the median
+  differences for gallery resize, recascade, hit testing, canvas fills and
+  scrolling without a visibility change were zero; 1,000 hide/reveal scrolls
+  cost 2 ms more. All 67 offline media checks, two Zoom shell tests and
+  11 viewport tests passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
