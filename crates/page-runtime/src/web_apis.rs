@@ -1980,7 +1980,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const audioChannel = AudioBuffer.prototype.getChannelData;
     globalThis.AudioBuffer = AudioBuffer;
 
-    function dispatchBufferEnded(source) {
+    function dispatchAudioEnded(source) {
         source._stopped = true;
         const event = new globalThis.Event('ended');
         source.dispatchEvent(event);
@@ -2035,16 +2035,20 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return value;
     }
     const audioParamKey = Symbol();
-    let bufferRates;
+    let bufferRates, constantOffset;
     class AudioParam {
         #value;
         #context;
         #events;
+        #default;
         constructor(key, value, context) {
             if (key !== audioParamKey) throw new TypeError('Illegal constructor');
-            this.#value = value;
+            this.#value = this.#default = value;
             this.#context = context;
         }
+        get defaultValue() { return this.#default; }
+        get minValue() { return -3.4028234663852886e38; }
+        get maxValue() { return 3.4028234663852886e38; }
         get value() {
             if (this.#events) {
                 const now = this.#context.currentTime;
@@ -2070,6 +2074,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return this;
         }
         static {
+            constantOffset = param => ({offset:param.#value, events:param.#events ?? []});
             bufferRates = (rate, detune) => {
                 const a = rate.#events, b = detune.#events;
                 let r = rate.#value, d = detune.#value, i = 0, j = 0;
@@ -2088,6 +2093,69 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.AudioParam = AudioParam;
 
+    let offlineConstantInfo;
+    class ConstantSourceNode extends AudioNode {
+        #offset;
+        #when;
+        #stop = Infinity;
+        #endTimer;
+        static {
+            offlineConstantInfo = node => ({kind:'constant', inputs:[], when:node.#when,
+                stop:node.#stop, ...constantOffset(node.#offset)});
+        }
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context);
+            this.#offset = new AudioParam(audioParamKey, 1, context);
+            this.onended = null;
+            this.channelCount = 2;
+            this.channelCountMode = 'max';
+            this.channelInterpretation = 'speakers';
+            if (options != null) {
+                if (typeof options !== 'object' && typeof options !== 'function')
+                    throw new TypeError('Expected constant source options');
+                const {channelCount, channelCountMode, channelInterpretation, offset} = options;
+                if (channelCount !== undefined) {
+                    const count = channelCount >>> 0;
+                    if (count < 1 || count > 32) throw new DOMException('Unsupported channel count', 'NotSupportedError');
+                    this.channelCount = count;
+                }
+                if (channelCountMode !== undefined) {
+                    const mode = String(channelCountMode);
+                    if (!['max','clamped-max','explicit'].includes(mode)) throw new TypeError('Invalid channel count mode');
+                    this.channelCountMode = mode;
+                }
+                if (channelInterpretation !== undefined) {
+                    const interpretation = String(channelInterpretation);
+                    if (interpretation !== 'speakers' && interpretation !== 'discrete') throw new TypeError('Invalid channel interpretation');
+                    this.channelInterpretation = interpretation;
+                }
+                if (offset !== undefined) this.#offset.value = offset;
+            }
+        }
+        get numberOfInputs() { return 0; }
+        get numberOfOutputs() { return 1; }
+        get offset() { return this.#offset; }
+        start(when = 0) {
+            when = audioDouble(when);
+            if (this.#when !== undefined) throw new DOMException('Source already started', 'InvalidStateError');
+            if (when < 0) throw new RangeError('Negative start time');
+            this.#when = when;
+            if (this.context instanceof OfflineAudioContext) this.context._scheduled?.add(this);
+        }
+        stop(when = 0) {
+            when = audioDouble(when);
+            if (this.#when === undefined) throw new DOMException('Source has not started', 'InvalidStateError');
+            if (when < 0) throw new RangeError('Negative stop time');
+            this.#stop = when;
+            if (!(this.context instanceof OfflineAudioContext) && !this._stopped) {
+                if (this.#endTimer !== undefined) globalThis.clearTimeout(this.#endTimer);
+                this.#endTimer = globalThis.setTimeout(() => dispatchAudioEnded(this),
+                    Math.max(0, (when - this.context.currentTime) * 1000));
+            }
+        }
+    }
+    globalThis.ConstantSourceNode = ConstantSourceNode;
     let offlineConvolverInfo;
     class ConvolverNode extends AudioNode {
         #buffer = null;
@@ -2226,7 +2294,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._endTimer = globalThis.setTimeout(() => {
                 this._endTimer = null;
                 if (!this._stopped) {
-                    dispatchBufferEnded(this);
+                    dispatchAudioEnded(this);
                 }
             }, totalMs);
         }
@@ -2531,6 +2599,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return new AudioBuffer({ numberOfChannels: numberOfChannels >>> 0,
                 length: length >>> 0, sampleRate: Math.fround(sampleRate) });
         }
+        createConstantSource() { return new ConstantSourceNode(this); }
         createConvolver() { return new ConvolverNode(this); }
         createChannelMerger(numberOfInputs = 6) {
             const node = new AudioNode(this);
@@ -2674,6 +2743,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     description = {kind:'buffer', inputs, when:0, offset:0, stop:Infinity, channels:[], ...source,
                         rates:bufferRates(node.playbackRate, node.detune), loop:node.loop,
                         loopStart:node.loopStart, loopEnd:node.loopEnd};
+                } else if (node instanceof ConstantSourceNode) {
+                    description = offlineConstantInfo(node);
                 } else if (node === this.destination || node._mergerPorts || node instanceof ConvolverNode) {
                     const merger = node._mergerPorts;
                     if (merger && node.numberOfInputs !== 2) unsupported();
@@ -2713,7 +2784,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 this.#time = this.#length / this.sampleRate;
                 for (const index of ended) {
                     const source = graphNodes[index];
-                    if (scheduled.has(source)) dispatchBufferEnded(source);
+                    if (scheduled.has(source)) dispatchAudioEnded(source);
                 }
                 return result;
             } finally {

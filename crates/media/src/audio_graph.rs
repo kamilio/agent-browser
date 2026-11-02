@@ -350,6 +350,7 @@ pub struct AudioNodeId(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AudioNodeKind {
+    Constant,
     Oscillator,
     Gain,
     Buffer,
@@ -458,6 +459,17 @@ impl NativeAudioGraph {
             },
         );
         Ok(id)
+    }
+
+    pub fn create_constant_source(&mut self, offset: f32) -> Result<AudioNodeId, String> {
+        self.alloc_node(
+            AudioNodeKind::Constant,
+            Some(AudioValue::new(
+                offset.into(),
+                f32::MIN.into(),
+                f32::MAX.into(),
+            )),
+        )
     }
 
     pub fn create_oscillator(&mut self) -> Result<AudioNodeId, String> {
@@ -593,7 +605,10 @@ impl NativeAudioGraph {
             .ok_or_else(|| "Destination node not found".to_owned())?
             .kind;
         if from_kind == AudioNodeKind::Destination
-            || matches!(to_kind, AudioNodeKind::Oscillator | AudioNodeKind::Buffer)
+            || matches!(
+                to_kind,
+                AudioNodeKind::Oscillator | AudioNodeKind::Buffer | AudioNodeKind::Constant
+            )
         {
             return Err("Audio node has no matching input or output".to_owned());
         }
@@ -672,7 +687,11 @@ impl NativeAudioGraph {
             return self.start_buffer(node_id, when, offset, duration, &[(0.0, 1.0)], None);
         }
         let node = self.nodes.get_mut(&node_id).ok_or("Audio node not found")?;
-        if node.kind != AudioNodeKind::Oscillator || node.started.is_some() {
+        if !matches!(
+            node.kind,
+            AudioNodeKind::Oscillator | AudioNodeKind::Constant
+        ) || node.started.is_some()
+        {
             return Err("Audio source already started or invalid source".into());
         }
         node.started = Some(when.max(0.0));
@@ -858,6 +877,17 @@ impl NativeAudioGraph {
         let sr = f64::from(self.sample_rate);
 
         match node.kind {
+            AudioNodeKind::Constant => {
+                if let (Some(start), Some(offset)) = (node.started, &node.parameter) {
+                    for (i, sample) in ch0.iter_mut().enumerate() {
+                        let time = (start_frame + i) as f64 / sr;
+                        if time >= start && time < node.stopped {
+                            *sample = offset.at(time) as f32;
+                        }
+                    }
+                    ch1.copy_from_slice(&ch0);
+                }
+            }
             AudioNodeKind::Oscillator => {
                 if let (Some(started), Some(param)) = (node.started, node.parameter.as_ref()) {
                     let phase0 = param.integral(started);

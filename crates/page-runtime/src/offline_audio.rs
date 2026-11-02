@@ -85,6 +85,26 @@ pub(super) fn render<'js>(
                 graph.stop(id, item.get("stop")?).map_err(error)?;
                 id
             }
+            "constant" => {
+                let id = graph
+                    .create_constant_source(item.get("offset")?)
+                    .map_err(error)?;
+                let events: Array = item.get("events")?;
+                if events.len() > agent_browser_media::audio_graph::MAX_AUTOMATION_EVENTS {
+                    return Err(error("Audio automation event limit exceeded".into()));
+                }
+                for event in events.iter::<Array>() {
+                    let event = event?;
+                    graph
+                        .set_parameter_at_time(id, event.get(1)?, event.get(0)?)
+                        .map_err(error)?;
+                }
+                if let Some(when) = item.get::<_, Option<f64>>("when")? {
+                    graph.start(id, when, 0., None).map_err(error)?;
+                    graph.stop(id, item.get("stop")?).map_err(error)?;
+                }
+                id
+            }
             "convolver" => {
                 if let Some(first) = pcm.first() {
                     remaining =

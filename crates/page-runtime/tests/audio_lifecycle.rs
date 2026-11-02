@@ -336,3 +336,39 @@ fn offline_convolver_limits_partition_storage_before_rendering() {
         .unwrap();
     assert!(message.contains("exceeds convolution budget"), "{message}");
 }
+
+#[test]
+fn constant_offset_changes_at_the_scheduled_sample_and_stops_once() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(2, 270, 8192);
+        const s = new ConstantSourceNode(c, {offset: -0.25});
+        let ended = 0;
+        s.addEventListener('ended', () => ++ended);
+        s.offset.setValueAtTime(0.5, 127/8192).setValueAtTime(-1, 129.5/8192);
+        s.start(1.5/8192);
+        s.stop(128/8192);
+        s.stop(259/8192);
+        s.connect(c.destination);
+        c.startRendering().then(b => {
+            for (let ch=0; ch<2; ++ch) {
+                const values = b.getChannelData(ch);
+                for (let i=0; i<values.length; ++i) {
+                    const expected = i<2 || i>=259 ? 0 : i<127 ? -0.25 : i<130 ? 0.5 : -1;
+                    if (values[i] !== expected) throw Error([ch,i,values[i],expected]);
+                }
+            }
+            if (ended !== 1) throw Error('ended events: '+ended);
+        }).then(() => globalThis.outcome = 'ok', e => globalThis.outcome = String(e));
+    "#,
+        "constant.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
