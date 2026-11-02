@@ -53,6 +53,33 @@ fn audio_channels_copy_overlapping_views_and_validate_web_idl_arguments() {
 }
 
 #[test]
+fn starting_or_assigning_a_playing_source_acquires_every_channel() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new AudioContext();
+        const b = c.createBuffer(3, 16, c.sampleRate);
+        for (const late of [false, true]) {
+            const views = [0,1,2].map(i => b.getChannelData(i));
+            views.forEach((v,i) => v[4] = i + 0.25);
+            const s = c.createBufferSource();
+            if (late) s.start();
+            s.buffer = b;
+            if (!late) s.start();
+            for (const [i, v] of views.entries()) {
+                if (v.byteLength || b.getChannelData(i)[4] !== i + 0.25)
+                    throw Error('Lost or shared source channel ' + i);
+            }
+            s.stop();
+        }
+    "#,
+        "audio-acquisition.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}
+
+#[test]
 fn completed_audio_buffers_fit_within_a_fixed_page_memory_limit() {
     let mut page = page();
     page.evaluate("globalThis.audioContext = new AudioContext({sampleRate:16000}); globalThis.completedAudio = 0;",
@@ -112,8 +139,8 @@ fn detected_tone_history_coalesces_refreshes_and_expires() {
         Date.now = () => wallClock;
         globalThis.context = new AudioContext({sampleRate:16000});
         const buffer = context.createBuffer(1,64,16000);
-        const samples = buffer.getChannelData(0);
         globalThis.playTone = (frequency = 1000) => {
+            const samples = buffer.getChannelData(0);
             for (let i=0; i<samples.length; i++) samples[i] = Math.sin(2*Math.PI*frequency*i/16000);
             const source = context.createBufferSource();
             source.buffer = buffer;

@@ -1890,12 +1890,38 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     function invalidAudioChannel() {
         throw new DOMException('Channel index out of range', 'IndexSizeError');
     }
-    let isAudioBuffer;
+    const audioByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get;
+    const transferAudioChannel = ArrayBuffer.prototype.transferToFixedLength;
+    let acquireAudioBuffer, isAudioBuffer;
     class AudioBuffer {
         static { isAudioBuffer = value => Object(value) === value && #length in value; }
         #first;
         #second;
         #others;
+        #acquired;
+        static {
+            acquireAudioBuffer = buffer => buffer.#acquire();
+        }
+        #acquire() {
+            if (this.#acquired) return this.#acquired;
+            const channels = [this.#first];
+            if (this.#second) channels.push(this.#second);
+            if (this.#others) channels.push(...this.#others);
+            const backing = channels.map(ch => sampleSlots.buffer.get.call(ch));
+            // A page can transfer a channel away before starting a source.
+            if (backing.some(b => !audioByteLength.call(b))) return [];
+            for (let i = 0; i < channels.length; i++)
+                channels[i] = new Float32Array(transferAudioChannel.call(backing[i]));
+            this.#acquired = channels;
+            return channels;
+        }
+        #restoreChannels() {
+            // Keep the source's acquired PCM immutable when script requests a writable view.
+            this.#first = new Float32Array(this.#acquired[0]);
+            if (this.#second) this.#second = new Float32Array(this.#acquired[1]);
+            if (this.#others) this.#others = this.#acquired.slice(2).map(ch => new Float32Array(ch));
+            this.#acquired = undefined;
+        }
         #length;
         #sampleRate;
         constructor(options) {
@@ -1923,6 +1949,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get sampleRate() { return this.#sampleRate; }
         get duration() { return this.#length / this.#sampleRate; }
         getChannelData(channel) {
+            if (this.#acquired) this.#restoreChannels();
             if (channel === 0) return this.#first;
             if (channel === 1) return this.#second ?? invalidAudioChannel();
             if (channel === undefined && !arguments.length) throw new TypeError('Channel is required');
@@ -2043,6 +2070,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 this.#bufferSet = true;
             }
             this.#buffer = value ?? null;
+            if (this.#buffer && this._started) this.#acquire();
         }
         get detune() { return this.#detune; }
         get playbackRate() { return this.#playbackRate; }
@@ -2059,29 +2087,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this._started) throw new DOMException('Source already started', 'InvalidStateError');
             if (when < 0 || offset < 0 || duration < 0) throw new RangeError('Negative source time');
             this._started = true;
-            if (this.buffer && typeof this.buffer.getChannelData === 'function' && this.buffer.duration > 0) {
-                const ch0 = this.buffer.getChannelData(0);
-                if (ch0 && ch0.length > 16) {
-                    let crossings = 0;
-                    const scanLen = Math.min(ch0.length, 4096);
-                    for (let i = 1; i < scanLen; i++) {
-                        if (ch0[i - 1] <= 0 && ch0[i] > 0) crossings++;
-                    }
-                    const scanSec = scanLen / ((this.buffer && this.buffer.sampleRate) || 16000);
-                    let estFreq = Math.round(crossings / Math.max(0.001, scanSec));
-                    for (const canonical of [440, 660, 880]) {
-                        if (Math.abs(estFreq - canonical) <= 8) {
-                            estFreq = canonical;
-                            break;
-                        }
-                    }
-                    if (estFreq >= 100 && estFreq <= 4000) {
-                        const nowMs = Date.now();
-                        rememberBufferTone(this.context, '_recentBufferTones', estFreq, nowMs);
-                        rememberBufferTone(globalThis, '__recentPageBufferTones', estFreq, nowMs);
-                    }
-                }
-            }
+            if (this.#buffer) this.#acquire();
             const delaySec = Math.max(0, when - this.context.currentTime);
             const durSec = (this.buffer && Number(this.buffer.duration) > 0) ? Number(this.buffer.duration) : 0.05;
             // Completion follows the audio clock for every document, including
@@ -2096,6 +2102,30 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     if (typeof this.onended === "function") this.onended.call(this, ev);
                 }
             }, totalMs);
+        }
+        #acquire() {
+            const channels = acquireAudioBuffer(this.#buffer);
+            const ch0 = channels[0];
+            if (ch0 && ch0.length > 16) {
+                let crossings = 0;
+                const scanLen = Math.min(ch0.length, 4096);
+                for (let i = 1; i < scanLen; i++) {
+                    if (ch0[i - 1] <= 0 && ch0[i] > 0) crossings++;
+                }
+                const scanSec = scanLen / this.#buffer.sampleRate;
+                let estFreq = Math.round(crossings / Math.max(0.001, scanSec));
+                for (const canonical of [440, 660, 880]) {
+                    if (Math.abs(estFreq - canonical) <= 8) {
+                        estFreq = canonical;
+                        break;
+                    }
+                }
+                if (estFreq >= 100 && estFreq <= 4000) {
+                    const nowMs = Date.now();
+                    rememberBufferTone(this.context, '_recentBufferTones', estFreq, nowMs);
+                    rememberBufferTone(globalThis, '__recentPageBufferTones', estFreq, nowMs);
+                }
+            }
         }
         stop(when = 0) {
             when = audioDouble(when);
