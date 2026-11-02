@@ -15,6 +15,14 @@
 
 ## Current status
 
+- Scoped custom-element registries (`bcfbf766`, local `wpt/deferred-frame-realms`):
+  33 upstream registry pages pass 2,240/2,425 reported assertions (2,015/2,223
+  before; every previous pass retained). Results on 14 neighboring pages held at
+  1,757/1,780. Across 17 paired release runs, creating 3,000 defined elements
+  fell from 15 to 11 ms; upgrading 5,000 elements in closed shadow roots took
+  12 ms versus 13 ms. All 67 offline media, two Zoom shell and 11 viewport checks
+  passed. Frame navigation, declarative shadow roots, cloning and live Zoom remain open.
+
 - Class edits reuse parsed stylesheets; complex selectors still rematch the document
   (`8072724b`, local `wpt/deferred-frame-realms`). Over 15 paired release runs,
   1,200 vertical-grid class edits plus layout took 38.7 ms, versus 60.3 ms on
