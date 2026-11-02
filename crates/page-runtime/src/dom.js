@@ -3681,6 +3681,29 @@
                 if (start || !paths.length) paths.push([]);
                 paths[paths.length-1].push(...point(x,y));
             };
+            const addCurve=(control1,control2,end)=>{
+                flattenEllipse(); rectOnly=null;
+                if (!paths.length) paths.push(control1.slice());
+                const p=paths[paths.length-1], x=p[p.length-2], y=p[p.length-1];
+                if (!control2) {
+                    // Express a quadratic as a cubic with the same curve.
+                    control2=[(2*control1[0]+end[0])/3,(2*control1[1]+end[1])/3];
+                    control1=[(2*control1[0]+x)/3,(2*control1[1]+y)/3];
+                }
+                const flatten=(x0,y0,x1,y1,x2,y2,x3,y3,depth)=>{
+                    // Subdivide in device coordinates until both controls are
+                    // within a quarter pixel of the equivalent straight cubic.
+                    if (depth===12 || Math.max(Math.abs(x1-(2*x0+x3)/3),Math.abs(y1-(2*y0+y3)/3),
+                        Math.abs(x2-(x0+2*x3)/3),Math.abs(y2-(y0+2*y3)/3))<=0.25) {
+                        p.push(x3,y3); return;
+                    }
+                    const ax=(x0+x1)/2, ay=(y0+y1)/2, bx=(x1+x2)/2, by=(y1+y2)/2, cx=(x2+x3)/2, cy=(y2+y3)/2;
+                    const dx=(ax+bx)/2, dy=(ay+by)/2, ex=(bx+cx)/2, ey=(by+cy)/2, mx=(dx+ex)/2, my=(dy+ey)/2;
+                    flatten(x0,y0,ax,ay,dx,dy,mx,my,depth+1);
+                    flatten(mx,my,ex,ey,cx,cy,x3,y3,depth+1);
+                };
+                flatten(x,y,...control1,...control2,...end,0);
+            };
             const parseStyle = (value, previous) => {
                 if (canvasPaints.has(value)) return [value,black[1],black[2]];
                 if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
@@ -3833,12 +3856,47 @@
                     if (![x,y,w,h].every(Number.isFinite)) return;
                     flattenEllipse();
                     const p=point(x,y), q=point(x+w,y+h);
-                    rectOnly=!paths.length && (!matrix || (!matrix[1]&&!matrix[2])) ? [p[0],p[1],q[0]-p[0],q[1]-p[1]] : null;
+                    rectOnly=!paths.length && (!matrix || (!matrix[1]&&!matrix[2])) ? [Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[0],q[0]),Math.max(p[1],q[1])] : null;
                     paths.push([...p,...point(x+w,y),...q,...point(x,y+h)],p);
                 },
                 roundRect(x,y,w,h) { this.rect(x,y,w,h); },
-                quadraticCurveTo() {},
-                bezierCurveTo() {},
+                quadraticCurveTo(cx,cy,x,y) {
+                    if (arguments.length<4) throw new TypeError('Expected four coordinates');
+                    cx=+cx; cy=+cy; x=+x; y=+y;
+                    if ([cx,cy,x,y].every(Number.isFinite)) addCurve(point(cx,cy),null,point(x,y));
+                },
+                bezierCurveTo(ax,ay,bx,by,x,y) {
+                    if (arguments.length<6) throw new TypeError('Expected six coordinates');
+                    ax=+ax; ay=+ay; bx=+bx; by=+by; x=+x; y=+y;
+                    if ([ax,ay,bx,by,x,y].every(Number.isFinite)) addCurve(point(ax,ay),point(bx,by),point(x,y));
+                },
+                isPointInPath(x,y,rule='nonzero') {
+                    if (arguments.length<2) throw new TypeError('Expected two coordinates');
+                    x=+x; y=+y; rule=String(rule);
+                    if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
+                    if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+                    if (rectOnly) {
+                        const [l,t,r,b]=rectOnly;
+                        return l<r && t<b && x>=l && x<=r && y>=t && y<=b;
+                    }
+                    if (ellipseOnly) {
+                        const [cx,cy,rx,ry]=ellipseOnly;
+                        return ((x-cx)/rx)**2+((y-cy)/ry)**2<=1;
+                    }
+                    let winding=0;
+                    for (const p of paths) {
+                        if (p.length<4) continue;
+                        for (let i=0,j=p.length-2;i<p.length;j=i,i+=2) {
+                            const ax=p[j], ay=p[j+1], bx=p[i], by=p[i+1];
+                            const side=(bx-ax)*(y-ay)-(by-ay)*(x-ax);
+                            if (side===0 && x>=Math.min(ax,bx) && x<=Math.max(ax,bx) &&
+                                y>=Math.min(ay,by) && y<=Math.max(ay,by)) return true;
+                            if (ay<=y && by>y && side>0) winding++;
+                            if (by<=y && ay>y && side<0) winding--;
+                        }
+                    }
+                    return rule==='evenodd' ? (winding&1)!==0 : winding!==0;
+                },
                 closePath() {
                     flattenEllipse();
                     const p=paths[paths.length-1];
@@ -3847,7 +3905,15 @@
                 stroke() {},
                 fill(rule='nonzero') {
                     if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
-                    if (rectOnly) {paintRect(...rectOnly,false,null);return;}
+                    if (rectOnly) {
+                        let [l,t,r,b]=rectOnly;
+                        if (!Number.isFinite(r-l) || !Number.isFinite(b-t)) {
+                            const [w,h]=host.canvasSize(canvas[ID]);
+                            l=Math.min(w,Math.max(0,l)); r=Math.min(w,Math.max(0,r));
+                            t=Math.min(h,Math.max(0,t)); b=Math.min(h,Math.max(0,b));
+                        }
+                        paintRect(l,t,r-l,b-t,false,null);return;
+                    }
                     if (!ellipseOnly && !paths.some(p=>p.length>=6)) return;
                     const [w,h]=host.canvasSize(canvas[ID]), buf=ensurePixels(w,h);
                     let left=w,top=h,right=0,bottom=0;
@@ -3885,10 +3951,10 @@
                     if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
                     const [w,h]=host.canvasSize(canvas[ID]);
                     if (rectOnly || (!paths.length && !ellipseOnly)) {
-                        const [x,y,rw,rh]=rectOnly ?? [0,0,0,0];
+                        const [left,top,right,bottom]=rectOnly ?? [0,0,0,0];
                         const [l,t,r,b]=clipBounds(w,h);
-                        clip=[Math.max(l,Math.floor(Math.min(x,x+rw))),Math.max(t,Math.floor(Math.min(y,y+rh))),
-                              Math.min(r,Math.ceil(Math.max(x,x+rw))),Math.min(b,Math.ceil(Math.max(y,y+rh)))];
+                        clip=[Math.max(l,Math.floor(left)),Math.max(t,Math.floor(top)),
+                              Math.min(r,Math.ceil(right)),Math.min(b,Math.ceil(bottom))];
                     } else {
                         const next=new Uint8Array(w*h);
                         canvasPathSpans(paths,ellipseOnly,w,h,rule,(y,l,r)=>{

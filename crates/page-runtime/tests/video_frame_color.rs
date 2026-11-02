@@ -492,3 +492,42 @@ fn clipped_ellipse_updates_preserve_the_rest_of_the_painted_canvas() {
         }
     }
 }
+
+#[test]
+fn transformed_bezier_paths_agree_on_hit_testing_fill_and_clipping() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
+        const c=new OffscreenCanvas(64,24).getContext('2d');
+        c.translate(2,2);
+        c.moveTo(0,0);
+        c.quadraticCurveTo(10,20,20,0);
+        c.closePath();
+        c.translate(24,0);
+        c.moveTo(0,0); c.bezierCurveTo(0,20,20,20,20,0);
+        c.resetTransform();
+        c.fillStyle='red'; c.fill();
+        c.clip(); c.fillStyle='lime'; c.fillRect(0,0,64,24);
+        for (const [x,y,inside] of [[12,9,true],[12,13,false],[36,15,true],[36,18,false],
+                                   [1,2,false],[25,2,false]]) {
+            const pixel=c.getImageData(x,y,1,1).data;
+            if (c.isPointInPath(x+0.5,y+0.5)!==inside ||
+                String(pixel)!==(inside ? '0,255,0,255' : '0,0,0,0'))
+                throw Error('curve mismatch at '+[x,y]+': '+pixel);
+        }
+    "#,
+        "curves.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}
