@@ -6819,7 +6819,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const win = state.window;
             const frame = {__proto__: null, window: win, document: state.document, html: !xmlType, url: responseUrl, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
             registerWindow(win, frame);
-            host.installFrameDocument(win, state.document);
+            host.installFrameRegistry(win, state.document, !xmlType && !!(htmlText || responseSource?.length));
             frame.documentId = rangeNodeId(state.document);
             host.setFrameDocument(rangeNodeId(iframeEl), frame.documentId);
             host.registerFrameTarget(win, frame);
@@ -6840,8 +6840,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return state;
         }
         if (xmlType) {
-            const doc = host.responseDocument(responseSource, xmlType, responseUrl, charset, owner.characterSet, {headers:responseHeaders});
-            const win = {__proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
+            const parser = {headers:responseHeaders};
+            const doc = host.responseDocument(responseSource, xmlType, responseUrl, charset, owner.characterSet, parser);
+            const win = {__proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document:parser.Document, XMLDocument};
             Object.defineProperties(win, windowAccessors);
             Object.defineProperties(win, frameViewportAccessors);
             Object.defineProperty(win, 'name', nameDescriptor);
@@ -6861,7 +6862,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             : host.responseDocument(responseSource, 'text/html', responseUrl, charset, owner.characterSet, parser);
 
         const frameWin = newFrameWindow({
-            __proto__: null, HTMLCollection,
+            __proto__: null, HTMLCollection, Document:parser.Document,
             self: undefined, postMessage: undefined, structuredClone: undefined, reportError: undefined,
             setTimeout: undefined, setInterval: undefined, clearTimeout: undefined, clearInterval: undefined,
             queueMicrotask: globalThis.queueMicrotask,

@@ -4899,12 +4899,34 @@
         hasSecondaryDocuments = true;
         return doc;
     }
+    function initParsedDocument(id, type, frame) {
+        let proto = type === 'text/html' ? Document.prototype : XMLDocument.prototype;
+        if (frame) {
+            const Parent = Document;
+            const FrameDocument = class Document extends Parent {
+                static parseHTMLUnsafe(html) { return parseUnsafeDocument(id, type === 'text/html' ? Document.prototype : Parent.prototype, arguments); }
+            };
+            if (type === 'text/html') {
+                frame.Document = FrameDocument;
+                proto = FrameDocument.prototype;
+            } else {
+                // XMLDocument inherits from the shared Document.prototype.
+                const ctor = Parent.bind(null);
+                Object.defineProperties(ctor, {
+                    name:{value:'Document', configurable:true}, prototype:{value:Parent.prototype},
+                    parseHTMLUnsafe:Object.getOwnPropertyDescriptor(FrameDocument, 'parseHTMLUnsafe')
+                });
+                frame.Document = ctor;
+            }
+        }
+        return initDocument(Object.create(proto), type, id);
+    }
     host.parsedDocument = (markup, type, url, parser) => {
         markup = markup.toWellFormed();
         let id;
         if (parser) [id, parser.run, parser.initialLoadFired] = host.parseFrameMarkup(markup, url, parser.container, parser.scripting);
         else id = host.parseDocument(markup, url, type === 'text/html', false);
-        return initDocument(Object.create(Document.prototype), type, id);
+        return parser ? initParsedDocument(id, type, parser) : initDocument(Object.create(Document.prototype), type, id);
     };
     let mainEncoding;
     const responseEncodings = new WeakMap();
@@ -4914,7 +4936,7 @@
         if (!result) return null;
         const [id, encoding, scripts] = result;
         if (parser) parser.run = scripts;
-        const doc = initDocument(Object.create(html ? Document.prototype : XMLDocument.prototype), type, id);
+        const doc = initParsedDocument(id, type, parser);
         responseEncodings.set(doc, encoding);
         return doc;
     };
@@ -6213,26 +6235,13 @@
     function documentRegistry(doc) {
         return doc === docObj ? globalRegistry : nodeRegistries.get(doc[ID]) ?? null;
     }
-    host.installFrameDocument = (win, doc) => {
-        const realm = doc[ID];
-        const html = !(doc instanceof XMLDocument);
-        // XML frames already share XMLDocument.prototype with the embedding window.
-        const FrameDocument = html ? class extends Document {} : Document.bind(null);
-        if (html) Object.setPrototypeOf(doc, FrameDocument.prototype);
-        else Object.defineProperty(FrameDocument, 'prototype', {value:Document.prototype});
-        Object.defineProperties(FrameDocument, {
-            name:{value:'Document', configurable:true},
-            parseHTMLUnsafe:{value:({parseHTMLUnsafe(html) {
-                return parseUnsafeDocument(realm, FrameDocument.prototype, arguments);
-            }}).parseHTMLUnsafe, enumerable:true, configurable:true, writable:true}
-        });
-        Object.defineProperty(win, 'Document', {value:FrameDocument, writable:true, configurable:true});
+    host.installFrameRegistry = (win, doc, parsedMarkup) => {
         const registry = new CustomElementRegistry();
         registryData.get(registry).globalDocument = doc;
         registryData.get(registry).documents.add(doc[ID]);
         nodeRegistries.set(doc[ID], registry);
         Object.defineProperty(win, 'customElements', {get:() => registry, enumerable:true, configurable:true});
-        host.installParsedShadows();
+        if (parsedMarkup) host.installParsedShadows();
     };
     function elementRegistry(el) {
         if (nodeRegistries.has(el[ID])) return nodeRegistries.get(el[ID]);

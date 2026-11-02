@@ -1004,6 +1004,9 @@ fn unsafe_html_parsing_keeps_scripts_inert_and_uses_its_interfaces_policy() {
             !(xml.contentDocument instanceof xml.contentWindow.XMLDocument)) throw Error('XML document prototype');
         const restricted = xml.contentWindow.Document.parseHTMLUnsafe;
         const FrameDocument = blank.contentWindow.Document;
+        if (FrameDocument === Document || blank.contentDocument.constructor !== FrameDocument ||
+            Object.getPrototypeOf(blank.contentDocument) !== FrameDocument.prototype)
+            throw Error('blank frame Document identity');
         const parse = FrameDocument.parseHTMLUnsafe;
         const markup = '<div><template shadowrootmode=open>a</template>b</div>';
         const doc = parse(markup + '<script>globalThis.executed = true</script>');
