@@ -62091,6 +62091,8 @@ static JSValue js_typed_array_from(JSContext *ctx, JSValueConst this_val,
     JSValue iter, arr, r, v, v2;
     int64_t k, len;
     int done, mapping;
+    int string_offset = 0;
+    JSString *latin1 = NULL;
 
     mapping = false;
     mapfn = JS_UNDEFINED;
@@ -62100,6 +62102,8 @@ static JSValue js_typed_array_from(JSContext *ctx, JSValueConst this_val,
     stack[0] = JS_UNDEFINED;
     stack[1] = JS_UNDEFINED;
 
+    if (!JS_IsConstructor(ctx, this_val))
+        return JS_ThrowTypeError(ctx, "not a constructor");
     if (argc > 1) {
         mapfn = argv[1];
         if (!JS_IsUndefined(mapfn)) {
@@ -62119,17 +62123,29 @@ static JSValue js_typed_array_from(JSContext *ctx, JSValueConst this_val,
             JS_ThrowTypeError(ctx, "value is not iterable");
             goto exception;
         }
-        arr = JS_NewArray(ctx);
-        if (JS_IsException(arr)) {
-            JS_FreeValue(ctx, iter);
-            goto exception;
-        }
         stack[0] = JS_GetIterator2(ctx, items, iter);
         JS_FreeValue(ctx, iter);
         if (JS_IsException(stack[0]))
             goto exception;
         stack[1] = JS_GetProperty(ctx, stack[0], JS_ATOM_next);
         if (JS_IsException(stack[1]))
+            goto exception_close;
+        /* The built-in narrow string iterator yields exactly one character per
+           byte. Retain its remaining contents instead of materializing a JS
+           array. A user constructor or mapper must see the iterator exhausted. */
+        JSArrayIteratorData *it = JS_GetOpaque(stack[0], JS_CLASS_STRING_ITERATOR);
+        JSCFunctionType next = { .iterator_next = js_string_iterator_next };
+        if (it && JS_IsString(it->obj) && !JS_VALUE_GET_STRING(it->obj)->is_wide_char &&
+            JS_IsCFunction(ctx, stack[1], next.generic, 0)) {
+            arr = it->obj;
+            it->obj = JS_UNDEFINED;
+            latin1 = JS_VALUE_GET_STRING(arr);
+            string_offset = it->idx;
+            len = latin1->len - string_offset;
+            goto create_result;
+        }
+        arr = JS_NewArray(ctx);
+        if (JS_IsException(arr))
             goto exception_close;
         for (k = 0;; k++) {
             v = JS_IteratorNext(ctx, stack[0], stack[1], 0, NULL, &done);
@@ -62147,13 +62163,15 @@ static JSValue js_typed_array_from(JSContext *ctx, JSValueConst this_val,
     }
     if (js_get_length64(ctx, &len, arr) < 0)
         goto exception;
+ create_result:
     v = js_int64(len);
     r = js_typed_array_create(ctx, this_val, 1, vc(&v), true);
     JS_FreeValue(ctx, v);
     if (JS_IsException(r))
         goto exception;
     for(k = 0; k < len; k++) {
-        v = JS_GetPropertyInt64(ctx, arr, k);
+        v = latin1 ? js_new_string_char(ctx, str8(latin1)[string_offset + k])
+                   : JS_GetPropertyInt64(ctx, arr, k);
         if (JS_IsException(v))
             goto exception;
         if (mapping) {
@@ -65774,6 +65792,8 @@ static JSValue js_btoa(JSContext *ctx, JSValueConst this_val,
     JSString *s, *ostr;
     size_t len, out_len, written;
 
+    if (!argc)
+        return JS_ThrowTypeError(ctx, "expected a string argument");
     val = JS_ToString(ctx, argv[0]);
     if (unlikely(JS_IsException(val)))
         return JS_EXCEPTION;
@@ -65836,6 +65856,8 @@ static JSValue js_atob(JSContext *ctx, JSValueConst this_val,
     size_t slen, out_cap, out_len;
     int err;
 
+    if (!argc)
+        return JS_ThrowTypeError(ctx, "expected a string argument");
     val = JS_ToString(ctx, argv[0]);
     if (unlikely(JS_IsException(val)))
         return JS_EXCEPTION;

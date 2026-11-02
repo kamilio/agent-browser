@@ -16,6 +16,34 @@ fn eval(page: &mut PageRuntime, script: &str) -> Result<(), RuntimeError> {
 }
 
 #[test]
+fn typed_array_from_exhausts_string_iterators_before_constructing_and_mapping() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const it = 'abc'[Symbol.iterator](), source = {[Symbol.iterator]: () => it};
+        it.next();
+        class Words extends Uint16Array {
+            constructor(n) {
+                if (!it.next().done || n !== 2) throw Error('iterator still active at construction');
+                super(n);
+            }
+        }
+        const receiver = {offset: 1000};
+        const out = Words.from(source, function(c, i) { return this.offset + c.charCodeAt(0) + i; }, receiver);
+        if (!(out instanceof Words) || out.join() !== '1098,1100') throw Error('mapper or constructor lost');
+        const unicode = Uint32Array.from('A😀', c => c.codePointAt(0));
+        if (unicode.join() !== '65,128512') throw Error('split surrogate pair');
+        const other = 'abc'[Symbol.iterator]();
+        let done = false;
+        other.next = () => done ? {done:true} : (done=true, {value:17});
+        if (Uint8Array.from(other).join() !== '17') throw Error('ignored custom iterator next');
+        let observed = false;
+        try { Uint8Array.from.call({}, {get [Symbol.iterator]() { observed=true; }}); }
+        catch (e) { if (!(e instanceof TypeError)) throw e; }
+        if (observed) throw Error('read source before checking constructor');
+    "#).unwrap();
+}
+
+#[test]
 fn spread_uses_one_iterator_and_preserves_its_observable_state() {
     let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
     eval(&mut page, r#"

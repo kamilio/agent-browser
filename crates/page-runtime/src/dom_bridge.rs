@@ -5725,32 +5725,6 @@ pub fn install_dom_bindings<'js>(
     }
 
     // 12b. Image Data-URL decoder & native Base64 helpers
-    host.set(
-        "fastBtoa",
-        Function::new(ctx.clone(), |input: String| -> Option<String> {
-            const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            let mut bytes = Vec::with_capacity(input.len());
-            for ch in input.chars() {
-                let code = ch as u32;
-                if code > 0xff {
-                    return None;
-                }
-                bytes.push(code as u8);
-            }
-            let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-            for chunk in bytes.chunks(3) {
-                let b0 = u32::from(chunk[0]);
-                let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
-                let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
-                let triple = (b0 << 16) | (b1 << 8) | b2;
-                out.push(ALPHABET[((triple >> 18) & 0x3f) as usize] as char);
-                out.push(ALPHABET[((triple >> 12) & 0x3f) as usize] as char);
-                out.push(if chunk.len() > 1 { ALPHABET[((triple >> 6) & 0x3f) as usize] as char } else { '=' });
-                out.push(if chunk.len() > 2 { ALPHABET[(triple & 0x3f) as usize] as char } else { '=' });
-            }
-            Some(out)
-        })?,
-    )?;
     host.set("decodeSvgPixels", Function::new(ctx.clone(), decode_svg_pixels)?)?;
     host.set("decodePngPixels", Function::new(ctx.clone(), decode_png_pixels)?)?;
     host.set("bitmapPixels", Function::new(ctx.clone(), crate::canvas_pixels::bitmap)?)?;
@@ -5776,46 +5750,6 @@ pub fn install_dom_bindings<'js>(
                 Ok(size.map(Vec::from))
             },
         )?,
-    )?;
-    host.set(
-        "fastAtob",
-        Function::new(ctx.clone(), |input: String| -> Option<String> {
-            let mut clean: Vec<u8> = input
-                .bytes()
-                .filter(|b| !b.is_ascii_whitespace())
-                .collect();
-            if clean.len().is_multiple_of(4) {
-                if clean.ends_with(b"==") {
-                    clean.truncate(clean.len() - 2);
-                } else if clean.ends_with(b"=") {
-                    clean.truncate(clean.len() - 1);
-                }
-            }
-            if clean.len() % 4 == 1 {
-                return None;
-            }
-            let mut out = String::with_capacity((clean.len() * 6) / 8);
-            let mut buf = 0u32;
-            let mut bits = 0u32;
-            for b in clean {
-                let val = match b {
-                    b'A'..=b'Z' => u32::from(b - b'A'),
-                    b'a'..=b'z' => u32::from(b - b'a' + 26),
-                    b'0'..=b'9' => u32::from(b - b'0' + 52),
-                    b'+' => 62,
-                    b'/' => 63,
-                    _ => return None,
-                };
-                buf = (buf << 6) | val;
-                bits += 6;
-                if bits >= 8 {
-                    bits -= 8;
-                    let byte = ((buf >> bits) & 0xff) as u8;
-                    out.push(byte as char);
-                }
-            }
-            Some(out)
-        })?,
     )?;
     host.set(
         "nextTimeOrigin",

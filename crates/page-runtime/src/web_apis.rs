@@ -540,21 +540,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         return chunks.join('');
     };
-    globalThis.btoa = function(str = '') {
-        const res = host.fastBtoa(String(str));
-        if (res === null || res === undefined) {
-            throw new globalThis.DOMException("The string to be encoded contains characters outside of the Latin1 range.", "InvalidCharacterError");
-        }
-        return res;
-    };
-    globalThis.atob = function(b64 = '') {
-        const res = host.fastAtob(String(b64));
-        if (res === null || res === undefined) {
-            throw new globalThis.DOMException("The string to be decoded is not correctly encoded.", "InvalidCharacterError");
-        }
-        return res;
-    };
-
     // 5. DOMParser, XMLSerializer, ResizeObserver, IntersectionObserver, Clipboard, Fullscreen, StyleSheets
     globalThis.DOMParser = class DOMParser {
         parseFromString(markup, type) {
@@ -7687,25 +7672,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         addEventListener() {},
         removeEventListener() {},
     };
-    if (typeof Uint8Array !== "undefined") {
-        Object.defineProperty(Uint8Array, "fromBase64", {
-            configurable: true,
-            writable: true,
-            value: function fromBase64(b64String) {
-                if (typeof b64String !== "string") throw new TypeError("Expected a string");
-                if (b64String.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b64String)) {
-                    throw new SyntaxError("Invalid base64 string");
-                }
-                const bin = globalThis.atob(b64String);
-                if (globalThis.btoa(bin) !== b64String) {
-                    throw new SyntaxError("Noncanonical base64 string");
-                }
-                const out = new Uint8Array(bin.length);
-                for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i) & 0xff;
-                return out;
-            },
-        });
-    }
     let isBitmap, copyBitmap;
     const PageImageBitmap = globalThis.ImageBitmap = class ImageBitmap {
         #pixels;
@@ -7956,22 +7922,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         return bitmap;
     };
-
-    if (typeof globalThis.Uint8Array === 'function' && !globalThis.Uint8Array.__fastStringFromInstalled) {
-        const origFrom = globalThis.Uint8Array.from.bind(globalThis.Uint8Array);
-        globalThis.Uint8Array.from = function(source, mapFn, thisArg) {
-            if (typeof source === 'string') {
-                const len = source.length;
-                const out = new globalThis.Uint8Array(len);
-                for (let i = 0; i < len; i++) {
-                    out[i] = source.charCodeAt(i) & 0xff;
-                }
-                return out;
-            }
-            return origFrom(source, mapFn, thisArg);
-        };
-        globalThis.Uint8Array.__fastStringFromInstalled = true;
-    }
 
 "#, include_str!("structured_clone.js"), r#"
     const pageNames = host.windowInterface(document, EventTarget.prototype, Window);

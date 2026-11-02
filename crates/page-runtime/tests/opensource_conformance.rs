@@ -2446,15 +2446,15 @@ fn suite_21_terminal_search_selection_normalize_and_uint8array_from_base64_confo
                     selection.removeAllRanges();
                 }
 
-                const strictRejected = ["YR==", "YWJ=", "YQ", "YQ==    ", "____", "YQ==AAAA"].every((value) => {
+                const strictRejected = ["YR==", "YWJ=", "YQ", "YQ=", "____", "YQ==AAAA"].every((value) => {
                     try {
-                        Uint8Array.fromBase64(value);
+                        Uint8Array.fromBase64(value, {lastChunkHandling: "strict"});
                         return false;
                     } catch {
                         return true;
                     }
                 });
-                const validDecoded = Array.from(Uint8Array.fromBase64("YWJj"));
+                const validDecoded = Array.from(Uint8Array.fromBase64("YWJjZA==    ", {lastChunkHandling: "strict"}));
 
                 return JSON.stringify({
                     results,
@@ -2469,7 +2469,7 @@ fn suite_21_terminal_search_selection_normalize_and_uint8array_from_base64_confo
 
     assert_eq!(
         out,
-        r#"{"results":[{"change":"earlier-match","text":"世界","anchor":9,"focus":7,"matches":4},{"change":"query-change","text":"世界","anchor":9,"focus":7,"matches":1},{"change":"cap-shrink","text":"世界","anchor":9,"focus":7,"matches":500}],"strictRejected":true,"validDecoded":[97,98,99]}"#
+        r#"{"results":[{"change":"earlier-match","text":"世界","anchor":9,"focus":7,"matches":4},{"change":"query-change","text":"世界","anchor":9,"focus":7,"matches":1},{"change":"cap-shrink","text":"世界","anchor":9,"focus":7,"matches":500}],"strictRejected":true,"validDecoded":[97,98,99,100]}"#
     );
 }
 
