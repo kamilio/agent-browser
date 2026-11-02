@@ -266,6 +266,27 @@ pub(super) fn template_tracks(
     Vec<(usize, std::sync::Arc<str>)>,
     std::ops::Range<usize>,
 )> {
+    template_tracks_with_repeat(template, space, gap, font, viewport, None)
+}
+
+pub(super) fn template_tracks_with_repeat(
+    template: &str,
+    space: Option<f32>,
+    gap: f32,
+    font: f32,
+    viewport: (f32, f32),
+    intrinsic: Option<
+        &mut dyn FnMut(
+            &[Track],
+            std::ops::Range<usize>,
+            &[(usize, std::sync::Arc<str>)],
+        ) -> Vec<f32>,
+    >,
+) -> Option<(
+    Vec<Track>,
+    Vec<(usize, std::sync::Arc<str>)>,
+    std::ops::Range<usize>,
+)> {
     let width = space.unwrap_or(0.);
     let mut tracks = Vec::new();
     let mut lines = Vec::new();
@@ -445,13 +466,22 @@ pub(super) fn template_tracks(
     let mut fit = 0..0;
     if let Some((range, first_line, last_line, collapse)) = auto {
         let n = range.len();
-        let sizes = |t: &Track| t.definite().unwrap_or(0.);
-        let used = tracks.iter().map(sizes).sum::<f32>() + gap * (tracks.len() - 1) as f32;
-        // Floor repeated tracks at one CSS pixel to bound repetition of zero-sized tracks.
-        let step = tracks[range.clone()]
-            .iter()
-            .map(|t| sizes(t).max(1.) + gap)
-            .sum::<f32>();
+        let hypothetical = intrinsic
+            .filter(|_| space.is_some() && tracks.iter().any(|t| t.definite().is_none()))
+            .map(|measure| measure(&tracks, range.clone(), &lines));
+        // Apply the same one-pixel floor to every copy, including the first.
+        let mut used = gap * (tracks.len() - 1) as f32;
+        let mut step = gap * n as f32;
+        for (i, track) in tracks.iter().enumerate() {
+            let mut size = track
+                .definite()
+                .unwrap_or_else(|| hypothetical.as_ref().map_or(0., |v| v[i]));
+            if range.contains(&i) {
+                size = size.max(1.);
+                step += size;
+            }
+            used += size;
+        }
         let extra = space
             .map_or(0, |s| ((s - used) / step).floor().max(0.) as usize)
             .min((GRID_TRACK_MAX_TRACKS - tracks.len()) / n);

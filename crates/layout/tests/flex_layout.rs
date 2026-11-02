@@ -734,3 +734,26 @@ fn automatic_spanners_size_each_possible_lane_window_before_placement() {
     // The first window has only one growing lane; the second splits across two.
     assert_eq!(layout.resolved_grid_columns(id).as_deref(),Some("40px 140px 90px"));
 }
+
+#[test]
+fn intrinsic_lane_repeat_counts_use_unplaced_spans_before_final_placement() {
+    let tree = parse_html_document(r#"<style>
+        main{display:grid-lanes;width:250px;grid-template-columns:repeat(auto-fill,20px max-content)}
+        main>div{grid-column:span 3;width:140px;height:10px}
+        section{display:grid-lanes;grid-lanes-direction:row;height:110px;row-gap:10px;grid-template-rows:repeat(auto-fill,[r] auto)}
+        b{display:block;height:30px}
+        aside{display:grid;width:4px;grid-template-columns:repeat(auto-fill,0px)}
+        </style><main id="columns"><div></div></main><section id="rows"><div><b></b></div></section><aside id="floor"></aside>"#, "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 400., 400.);
+    let tracks = |name, rows| {
+        let id = DocumentQueries::get_element_by_id(&tree, tree.root(), name)
+            .unwrap()
+            .unwrap();
+        layout.resolved_grid_tracks(id, rows).unwrap()
+    };
+    // A 140px item crosses fixed/auto/fixed or auto/fixed/auto. Use the
+    // larger (100px) hypothetical auto track to count two repetitions.
+    assert_eq!(tracks("columns", false), "20px 100px 20px 60px");
+    assert_eq!(tracks("rows", true), "[r] 30px [r] 30px [r] 30px");
+    assert_eq!(tracks("floor", false), "0px 0px 0px 0px");
+}

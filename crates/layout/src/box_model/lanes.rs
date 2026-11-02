@@ -40,6 +40,12 @@ fn distribute_automatic(
         (Breadth::Length(a), Breadth::Length(b)) => Some(a.max(b)),
         _ => None,
     };
+    // Definite item sizes often give the same minimum and maximum. In that
+    // case the three growth calculations have identical inputs and results.
+    let equal = |v: &[f32; 3]| v[0] == v[1] && v[1] == v[2];
+    let shared = groups.last_key_value().is_some_and(|(&span, _)| span > 1)
+        && groups.values().all(equal)
+        && contributions.iter().all(equal);
     for (span, parts) in groups {
         if span == 1 {
             for c in contributions.iter_mut() {
@@ -49,7 +55,11 @@ fn distribute_automatic(
             }
             continue;
         }
-        for (k, n) in parts.into_iter().enumerate() {
+        for (k, n) in parts
+            .into_iter()
+            .take(if shared { 1 } else { 3 })
+            .enumerate()
+        {
             let required = f64::from(n) - f64::from(gap) * (span - 1) as f64;
             if required <= 0. {
                 continue;
@@ -91,6 +101,51 @@ fn distribute_automatic(
             }
         }
     }
+    if shared {
+        for c in contributions {
+            *c = [c[0]; 3];
+        }
+    }
+}
+
+// Repeat just far enough to include each alignment of the widest item with
+// the pattern. Count repetitions using the largest size at each pattern index.
+fn hypothetical_sizes(
+    tracks: &[grid::Track],
+    range: std::ops::Range<usize>,
+    largest: usize,
+    automatic: BTreeMap<usize, [f32; 3]>,
+    gap: f32,
+) -> Vec<f32> {
+    let n = range.len();
+    let copies = (2 * n + largest - 2) / n;
+    let mut virtual_tracks = tracks.to_vec();
+    virtual_tracks.splice(
+        range.end..range.end,
+        (1..copies).flat_map(|_| tracks[range.clone()].iter().copied()),
+    );
+    let mut contributions = vec![[0.; 3]; virtual_tracks.len()];
+    distribute_automatic(&mut contributions, &virtual_tracks, automatic, gap);
+    let resolved = grid::size_tracks(
+        &virtual_tracks,
+        &contributions,
+        &vec![false; virtual_tracks.len()],
+        None,
+        gap,
+        "start",
+    );
+    let mut sizes = vec![0f32; tracks.len()];
+    for (i, t) in resolved.iter().enumerate() {
+        let slot = if i < range.start {
+            i
+        } else if i < range.start + copies * n {
+            range.start + (i - range.start) % n
+        } else {
+            i - (copies - 1) * n
+        };
+        sizes[slot] = sizes[slot].max(t.size as f32);
+    }
+    sizes
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -122,10 +177,162 @@ pub(super) fn layout(
     } else {
         (s.column_gap, s.row_gap)
     };
+    let children = crate::flex_layout::ordered_items(tree, id, styles, |child| {
+        layout_node(
+            tree, child, x, y, width, height, None, intrinsic, styles, boxes, positioned, pass,
+        );
+    });
+    let measure = |child: NodeId,
+                   measured: &mut Option<Rect>,
+                   names: Option<&[(usize, std::sync::Arc<str>)]>,
+                   area: (usize, usize),
+                   boxes: &mut BTreeMap<NodeId, Rect>,
+                   positioned: &mut Vec<NodeId>,
+                   pass: &mut LayoutPass,
+                   promoted: &mut Vec<(usize, usize, [f32; 3])>| {
+        let widths = intrinsic[&child];
+        if horizontal && widths.empty_subgrid_width {
+            return None;
+        }
+        let cs = styles.get(&child);
+        let margin = cs.map_or_else(Default::default, ComputedStyle::layout_margin);
+        let contribution = if horizontal {
+            widths.max + margin.horizontal()
+        } else if let Some(cs) = cs
+            && let Some(h) = cs.height
+        {
+            let edges = cs.border.vertical() + cs.layout_padding().vertical();
+            cs.clamp_height(cs.outer_size(h, edges), edges) + margin.vertical()
+        } else if let Some(r) = measured {
+            r.height + margin.vertical()
+        } else {
+            let w = widths.shrink_to_fit((width - margin.horizontal()).max(0.));
+            let (r, _) = layout_node(
+                tree,
+                child,
+                x,
+                y,
+                width,
+                height,
+                Some((w, None)),
+                intrinsic,
+                styles,
+                boxes,
+                positioned,
+                pass,
+            );
+            *measured = Some(r);
+            r.height + margin.vertical()
+        };
+        if cs.is_some_and(|v| v.properties.subgrid_axes != 0)
+            && super::subgrid::contributions(
+                tree,
+                child,
+                s,
+                rows,
+                names,
+                area,
+                gap,
+                styles,
+                pass.viewport,
+                &|id, cs| {
+                    if horizontal {
+                        Some(grid::column_contribution(cs, intrinsic[&id]))
+                    } else {
+                        grid::row_contribution(id, cs, boxes, pass)
+                    }
+                },
+                promoted,
+            )
+        {
+            return None;
+        }
+        let min_content = if horizontal && cs.is_none_or(|s| s.width.is_none()) {
+            widths.min + margin.horizontal()
+        } else {
+            contribution
+        };
+        let minimum = cs
+            .and_then(|s| {
+                if (horizontal && s.width.is_some()) || (!horizontal && s.height.is_some()) {
+                    return None;
+                }
+                let (key, edges, margins, used) = if horizontal {
+                    (
+                        "min-width",
+                        s.layout_padding().horizontal() + s.border.horizontal(),
+                        margin.horizontal(),
+                        s.min_width,
+                    )
+                } else {
+                    (
+                        "min-height",
+                        s.layout_padding().vertical() + s.border.vertical(),
+                        margin.vertical(),
+                        s.min_height,
+                    )
+                };
+                let value = s.properties.get(key)?;
+                if value == "auto" {
+                    return None;
+                }
+                let n = if value.contains('%') {
+                    crate::evaluate_css_length_math(value, 0., s.font_size, 16., pass.viewport)
+                        .unwrap_or(0.)
+                } else {
+                    used
+                };
+                Some(s.outer_size(n, edges) + margins)
+            })
+            .unwrap_or(min_content);
+        Some([minimum, min_content, contribution])
+    };
+    let mut natural = Vec::new();
+    let viewport = pass.viewport;
     let (mut tracks, mut lines, fit) = s
         .properties
         .get(template)
-        .and_then(|v| grid::template_tracks(v, track_space, gap, s.font_size, pass.viewport))
+        .and_then(|v| {
+            grid::template_tracks_with_repeat(
+                v,
+                track_space,
+                gap,
+                s.font_size,
+                viewport,
+                Some(&mut |tracks, range, names| {
+                    // Resolve intrinsic sizes before placement, counting every possible
+                    // start for each span, without stretching or collapsing empty lanes.
+                    let mut automatic = BTreeMap::<usize, [f32; 3]>::new();
+                    let mut promoted = Vec::new();
+                    let mut largest = 1;
+                    natural.resize(children.len(), None);
+                    for (&child, measured) in children.iter().zip(&mut natural) {
+                        let (_, span) =
+                            grid::placement(styles.get(&child), rows, tracks.len(), names);
+                        largest = largest.max(span);
+                        if let Some(parts) = measure(
+                            child,
+                            measured,
+                            None,
+                            (0, span),
+                            boxes,
+                            positioned,
+                            pass,
+                            &mut promoted,
+                        ) {
+                            promoted.push((0, span, parts));
+                        }
+                        for (a, b, parts) in promoted.drain(..) {
+                            let entry = automatic.entry(b - a).or_default();
+                            for (v, n) in entry.iter_mut().zip(parts) {
+                                *v = v.max(n);
+                            }
+                        }
+                    }
+                    hypothetical_sizes(tracks, range, largest, automatic, gap)
+                }),
+            )
+        })
         .unwrap_or_default();
     let inherited = if s.properties.subgrid_axes != 0 {
         pass.subgrids.get(&(id, rows)).cloned()
@@ -171,17 +378,12 @@ pub(super) fn layout(
     let explicit = tracks.len();
     let mut first = 0isize;
     let mut end = explicit as isize;
-    let children = crate::flex_layout::ordered_items(tree, id, styles, |child| {
-        layout_node(
-            tree, child, x, y, width, height, None, intrinsic, styles, boxes, positioned, pass,
-        );
-    });
     let mut items = Vec::with_capacity(children.len());
-    for child in children {
+    for (i, child) in children.into_iter().enumerate() {
         let (start, span) = grid::placement(styles.get(&child), rows, explicit, &placement_lines);
         first = first.min(start.unwrap_or(0));
         end = end.max(start.unwrap_or(0) + span as isize);
-        items.push((child, start, span, None));
+        items.push((child, start, span, natural.get(i).copied().flatten()));
     }
     if inherited.is_some() {
         first = 0;
@@ -234,60 +436,17 @@ pub(super) fn layout(
         if !intrinsic_tracks {
             continue;
         }
-        let widths = intrinsic[child];
-        if horizontal && widths.empty_subgrid_width {
-            continue;
-        }
-        let cs = styles.get(child);
-        let margin = cs.map_or_else(Default::default, ComputedStyle::layout_margin);
-        let contribution = if horizontal {
-            widths.max + margin.horizontal()
-        } else if let Some(cs) = cs
-            && let Some(h) = cs.height
-        {
-            let edges = cs.border.vertical() + cs.layout_padding().vertical();
-            cs.clamp_height(cs.outer_size(h, edges), edges) + margin.vertical()
-        } else {
-            let w = widths.shrink_to_fit((width - margin.horizontal()).max(0.));
-            let (r, _) = layout_node(
-                tree,
-                *child,
-                x,
-                y,
-                width,
-                height,
-                Some((w, None)),
-                intrinsic,
-                styles,
-                boxes,
-                positioned,
-                pass,
-            );
-            *measured = Some(r);
-            r.height + margin.vertical()
-        };
         let (lo, hi) = start.map_or((0, count), |i| (i as usize, i as usize + *span));
-        if cs.is_some_and(|v| v.properties.subgrid_axes != 0)
-            && super::subgrid::contributions(
-                tree,
-                *child,
-                s,
-                rows,
-                start.map(|_| lines.as_slice()),
-                (lo, lo + *span),
-                gap,
-                styles,
-                pass.viewport,
-                &|id, cs| {
-                    if horizontal {
-                        Some(grid::column_contribution(cs, intrinsic[&id]))
-                    } else {
-                        grid::row_contribution(id, cs, boxes, pass)
-                    }
-                },
-                &mut promoted,
-            )
-        {
+        let Some(parts) = measure(
+            *child,
+            measured,
+            start.map(|_| lines.as_slice()),
+            (lo, lo + *span),
+            boxes,
+            positioned,
+            pass,
+            &mut promoted,
+        ) else {
             for (a, b, parts) in promoted.drain(..) {
                 if start.is_some() {
                     spans.push((a, b, parts));
@@ -299,46 +458,7 @@ pub(super) fn layout(
                 }
             }
             continue;
-        }
-        let min_content = if horizontal && cs.is_none_or(|s| s.width.is_none()) {
-            widths.min + margin.horizontal()
-        } else {
-            contribution
         };
-        let minimum = cs
-            .and_then(|s| {
-                if (horizontal && s.width.is_some()) || (!horizontal && s.height.is_some()) {
-                    return None;
-                }
-                let (key, edges, margins, used) = if horizontal {
-                    (
-                        "min-width",
-                        s.layout_padding().horizontal() + s.border.horizontal(),
-                        margin.horizontal(),
-                        s.min_width,
-                    )
-                } else {
-                    (
-                        "min-height",
-                        s.layout_padding().vertical() + s.border.vertical(),
-                        margin.vertical(),
-                        s.min_height,
-                    )
-                };
-                let value = s.properties.get(key)?;
-                if value == "auto" {
-                    return None;
-                }
-                let n = if value.contains('%') {
-                    crate::evaluate_css_length_math(value, 0., s.font_size, 16., pass.viewport)
-                        .unwrap_or(0.)
-                } else {
-                    used
-                };
-                Some(s.outer_size(n, edges) + margins)
-            })
-            .unwrap_or(min_content);
-        let parts = [minimum, min_content, contribution];
         if start.is_none() {
             let c = automatic.entry(*span).or_default();
             for (v, n) in c.iter_mut().zip(parts) {
