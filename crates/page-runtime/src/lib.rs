@@ -3319,12 +3319,13 @@ pub fn is_wasm_numeric_valtype(valtype: u8) -> bool {
 pub const PAGE_WASM_MAX_SOURCE_BYTES: usize = 1_048_576;
 pub const PAGE_WEB_AUDIO_MAX_CONTEXTS: usize = 4;
 pub const PAGE_WEB_AUDIO_BOOTSTRAP_GLOBAL: &str = "__agentBrowserWebAudioBootstrap";
-pub const PAGE_AUDIO_CONSTRUCTOR_NAMES: [&str; 10] = [
+pub const PAGE_AUDIO_CONSTRUCTOR_NAMES: [&str; 11] = [
     "AudioContext",
     "AudioNode",
     "AudioParam",
     "OscillatorNode",
     "GainNode",
+    "AudioDestinationNode",
     "MediaStreamAudioDestinationNode",
     "AudioBuffer",
     "AudioBufferSourceNode",

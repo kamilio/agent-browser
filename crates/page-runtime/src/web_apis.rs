@@ -2069,6 +2069,32 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     }
 
+    const destinationKey = Symbol();
+    class AudioDestinationNode extends AudioNode {
+        #limit;
+        #offline;
+        constructor(key, context, channels, offline) {
+            if (key !== destinationKey) throw new TypeError('Illegal constructor');
+            super(context);
+            this.#limit = channels;
+            this.#offline = offline;
+            super.channelCount = channels;
+            this.channelCountMode = 'explicit';
+        }
+        get maxChannelCount() { return this.#limit; }
+        get channelCount() { return super.channelCount; }
+        set channelCount(value) {
+            value >>>= 0;
+            if (this.#offline && value !== this.#limit)
+                throw new DOMException('Offline destination channel count is fixed', 'InvalidStateError');
+            if (value > this.#limit) invalidAudioChannel();
+            super.channelCount = value;
+        }
+        get numberOfInputs() { return 1; }
+        get numberOfOutputs() { return 0; }
+    }
+    globalThis.AudioDestinationNode = AudioDestinationNode;
+
     function audioDouble(value) {
         value = +value;
         if (!Number.isFinite(value)) throw new TypeError('Expected a finite audio value');
@@ -2534,7 +2560,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this.sampleRate = options.sampleRate || 48000;
             this.state = 'running';
             this._startTime = globalThis.performance ? globalThis.performance.now() : 0;
-            this.destination = new AudioNode(this);
+            const offline = this instanceof OfflineAudioContext;
+            this.destination = new AudioDestinationNode(destinationKey, this, offline ? options.numberOfChannels : 2, offline);
             this._captureWorklet = null;
             this._captureWorklets = new Set();
             this._oscillators = [];
@@ -2765,7 +2792,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             sampleRate = audioDouble(Math.fround(sampleRate));
             if (!channels || channels > 32 || !length || sampleRate < 3000 || sampleRate > 384000)
                 throw new DOMException('Invalid offline audio dimensions', 'NotSupportedError');
-            super({sampleRate});
+            super({sampleRate, numberOfChannels:channels});
             this.#channels = channels;
             this.#length = length;
             this._scheduled = new Set();

@@ -547,3 +547,31 @@ fn media_stream_audio_can_cross_contexts_while_direct_node_connections_cannot() 
         catch(e) { if (e.name!=='InvalidAccessError') throw e; }
     "#,"media-stream-gain.js",Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn offline_destination_reports_its_fixed_layout_and_mixes_to_that_layout() {
+    let mut page = page();
+    page.evaluate(r#"
+        async function render(interpretation) {
+            const c=new OfflineAudioContext(1,4,8192), dest=c.destination;
+            if (!(dest instanceof AudioDestinationNode) || dest.channelCount!==1 ||
+                dest.maxChannelCount!==1 || dest.channelCountMode!=='explicit' || dest.numberOfOutputs!==0)
+                throw Error('Incorrect destination layout');
+            try { dest.channelCount=2; throw Error('Changed offline channel count'); }
+            catch(e) { if (e.name!=='InvalidStateError') throw e; }
+            dest.channelInterpretation=interpretation;
+            const b=c.createBuffer(2,4,8192);
+            b.getChannelData(0).set([2,4,-6,8]);
+            b.getChannelData(1).set([0,2,4,6]);
+            const s=new AudioBufferSourceNode(c,{buffer:b});s.connect(dest);s.start();
+            return (await c.startRendering()).getChannelData(0).join();
+        }
+        Promise.all([render('speakers'),render('discrete')]).then(r=>globalThis.outcome=r.join(';'),
+            e=>globalThis.outcome=String(e));
+    "#,"destination.js",Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "mixed.js", Duration::from_secs(2))
+            .unwrap(),
+        "1,3,-1,7;2,4,-6,8"
+    );
+}
