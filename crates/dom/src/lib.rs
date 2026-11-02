@@ -12,7 +12,7 @@ pub mod tree;
 mod xml;
 mod encoding;
 pub use encoding::decode_document;
-pub use xml::{serialize_xml, serialize_xml_fragment};
+pub use xml::{serialize_xml, serialize_xml_contents, serialize_xml_fragment};
 
 pub use entities::decode_html_entities;
 pub use events::{

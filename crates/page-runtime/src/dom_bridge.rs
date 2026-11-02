@@ -12,7 +12,7 @@ pub(crate) use inserted_scripts::{PreparedKind, ResourceBody};
 
 use agent_browser_dom::{
     DocumentEvents, DocumentQueries, DocumentTree, DomError, EventPhase, EventTargetId,
-    ListenerOptions, NodeId, insert_adjacent_html, parse_html_document,
+    ListenerOptions, NodeId, insert_adjacent_html,
     set_inner_html, set_outer_html,
 };
 use agent_browser_layout::{LayoutTree, extract_visible_text_from_node};
@@ -2258,13 +2258,17 @@ fn parse_frame<'js>(
     let filename = std::ffi::CString::new(url)?;
     let run = Function::new(
         ctx.clone(),
-        rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, win: Object<'js>, fire_script: Function<'js>, blank_frame: Function<'js>| {
+        rquickjs::function::MutFn::new(move |ctx: Ctx<'js>, win: Object<'js>, fire_script: Function<'js>, blank_frame: Function<'js>, shadows: Function<'js>| {
             use rquickjs::qjs;
             let mut dom = state.borrow_mut();
-            while let Some(id) = parser
-                .advance(&mut dom.tree)
-                .map_err(|e| throw_dom_err(&ctx, e))?
-            {
+            loop {
+                let next = parser.advance(&mut dom.tree).map_err(|e| throw_dom_err(&ctx, e))?;
+                if !dom.tree.pending_shadow_roots.is_empty() {
+                    drop(dom);
+                    shadows.call::<_, ()>(())?;
+                    dom = state.borrow_mut();
+                }
+                let Some(id) = next else { break };
                 let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
                 if node.tag_name == "iframe" {
                     if !dom.prepare_parser_blank(id).map_err(|e| throw_dom_err(&ctx, e))? { continue; }
@@ -3752,15 +3756,74 @@ pub fn install_dom_bindings<'js>(
                                 .copied()
                                 .find(|&id| dom.tree.get(id).is_ok_and(|n| n.kind == kind))
                         }),
-                        "parentNode" => dom.tree.parent_of(nid),
+                        "assignedSlot" => dom.tree.parent_of(nid).map(|parent| {
+                            parent
+                                .filter(|parent| {
+                                    !dom.tree.is_shadow_child(nid)
+                                        && dom
+                                            .tree
+                                            .shadow_options(*parent)
+                                            .is_some_and(|s| !s.closed && !s.manual_slots)
+                                })
+                                .and_then(|_| dom.tree.flat_parent(nid))
+                        }),
+                        "logicalParent" if dom.tree.is_shadow_child(nid) => {
+                            return Ok(-dom
+                                .tree
+                                .parent_of(nid)
+                                .map_err(|e| throw_dom_err(&ctx, e))?
+                                .unwrap()
+                                .0
+                                .cast_signed());
+                        }
+                        "logicalParent" | "parentNode" => dom.tree.parent_of(nid),
+                        "parentElement" if dom.tree.is_shadow_child(nid) => Ok(None),
                         "parentElement" => dom.tree.parent_element_of(nid),
                         "templateContent" => dom.tree.template_content(nid),
+                        "firstChild" if dom.tree.shadow_options(nid).is_some() => {
+                            dom.tree.children_of(nid).map(|ids| {
+                                ids.iter()
+                                    .copied()
+                                    .find(|id| !dom.tree.is_shadow_child(*id))
+                            })
+                        }
+                        "lastChild" if dom.tree.shadow_options(nid).is_some() => {
+                            dom.tree.children_of(nid).map(|ids| {
+                                ids.iter()
+                                    .rev()
+                                    .copied()
+                                    .find(|id| !dom.tree.is_shadow_child(*id))
+                            })
+                        }
                         "firstChild" => dom.tree.first_child(nid),
                         "lastChild" => dom.tree.last_child(nid),
-                        "previousSibling" => dom.tree.previous_sibling(nid),
-                        "nextSibling" => dom.tree.next_sibling(nid),
-                        "previousElementSibling" => dom.tree.previous_element_sibling(nid),
-                        "nextElementSibling" => dom.tree.next_element_sibling(nid),
+                        "previousSibling"
+                        | "nextSibling"
+                        | "previousElementSibling"
+                        | "nextElementSibling" => {
+                            let next = if op.starts_with("next") {
+                                DocumentTree::next_sibling
+                            } else {
+                                DocumentTree::previous_sibling
+                            };
+                            let element = op.contains("Element");
+                            let shadow = dom.tree.is_shadow_child(nid);
+                            let mut cursor = nid;
+                            loop {
+                                match next(&dom.tree, cursor) {
+                                    Ok(Some(id))
+                                        if dom.tree.is_shadow_child(id) != shadow
+                                            || (element
+                                                && dom.tree.get(id).is_ok_and(|n| {
+                                                    n.kind != agent_browser_dom::NodeKind::Element
+                                                })) =>
+                                    {
+                                        cursor = id
+                                    }
+                                    other => break other,
+                                }
+                            }
+                        }
                         _ => return Err(Exception::throw_type(&ctx, "Unknown navOne op")),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
@@ -3785,6 +3848,7 @@ pub fn install_dom_bindings<'js>(
                             .children_of(nid)
                             .map_err(|e| throw_dom_err(&ctx, e))?
                             .iter()
+                            .filter(|n| !dom.tree.is_shadow_child(**n))
                             .map(|n| n.0 as i64)
                             .collect()),
                         "lightElements" => {
@@ -3836,6 +3900,7 @@ pub fn install_dom_bindings<'js>(
                             .element_children_of(nid)
                             .map_err(|e| throw_dom_err(&ctx, e))?
                             .into_iter()
+                            .filter(|n| !dom.tree.is_shadow_child(*n))
                             .map(|n| n.0 as i64)
                             .collect()),
                         _ => Err(Exception::throw_type(&ctx, "Unknown navList op")),
@@ -3958,7 +4023,11 @@ pub fn install_dom_bindings<'js>(
             "contains",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, a: i64, b: i64| -> JsResult<bool> {
+                move |ctx: Ctx<'_>,
+                      a: i64,
+                      b: i64,
+                      scope: rquickjs::function::Opt<bool>|
+                      -> JsResult<bool> {
                     let dom = st.borrow();
                     dom.tree
                         .get(NodeId(a as u64))
@@ -3966,7 +4035,12 @@ pub fn install_dom_bindings<'js>(
                     if b <= 0 {
                         return Ok(false);
                     }
-                    Ok(dom.tree.contains(NodeId(a as u64), NodeId(b as u64)))
+                    let root = NodeId(a as u64);
+                    let child = NodeId(b as u64);
+                    Ok(match scope.0 {
+                        Some(shadow) => dom.tree.contains_in_scope(root, child, shadow),
+                        None => dom.tree.contains(root, child),
+                    })
                 },
             )?,
         )?;
@@ -4867,14 +4941,19 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set(
             "serializeHTML",
-            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, include: bool| {
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, include: bool, shadow: rquickjs::function::Opt<bool>,
+                      serializable: rquickjs::function::Opt<bool>, selected: rquickjs::function::Opt<Vec<u64>>| {
                 let dom = st.borrow();
                 let id = NodeId(id);
                 let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
-                let markup = if node.in_html_document {
-                    serialize_html_dom_string(&dom.tree, id, include, None)
+                let markup = if !node.in_html_document && serializable.0.is_none() {
+                    agent_browser_dom::serialize_xml_contents(&dom.tree, id, include, shadow.0.unwrap_or(false))
+                } else if let Some(shadow) = shadow.0 {
+                    let selected: Vec<_> = selected.0.unwrap_or_default().into_iter().map(NodeId).collect();
+                    agent_browser_dom::html::serialize_html_with_shadow(&dom.tree, id, include, None, shadow,
+                        serializable.0.unwrap_or(false), &selected)
                 } else {
-                    agent_browser_dom::serialize_xml_fragment(&dom.tree, id, include)
+                    serialize_html_dom_string(&dom.tree, id, include, None)
                 };
                 match markup.map_err(|e| throw_dom_err(&ctx, e))? {
                     SerializedHtml::Utf8(text) => {
@@ -4985,6 +5064,28 @@ pub fn install_dom_bindings<'js>(
             Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
                 let dom = st.borrow();
                 let id = NodeId(id);
+                if dom.tree.has_shadow_edges() {
+                    let mut units = Vec::new();
+                    let mut stack = vec![id];
+                    while let Some(child) = stack.pop() {
+                        let node = dom.tree.get(child).map_err(|e| throw_dom_err(&ctx, e))?;
+                        if node.kind.is_text() {
+                            if let Some(data) = dom.tree.unpaired_data(child) {
+                                units.extend_from_slice(data);
+                            } else {
+                                units.extend(node.data.encode_utf16());
+                            }
+                        } else {
+                            stack.extend(
+                                node.children
+                                    .iter()
+                                    .rev()
+                                    .filter(|id| !dom.tree.is_shadow_child(**id)),
+                            );
+                        }
+                    }
+                    return js_utf16(ctx, &units);
+                }
                 if let Some(units) = dom
                     .tree
                     .text_content_utf16(id)
@@ -5045,7 +5146,12 @@ pub fn install_dom_bindings<'js>(
                     let nid = NodeId(id as u64);
                     // A text-only replacement cannot discard a browsing context.
                     let old_elements = match op.as_str() {
-                        "setInnerHTML" | "setText" | "setOuterHTML" => {
+                        "setInnerHTML"
+                        | "setHTMLUnsafe"
+                        | "setShadowHTML"
+                        | "setShadowHTMLUnsafe"
+                        | "setText"
+                        | "setOuterHTML" => {
                             let node = dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
                             (op == "setOuterHTML" && node.tag_name == "iframe") ||
                                 match node.children.as_slice() {
@@ -5080,6 +5186,15 @@ pub fn install_dom_bindings<'js>(
                     let before = dom.tree.custom_element_count();
                     match op.as_str() {
                         "setText" => dom.tree.set_text_content(nid, markup),
+                        "setHTMLUnsafe" | "setShadowHTML" | "setShadowHTMLUnsafe" => {
+                            agent_browser_dom::html::set_html_contents(
+                                &mut dom.tree,
+                                nid,
+                                markup,
+                                op != "setShadowHTML",
+                                op != "setHTMLUnsafe",
+                            )
+                        }
                         "setInnerHTML" => set_inner_html(&mut dom.tree, nid, markup),
                         "setOuterHTML" => set_outer_html(&mut dom.tree, nid, markup),
                         "insertAdjacentHTML" => {
@@ -5462,7 +5577,20 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     let opt = match op.as_str() {
-                        "querySelector" => DocumentQueries::query_selector(&dom.tree, nid, &arg),
+                        "querySelector" | "shadowQuery" => {
+                            let mut found = None;
+                            DocumentQueries::visit_selector_matches(
+                                &dom.tree,
+                                nid,
+                                &arg,
+                                Some(op == "shadowQuery"),
+                                |id| {
+                                    found = Some(id);
+                                    false
+                                },
+                            )
+                            .map(|()| found)
+                        }
                         "closest" => DocumentQueries::closest(&dom.tree, nid, &arg),
                         _ => return Err(Exception::throw_type(&ctx, "Unknown queryOne op")),
                     }
@@ -5483,8 +5611,19 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     let list = match op.as_str() {
-                        "querySelectorAll" => {
-                            DocumentQueries::query_selector_all(&dom.tree, nid, &arg)
+                        "querySelectorAll" | "shadowQuery" => {
+                            let mut found = Vec::new();
+                            DocumentQueries::visit_selector_matches(
+                                &dom.tree,
+                                nid,
+                                &arg,
+                                Some(op == "shadowQuery"),
+                                |id| {
+                                    found.push(id);
+                                    true
+                                },
+                            )
+                            .map(|()| found)
                         }
                         "getElementsByTagName" => {
                             DocumentQueries::get_elements_by_tag_name(&dom.tree, nid, &arg)
@@ -5495,6 +5634,15 @@ pub fn install_dom_bindings<'js>(
                         _ => return Err(Exception::throw_type(&ctx, "Unknown queryList op")),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
+                    let mut list = list;
+                    if dom.tree.has_shadow_edges()
+                        && matches!(
+                            op.as_str(),
+                            "getElementsByTagName" | "getElementsByClassName"
+                        )
+                    {
+                        list.retain(|child| dom.tree.contains_in_scope(nid, *child, false));
+                    }
                     Ok(list.into_iter().map(|n| n.0 as i64).collect())
                 },
             )?,
@@ -6615,8 +6763,48 @@ pub fn install_dom_bindings<'js>(
             })?,
         )?;
         let st = state.clone();
-        host.set("attachShadowRoot", Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64| {
-            st.borrow_mut().tree.attach_shadow_root(NodeId(id)).map_err(|e| throw_dom_err(&ctx, e))
+        host.set(
+            "takeParsedShadows",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>| {
+                let ids = std::mem::take(&mut st.borrow_mut().tree.pending_shadow_roots);
+                let mut roots = Vec::with_capacity(ids.len());
+                for id in ids {
+                    let opts = st.borrow().tree.shadow_options(id).unwrap();
+                    let entry = Object::new_proto(ctx.clone(), None)?;
+                    entry.set("id", id.0)?;
+                    entry.set("mode", if opts.closed { "closed" } else { "open" })?;
+                    entry.set("delegatesFocus", opts.delegates_focus)?;
+                    entry.set("serializable", opts.serializable)?;
+                    entry.set("clonable", opts.clonable)?;
+                    entry.set(
+                        "slotAssignment",
+                        if opts.manual_slots { "manual" } else { "named" },
+                    )?;
+                    if opts.scoped_registry {
+                        entry.set("customElementRegistry", rquickjs::Null)?;
+                    }
+                    roots.push(entry);
+                }
+                Ok::<_, JsError>(roots)
+            })?,
+        )?;
+        let st = state.clone();
+        host.set(
+            "shadowScopedRegistry",
+            Function::new(ctx.clone(), move |id: u64, scoped: bool| {
+                st.borrow_mut()
+                    .tree
+                    .set_shadow_scoped_registry(NodeId(id), scoped);
+            })?,
+        )?;
+        let st = state.clone();
+        host.set("attachShadowRoot", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, init: Object<'js>| {
+            let options = agent_browser_dom::tree::ShadowRootOptions {
+                closed: init.get("closed")?, delegates_focus: init.get("delegatesFocus")?,
+                serializable: init.get("serializable")?, manual_slots: init.get("manualSlots")?,
+                clonable: init.get("clonable")?, scoped_registry: init.get("scopedRegistry")?,
+            };
+            st.borrow_mut().tree.attach_shadow_root(NodeId(id), options).map_err(|e| throw_dom_err(&ctx, e))
         })?)?;
         let st = state.clone();
         host.set("checkVisibility", Function::new(ctx.clone(),
@@ -7298,44 +7486,6 @@ pub fn install_dom_bindings<'js>(
                 .map(|id| id.0).map_err(|e| throw_dom_err(&ctx,e))
         })?)?;
     }
-    // 14. DOMParser fragment/document helper
-    {
-        let st = state;
-        host.set(
-            "parseHtmlToFragment",
-            Function::new(
-                ctx.clone(),
-                move |ctx: Ctx<'_>, html: String| -> JsResult<i64> {
-                    let mut dom = st.borrow_mut();
-                    if dom.is_closed() {
-                        return Err(throw_dom_err(&ctx, DomError::Closed));
-                    }
-                    let parsed_doc = parse_html_document(
-                        &html,
-                        dom.tree.url().unwrap_or("about:blank"),
-                        Some(dom.tree.limits()),
-                    )
-                    .map_err(|e| throw_dom_err(&ctx, e))?;
-                    let frag = dom
-                        .tree
-                        .create_fragment()
-                        .map_err(|e| throw_dom_err(&ctx, e))?;
-                    if let Some(doc_el) = parsed_doc
-                        .document_element()
-                        .map_err(|e| throw_dom_err(&ctx, e))?
-                    {
-                        let imported = copy_node_between_trees(&parsed_doc, doc_el, &mut dom.tree)
-                            .map_err(|e| throw_dom_err(&ctx, e))?;
-                        dom.tree
-                            .append(frag, imported)
-                            .map_err(|e| throw_dom_err(&ctx, e))?;
-                    }
-                    Ok(frag.0 as i64)
-                },
-            )?,
-        )?;
-    }
-
     globals.set("__agentBrowserHost", host)?;
     #[cfg(native_bootstrap)]
     {
@@ -7397,52 +7547,6 @@ fn install_web_apis_from_source(ctx: &Ctx<'_>) -> JsResult<()> {
     };
     init.eval()?.1.finish::<()>()?;
     Ok(())
-}
-
-fn copy_node_between_trees(
-    src: &DocumentTree,
-    src_id: NodeId,
-    dst: &mut DocumentTree,
-) -> Result<NodeId, DomError> {
-    let node = src.get(src_id)?;
-    let new_id = match node.kind {
-        agent_browser_dom::NodeKind::Element => {
-            let el = dst.create_element_from_parts(
-                node.namespace_uri.as_deref(),
-                node.prefixed_name.as_deref(),
-                node.tag_name.clone(),
-            )?;
-            if let Some(name) = src.is_value(src_id) {
-                dst.initialize_is_value(el, name.to_vec())?;
-            }
-            dst.copy_attributes_from(el, src, src_id)?;
-            el
-        }
-        agent_browser_dom::NodeKind::Text => dst.create_text(&node.data)?,
-        agent_browser_dom::NodeKind::CData => dst.create_cdata(&node.data)?,
-        agent_browser_dom::NodeKind::ProcessingInstruction => {
-            dst.create_processing_instruction(&node.tag_name, &node.data)?
-        }
-        agent_browser_dom::NodeKind::Comment => dst.create_comment(&node.data)?,
-        agent_browser_dom::NodeKind::Fragment => dst.create_fragment()?,
-        _ => dst.create_fragment()?,
-    };
-    if let Some(units) = src.unpaired_data(src_id) {
-        dst.set_data_utf16(new_id, units.to_vec())?;
-    }
-    for &child in &node.children {
-        let copied_child = copy_node_between_trees(src, child, dst)?;
-        dst.append(new_id, copied_child)?;
-    }
-    if let Some(source) = node.template_content
-        && let Some(target) = dst.template_content(new_id)?
-    {
-        for &child in &src.get(source)?.children {
-            let copied = copy_node_between_trees(src, child, dst)?;
-            dst.append(target, copied)?;
-        }
-    }
-    Ok(new_id)
 }
 
 pub const HOST_EVENT_HELPERS_SCRIPT: &str = include_str!("host_events.js");

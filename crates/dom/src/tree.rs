@@ -521,6 +521,16 @@ struct SheetState {
     disabled: bool,
 }
 
+#[derive(Clone, Copy)]
+pub struct ShadowRootOptions {
+    pub closed: bool,
+    pub delegates_focus: bool,
+    pub serializable: bool,
+    pub manual_slots: bool,
+    pub clonable: bool,
+    pub scoped_registry: bool,
+}
+
 pub struct DocumentTree {
     pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
     pub(crate) iterators: Vec<std::rc::Weak<crate::node_iterator::NodeIterator>>,
@@ -541,7 +551,8 @@ pub struct DocumentTree {
     pub(crate) parser_form_owners: HashMap<NodeId, NodeId>,
     // Shadow children have a native parent edge to their host but their own form tree.
     shadow_edges: HashMap<NodeId, NodeId>,
-    shadow_hosts: HashSet<NodeId>,
+    shadow_hosts: HashMap<NodeId, ShadowRootOptions>,
+    pub pending_shadow_roots: Vec<NodeId>,
     secondary_owners: BTreeMap<NodeId, NodeId>,
     parsed_documents: BTreeMap<NodeId, (String, DocumentMode)>,
     template_hosts: BTreeMap<NodeId, NodeId>,
@@ -720,6 +731,7 @@ impl DocumentTree {
             explicit_form_controls: Default::default(),
             shadow_edges: Default::default(),
             shadow_hosts: Default::default(),
+            pending_shadow_roots: Vec::new(),
             secondary_owners: BTreeMap::new(),
             parsed_documents: BTreeMap::new(),
             template_hosts: BTreeMap::new(),
@@ -1229,6 +1241,7 @@ impl DocumentTree {
         self.explicit_form_controls.clear();
         self.shadow_edges.clear();
         self.shadow_hosts.clear();
+        self.pending_shadow_roots.clear();
         self.secondary_owners.clear();
         self.parsed_documents.clear();
         self.template_hosts.clear();
@@ -1804,6 +1817,8 @@ impl DocumentTree {
         }
         self.shadow_edges.extend(parsed.shadow_edges);
         self.shadow_hosts.extend(parsed.shadow_hosts);
+        self.pending_shadow_roots
+            .append(&mut parsed.pending_shadow_roots);
         self.template_hosts.extend(parsed.template_hosts);
         self.template_documents.extend(parsed.template_documents);
         self.parsed_documents.insert(doc, (parsed.url, parsed.mode));
@@ -2113,7 +2128,12 @@ impl DocumentTree {
         let tail = self.create_text("")?;
         self.set_node_document(tail, self.node_document(id))?;
         if let Some(parent) = parent {
-            self.insert(parent, tail, self.next_sibling(id)?)?;
+            let next = self.next_sibling(id)?;
+            if self.is_shadow_child(id) {
+                self.insert_shadow_child(parent, tail, next)?;
+            } else {
+                self.insert(parent, tail, next)?;
+            }
         }
         if let Some(byte) = byte {
             let data = self.get_mut(id)?.data.split_off(byte);
@@ -2985,6 +3005,16 @@ impl DocumentTree {
         before: Option<NodeId>,
         data: impl Into<std::borrow::Cow<'a, str>>,
     ) -> Result<(), DomError> {
+        self.insert_parser_text_in(parent, before, data, false)
+    }
+
+    pub(crate) fn insert_parser_text_in<'a>(
+        &mut self,
+        parent: NodeId,
+        before: Option<NodeId>,
+        data: impl Into<std::borrow::Cow<'a, str>>,
+        shadow: bool,
+    ) -> Result<(), DomError> {
         let target = self.get(parent)?;
         if target.kind == NodeKind::Document {
             return Ok(());
@@ -2992,6 +3022,12 @@ impl DocumentTree {
         let data = data.into();
         let previous = match before {
             Some(id) => self.previous_sibling(id)?,
+            None if self.shadow_options(parent).is_some() => target
+                .children
+                .iter()
+                .rev()
+                .copied()
+                .find(|id| self.is_shadow_child(*id) == shadow),
             None => target.children.last().copied(),
         };
         if let Some(id) = previous
@@ -3020,7 +3056,11 @@ impl DocumentTree {
             data.into_owned(),
             None,
         )?;
-        self.insert(parent, text, before)?;
+        if shadow {
+            self.insert_shadow_child(parent, text, before)?;
+        } else {
+            self.insert(parent, text, before)?;
+        }
         Ok(())
     }
 
@@ -3285,6 +3325,27 @@ impl DocumentTree {
         Ok(reactions)
     }
 
+    /// Whether a descendant belongs to the requested side of the host boundary.
+    pub fn contains_in_scope(&self, root: NodeId, mut child: NodeId, shadow: bool) -> bool {
+        if !self.has_shadow_edges() {
+            return !shadow && self.contains(root, child);
+        }
+        if root == child {
+            return !shadow;
+        }
+        while let Ok(Some(parent)) = self.parent_of(child) {
+            let edge = self.is_shadow_child(child);
+            if parent == root {
+                return edge == shadow;
+            }
+            if edge {
+                break;
+            }
+            child = parent;
+        }
+        false
+    }
+
     fn tree_scope(&self, mut id: NodeId) -> Result<(NodeId, bool), DomError> {
         while let Some(parent) = self.parent_of(id)? {
             if self.shadow_edges.get(&id) == Some(&parent) {
@@ -3318,7 +3379,10 @@ impl DocumentTree {
 
     pub fn push_shadow_including_children(&self, node: &DocumentNode, stack: &mut Vec<NodeId>) {
         let children = node.children.iter().rev().copied();
-        if !self.shadow_hosts.is_empty() && !node.children.is_empty() && self.shadow_hosts.contains(&node.id) {
+        if !self.shadow_hosts.is_empty()
+            && !node.children.is_empty()
+            && self.shadow_hosts.contains_key(&node.id)
+        {
             stack.extend(children.clone().filter(|id| !self.is_shadow_child(*id)));
             stack.extend(children.filter(|id| self.is_shadow_child(*id)));
         } else {
@@ -3326,13 +3390,31 @@ impl DocumentTree {
         }
     }
 
-    pub fn is_shadow_child(&self, id: NodeId) -> bool {
-        self.shadow_edges.contains_key(&id)
+    pub fn has_shadow_edges(&self) -> bool {
+        !self.shadow_edges.is_empty()
     }
 
-    pub fn attach_shadow_root(&mut self, host: NodeId) -> Result<(), DomError> {
+    pub fn set_shadow_scoped_registry(&mut self, host: NodeId, scoped: bool) {
+        if let Some(options) = self.shadow_hosts.get_mut(&host) {
+            options.scoped_registry = scoped;
+        }
+    }
+
+    pub fn is_shadow_child(&self, id: NodeId) -> bool {
+        !self.shadow_edges.is_empty() && self.shadow_edges.contains_key(&id)
+    }
+
+    pub fn shadow_options(&self, host: NodeId) -> Option<ShadowRootOptions> {
+        self.shadow_hosts.get(&host).copied()
+    }
+
+    pub fn attach_shadow_root(
+        &mut self,
+        host: NodeId,
+        options: ShadowRootOptions,
+    ) -> Result<(), DomError> {
         self.get(host)?;
-        self.shadow_hosts.insert(host);
+        self.shadow_hosts.insert(host, options);
         Ok(())
     }
 
@@ -3373,7 +3455,7 @@ impl DocumentTree {
         if self.shadow_hosts.is_empty() || self.is_shadow_child(id) {
             return Some(parent);
         }
-        if self.shadow_hosts.contains(&parent) {
+        if self.shadow_hosts.contains_key(&parent) {
             return self.first_named_slot(parent, node.get_attribute("slot").unwrap_or(""));
         }
         let p = self.get(parent).ok()?;

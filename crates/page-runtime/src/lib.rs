@@ -123,6 +123,7 @@ impl fmt::Display for RuntimeError {
 impl std::error::Error for RuntimeError {}
 
 struct Engine {
+    attach_parsed_shadow: Option<Persistent<Function<'static>>>,
     run_timer: Option<Persistent<Function<'static>>>,
     // Release the context before its owning runtime.
     context: Context,
@@ -345,7 +346,12 @@ impl PageRuntime {
                     .is_some_and(|end| Instant::now() >= end)
         })));
         Ok(Self {
-            engine: Some(Engine { run_timer: None, context, runtime }),
+            engine: Some(Engine {
+                attach_parsed_shadow: None,
+                run_timer: None,
+                context,
+                runtime,
+            }),
             dom: None,
             module_slot,
             limits,
@@ -363,19 +369,29 @@ impl PageRuntime {
         let dom_state = Rc::new(RefCell::new(DomState::new(tree)));
         *page.module_slot.borrow_mut() = Some(dom_state.clone());
         let engine = page.engine.as_mut().ok_or(RuntimeError::Closed)?;
-        engine.run_timer = Some(engine.context.with(|ctx| {
+        let (timer, shadow) = engine.context.with(|ctx| {
             install_dom_bindings(&ctx, dom_state.clone(), limits.source_bytes)
                 .catch(&ctx)
                 .map_err(|err| RuntimeError::Engine(err.to_string()))?;
             let globals = ctx.globals();
-            let run: Function = globals.get("__agentBrowserRunTimer")
-                .catch(&ctx)
-                .map_err(|err| RuntimeError::Engine(err.to_string()))?;
-            globals.remove("__agentBrowserRunTimer")
-                .catch(&ctx)
-                .map_err(|err| RuntimeError::Engine(err.to_string()))?;
-            Ok::<_, RuntimeError>(Persistent::save(&ctx, run))
-        })?);
+            let take = |name: &str| -> Result<_, RuntimeError> {
+                let function: Function = globals
+                    .get(name)
+                    .catch(&ctx)
+                    .map_err(|err| RuntimeError::Engine(err.to_string()))?;
+                globals
+                    .remove(name)
+                    .catch(&ctx)
+                    .map_err(|err| RuntimeError::Engine(err.to_string()))?;
+                Ok(Persistent::save(&ctx, function))
+            };
+            Ok::<_, RuntimeError>((
+                take("__agentBrowserRunTimer")?,
+                take("__agentBrowserAttachParsedTemplate")?,
+            ))
+        })?;
+        engine.run_timer = Some(timer);
+        engine.attach_parsed_shadow = Some(shadow);
         page.dom = Some(dom_state);
         Ok(page)
     }
@@ -442,6 +458,7 @@ impl PageRuntime {
         }
 
         enum ParserStep {
+            ShadowTemplate(NodeId),
             Policy(String),
             Stylesheet(NodeId),
             BlankFrame(NodeId),
@@ -449,6 +466,32 @@ impl PageRuntime {
         let style_deadline = Instant::now() + timeout.min(Duration::from_millis(900));
         let apply_step = |page: &mut Self, step| -> Result<(), RuntimeError> {
             match step {
+                ParserStep::ShadowTemplate(id) => {
+                    let engine = page.engine.as_ref().ok_or(RuntimeError::Closed)?;
+                    let callback = engine
+                        .attach_parsed_shadow
+                        .as_ref()
+                        .ok_or(RuntimeError::Closed)?;
+                    let end = Instant::now()
+                        .checked_add(timeout)
+                        .ok_or(RuntimeError::InvalidLimits)?;
+                    page.deadline.set(Some(end));
+                    let result = engine.context.with(|ctx| {
+                        callback
+                            .clone()
+                            .restore(&ctx)
+                            .and_then(|f| f.call::<_, ()>((id.0,)))
+                            .catch(&ctx)
+                            .map_err(|e| RuntimeError::JavaScript(e.to_string()))
+                    });
+                    let stopped = page.stop_reason();
+                    page.deadline.set(None);
+                    if let Some(error) = stopped {
+                        page.maybe_close_on_stop(&error);
+                        return Err(error);
+                    }
+                    result
+                }
                 ParserStep::BlankFrame(id) => {
                     if page.with_dom_mut(|dom| dom.prepare_parser_blank(id))?? {
                         page.dispatch_event(EventTargetId::Node(id), "load", false, false, timeout)?;
@@ -465,6 +508,7 @@ impl PageRuntime {
                 }),
             }
         };
+        let mut inert_scripts = std::collections::HashSet::new();
         let (scripts, mut pending_body, mut steps) = page.with_dom_mut(|dom| {
             let mut steps = VecDeque::new();
             let tree = &mut dom.tree;
@@ -484,6 +528,10 @@ impl PageRuntime {
                     body_at = Some(sync_list.len());
                 }
                 if let Ok(node) = tree.get(id) {
+                    if node.tag_name == "template" {
+                        steps.push_back((sync_list.len(), ParserStep::ShadowTemplate(id)));
+                        continue;
+                    }
                     if node.tag_name == "meta" {
                         if let Some(content) = node.get_attribute("content") {
                             steps.push_back((
@@ -510,6 +558,7 @@ impl PageRuntime {
                         dom.unstarted_scripts.insert(id);
                         continue;
                     }
+                    if tree.node_document(id) != tree.root() { inert_scripts.insert(id); }
                     let Some(kind) = script_kind(node) else { continue };
                     let skip = kind == ScriptKind::Classic && skip_classic_script(node);
                     if !skip && kind != ScriptKind::SpeculationRules {
@@ -623,6 +672,18 @@ impl PageRuntime {
                     .unwrap_or_default();
                 if has_pending_nav == "true" {
                     break;
+                }
+            }
+            if !inert_scripts.is_empty() {
+                let id = match &item {
+                    ScriptItem::ImportMap(id, ..)
+                    | ScriptItem::Classic { node_id: id, .. }
+                    | ScriptItem::Module { node_id: id, .. } => *id,
+                };
+                if inert_scripts.contains(&id)
+                    && page.with_tree(|tree| tree.node_document(id) != tree.root())?
+                {
+                    continue;
                 }
             }
             match item {

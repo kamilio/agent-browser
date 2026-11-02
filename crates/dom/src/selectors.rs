@@ -977,28 +977,12 @@ impl DocumentQueries {
         scope_root: NodeId,
         selector: &str,
     ) -> Result<Option<NodeId>, DomError> {
-        tree.get(scope_root)?;
-        let list = parse_selector_list(selector)?;
-        let mut stack: Vec<NodeId> = tree
-            .children_of(scope_root)?
-            .iter()
-            .copied()
-            .rev()
-            .collect();
-        while let Some(id) = stack.pop() {
-            let node = tree.get(id)?;
-            if node.kind == NodeKind::Element
-                && list
-                    .iter()
-                    .any(|complex| matches_complex(tree, id, scope_root, complex))
-            {
-                return Ok(Some(id));
-            }
-            for &child in node.children.iter().rev() {
-                stack.push(child);
-            }
-        }
-        Ok(None)
+        let mut found = None;
+        Self::visit_selector_matches(tree, scope_root, selector, None, |id| {
+            found = Some(id);
+            false
+        })?;
+        Ok(found)
     }
 
     pub fn query_selector_all(
@@ -1006,14 +990,33 @@ impl DocumentQueries {
         scope_root: NodeId,
         selector: &str,
     ) -> Result<Vec<NodeId>, DomError> {
+        let mut out = Vec::new();
+        Self::visit_selector_matches(tree, scope_root, selector, None, |id| {
+            out.push(id);
+            true
+        })?;
+        Ok(out)
+    }
+
+    pub fn visit_selector_matches(
+        tree: &DocumentTree,
+        scope_root: NodeId,
+        selector: &str,
+        shadow_scope: Option<bool>,
+        mut visit: impl FnMut(NodeId) -> bool,
+    ) -> Result<(), DomError> {
         tree.get(scope_root)?;
         let list = parse_selector_list(selector)?;
-        let mut out = Vec::new();
+        if shadow_scope == Some(true) && !tree.has_shadow_edges() {
+            return Ok(());
+        }
+        let shadow_scope = shadow_scope.filter(|_| tree.has_shadow_edges());
         let mut stack: Vec<NodeId> = tree
             .children_of(scope_root)?
             .iter()
             .copied()
             .rev()
+            .filter(|id| shadow_scope.is_none_or(|shadow| tree.is_shadow_child(*id) == shadow))
             .collect();
         while let Some(id) = stack.pop() {
             let node = tree.get(id)?;
@@ -1022,13 +1025,17 @@ impl DocumentQueries {
                     .iter()
                     .any(|complex| matches_complex(tree, id, scope_root, complex))
             {
-                out.push(id);
+                if !visit(id) {
+                    break;
+                }
             }
             for &child in node.children.iter().rev() {
-                stack.push(child);
+                if shadow_scope.is_none() || !tree.is_shadow_child(child) {
+                    stack.push(child);
+                }
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     pub fn matches(tree: &DocumentTree, element: NodeId, selector: &str) -> Result<bool, DomError> {

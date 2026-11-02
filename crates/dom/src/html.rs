@@ -639,7 +639,15 @@ pub fn parse_html_document(
     url: &str,
     limits: Option<DocumentLimits>,
 ) -> Result<DocumentTree, DomError> {
-    parse_document(source, url, limits, None, true, false)
+    parse_document(
+        source,
+        url,
+        limits,
+        None,
+        true,
+        false,
+        ShadowParsing::Attach,
+    )
 }
 
 impl DocumentTree {
@@ -649,7 +657,15 @@ impl DocumentTree {
         url: &str,
         scripting: bool,
     ) -> Result<NodeId, DomError> {
-        let parsed = parse_document(markup, url, Some(self.limits()), None, scripting, false)?;
+        let parsed = parse_document(
+            markup,
+            url,
+            Some(self.limits()),
+            None,
+            scripting,
+            false,
+            ShadowParsing::Disabled,
+        )?;
         self.import_parsed_document(parsed, true)
     }
 
@@ -681,7 +697,13 @@ impl DocumentTree {
     ) -> Result<(NodeId, Vec<NodeId>), DomError> {
         let mut steps = Vec::new();
         let parsed = parse_document(
-            markup, url, Some(self.limits()), Some(&mut steps), scripting, true,
+            markup,
+            url,
+            Some(self.limits()),
+            Some(&mut steps),
+            scripting,
+            true,
+            ShadowParsing::Attach,
         )?;
         Ok((self.import_parsed_document(parsed, true)?, steps))
     }
@@ -694,7 +716,15 @@ pub fn parse_html_document_with_scripts(
     limits: Option<DocumentLimits>,
 ) -> Result<(DocumentTree, Vec<NodeId>), DomError> {
     let mut scripts = Vec::new();
-    let tree = parse_document(source, url, limits, Some(&mut scripts), true, false)?;
+    let tree = parse_document(
+        source,
+        url,
+        limits,
+        Some(&mut scripts),
+        true,
+        false,
+        ShadowParsing::Attach,
+    )?;
     Ok((tree, scripts))
 }
 
@@ -705,7 +735,22 @@ pub fn parse_html_document_with_policy_steps(
     limits: Option<DocumentLimits>,
     steps: &mut Vec<NodeId>,
 ) -> Result<DocumentTree, DomError> {
-    parse_document(source, url, limits, Some(steps), true, true)
+    parse_document(
+        source,
+        url,
+        limits,
+        Some(steps),
+        true,
+        true,
+        ShadowParsing::DeferToLoader,
+    )
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum ShadowParsing {
+    Disabled,
+    Attach,
+    DeferToLoader,
 }
 
 fn parse_document(
@@ -715,6 +760,7 @@ fn parse_document(
     scripts: Option<&mut Vec<NodeId>>,
     scripting: bool,
     collect_csp: bool,
+    shadows: ShadowParsing,
 ) -> Result<DocumentTree, DomError> {
     let mut tree = DocumentTree::new(url, limits)?;
     if utf16_code_units(source) > tree.limits().max_text_code_units {
@@ -730,6 +776,7 @@ fn parse_document(
         scripts,
         scripting,
         collect_csp,
+        shadows,
         None,
     )?;
     Ok(tree)
@@ -740,7 +787,7 @@ pub fn parse_html_fragment(
     source: &str,
     context_element: NodeId,
 ) -> Result<NodeId, DomError> {
-    parse_fragment(tree, source, context_element, None)
+    parse_fragment(tree, source, context_element, None, false)
 }
 
 /// Parse in Range fragment scripting mode, collecting the scripts that may run on insertion.
@@ -750,7 +797,7 @@ pub fn parse_range_fragment(
     context_element: NodeId,
 ) -> Result<(NodeId, Vec<NodeId>), DomError> {
     let mut scripts = Vec::new();
-    let fragment = parse_fragment(tree, source, context_element, Some(&mut scripts))?;
+    let fragment = parse_fragment(tree, source, context_element, Some(&mut scripts), false)?;
     Ok((fragment, scripts))
 }
 
@@ -759,6 +806,7 @@ fn parse_fragment(
     source: &str,
     context_element: NodeId,
     scripts: Option<&mut Vec<NodeId>>,
+    allow_shadow: bool,
 ) -> Result<NodeId, DomError> {
     if utf16_code_units(source) > tree.limits().max_text_code_units {
         return Err(DomError::ResourceLimit(
@@ -796,6 +844,11 @@ fn parse_fragment(
         scripts,
         scripting,
         false,
+        if allow_shadow {
+            ShadowParsing::Attach
+        } else {
+            ShadowParsing::Disabled
+        },
         None,
     )?;
     Ok(fragment)
@@ -870,6 +923,7 @@ impl DocumentTree {
             None,
             scripting,
             true,
+            ShadowParsing::Attach,
             Some((doc, &mut checkpoint)),
         )?;
         self.import_parsed_document(frame, true)?;
@@ -909,6 +963,7 @@ impl FrameParser {
             None,
             self.scripting,
             true,
+            ShadowParsing::Attach,
             Some((self.doc, &mut self.checkpoint)),
         )
     }
@@ -921,6 +976,7 @@ fn build_tree(
     mut scripts: Option<&mut Vec<NodeId>>,
     scripting: bool,
     collect_csp: bool,
+    shadows: ShadowParsing,
     mut pause: Option<(NodeId, &mut Option<Checkpoint>)>,
 ) -> Result<Option<NodeId>, DomError> {
     let source = tokens.input;
@@ -1090,6 +1146,7 @@ fn build_tree(
 
     tokens.pos = pos;
     tokens.text_tag = text_tag;
+    let mut deferred_contents = std::collections::HashSet::new();
     let mut ignore_next_lf = false;
     loop {
         // Plain matching end tags only pop the open element. Read the name in
@@ -1120,6 +1177,14 @@ fn build_tree(
             break;
         };
         let scope = templates.last().copied().unwrap_or(0);
+        let shadow_target = stack
+            .last()
+            .filter(|e| {
+                !templates.is_empty()
+                    && tag_names[e.tag_index] == "template"
+                    && tree.shadow_options(e.id).is_some()
+            })
+            .map(|e| e.id);
         let ignore_lf = std::mem::take(&mut ignore_next_lf);
         let mut step = None;
         match token {
@@ -1161,7 +1226,11 @@ fn build_tree(
                 } else {
                     doc
                 };
-                tree.append(target, node)?;
+                if shadow_target == Some(target) {
+                    tree.insert_shadow_child(target, node, None)?;
+                } else {
+                    tree.append(target, node)?;
+                }
             }
             HtmlToken::Text(mut data) => {
                 if ignore_lf && data.starts_with('\n') {
@@ -1250,7 +1319,12 @@ fn build_tree(
                     resolve_insertion_location(tree, doc, &stack[scope..], &tag_names, || {
                         !data.bytes().all(|b| b.is_ascii_whitespace())
                     })?;
-                tree.insert_parser_text(parent_id, before_id, data)?;
+                tree.insert_parser_text_in(
+                    parent_id,
+                    before_id,
+                    data,
+                    shadow_target == Some(parent_id),
+                )?;
             }
             HtmlToken::StartTag {
                 name,
@@ -1676,6 +1750,70 @@ fn build_tree(
                 } else {
                     None
                 };
+                let mut deferred_shadow = false;
+                if shadows != ShadowParsing::Disabled
+                    && element_ns == ParserNamespace::Html
+                    && adjusted_tag == "template"
+                    && let Some((_, mode)) = attributes.iter().find(|(k, _)| k == "shadowrootmode")
+                    && (mode.eq_ignore_ascii_case("open") || mode.eq_ignore_ascii_case("closed"))
+                {
+                    let parent = tree.get(parent_id)?;
+                    if parent.is_html_element()
+                        && tree.shadow_options(parent_id).is_none()
+                        && (matches!(
+                            parent.tag_name.as_str(),
+                            "article"
+                                | "aside"
+                                | "blockquote"
+                                | "body"
+                                | "div"
+                                | "footer"
+                                | "h1"
+                                | "h2"
+                                | "h3"
+                                | "h4"
+                                | "h5"
+                                | "h6"
+                                | "header"
+                                | "main"
+                                | "nav"
+                                | "p"
+                                | "section"
+                                | "span"
+                        ) || crate::tree::valid_custom_element_name(&parent.tag_name))
+                    {
+                        if shadows == ShadowParsing::DeferToLoader
+                            && tree.node_document(parent_id) == doc
+                        {
+                            // The main loader interleaves these template tokens with scripts.
+                            // A preceding script may have defined the host or attached a root.
+                            deferred_shadow = true;
+                        } else {
+                            let has = |name| attributes.iter().any(|(k, _)| k == name);
+                            tree.attach_shadow_root(
+                                parent_id,
+                                crate::tree::ShadowRootOptions {
+                                    closed: mode.eq_ignore_ascii_case("closed"),
+                                    delegates_focus: has("shadowrootdelegatesfocus"),
+                                    serializable: has("shadowrootserializable"),
+                                    clonable: has("shadowrootclonable"),
+                                    scoped_registry: has("shadowrootcustomelementregistry"),
+                                    manual_slots: attributes.iter().any(|(k, v)| {
+                                        k == "shadowrootslotassignment"
+                                            && v.eq_ignore_ascii_case("manual")
+                                    }),
+                                },
+                            )?;
+                            tree.pending_shadow_roots.push(parent_id);
+                            stack.push(StackEntry {
+                                id: parent_id,
+                                tag_index: tag_index.unwrap(),
+                                namespace: ParserNamespace::Html,
+                            });
+                            continue;
+                        }
+                    }
+                }
                 let is_input = element_ns == ParserNamespace::Html && adjusted_tag == "input";
                 let parser_owner = form.filter(|&owner| {
                     !is_fragment
@@ -1712,6 +1850,10 @@ fn build_tree(
                     None,
                     local,
                 )?;
+                if deferred_shadow {
+                    deferred_contents.insert(tree.template_content(el_id)?.unwrap());
+                    step = Some(el_id);
+                }
                 if is_script {
                     if matches!(element_ns, ParserNamespace::Html | ParserNamespace::Svg)
                         && is_fragment
@@ -1770,7 +1912,11 @@ fn build_tree(
                         tree.parser_form_owners.insert(el_id, owner);
                     }
                 }
-                insert_parser_element(tree, parent_id, el_id, before_id)?;
+                if shadow_target == Some(parent_id) {
+                    tree.insert_shadow_child(parent_id, el_id, before_id)?;
+                } else {
+                    insert_parser_element(tree, parent_id, el_id, before_id)?;
+                }
                 if iframe && tree.get(el_id)?.is_initial_blank_iframe() {
                     step = Some(el_id);
                 }
@@ -1955,7 +2101,7 @@ fn build_tree(
         }
         if let Some(id) = step {
             if let Some((_, slot)) = pause.as_mut() {
-                if templates.is_empty() && tree.contains(doc, id) {
+                if tree.contains(doc, id) {
                     **slot = Some(Checkpoint {
                         tag_names,
                         stack,
@@ -2004,7 +2150,19 @@ fn build_tree(
         && tag_names.iter().any(|tag| tag == "template")
     {
         let root = fragment_ctx.map_or(doc, |(fragment, _)| fragment);
-        ids.retain(|&id| tree.contains(root, id));
+        ids.retain(|&id| {
+            if tree.contains(root, id) {
+                return true;
+            }
+            if deferred_contents.is_empty() {
+                return false;
+            }
+            let mut top = id;
+            while let Ok(Some(parent)) = tree.parent_of(top) {
+                top = parent;
+            }
+            deferred_contents.contains(&top)
+        });
     }
     Ok(None)
 }
@@ -2600,6 +2758,26 @@ pub fn serialize_html_dom_string(
     include_self: bool,
     max_code_units: Option<usize>,
 ) -> Result<SerializedHtml, DomError> {
+    serialize_html_with_shadow(
+        tree,
+        root_id,
+        include_self,
+        max_code_units,
+        false,
+        false,
+        &[],
+    )
+}
+
+pub fn serialize_html_with_shadow(
+    tree: &DocumentTree,
+    root_id: NodeId,
+    include_self: bool,
+    max_code_units: Option<usize>,
+    shadow_contents: bool,
+    serializable: bool,
+    selected: &[NodeId],
+) -> Result<SerializedHtml, DomError> {
     let raw_parent = |node: &crate::DocumentNode| {
         (is_raw_text_tag(&node.tag_name) || node.tag_name == "plaintext")
             && (node.tag_name != "noscript" || tree.node_document(node.id) == tree.root())
@@ -2627,6 +2805,21 @@ pub fn serialize_html_dom_string(
                 .and_then(|id| tree.get(id).ok())
                 .is_some_and(raw_parent),
     }];
+
+    if shadow_contents {
+        pending.clear();
+        pending.extend(
+            root.children
+                .iter()
+                .rev()
+                .filter(|child| tree.is_shadow_child(**child))
+                .map(|&id| Task::Open {
+                    id,
+                    include: true,
+                    raw: false,
+                }),
+        );
+    }
 
     while let Some(task) = pending.pop() {
         match task {
@@ -2726,12 +2919,51 @@ pub fn serialize_html_dom_string(
                             continue;
                         }
                         let raw = raw_parent(node);
+                        let shadow = tree.shadow_options(id);
                         for &child in node.children.iter().rev() {
-                            pending.push(Task::Open {
-                                id: child,
-                                include: true,
-                                raw,
-                            });
+                            if shadow.is_none() || !tree.is_shadow_child(child) {
+                                pending.push(Task::Open {
+                                    id: child,
+                                    include: true,
+                                    raw,
+                                });
+                            }
+                        }
+                        if let Some(shadow) = shadow
+                            && ((serializable && shadow.serializable) || selected.contains(&id))
+                        {
+                            out.append(if shadow.closed {
+                                "<template shadowrootmode=\"closed\""
+                            } else {
+                                "<template shadowrootmode=\"open\""
+                            })?;
+                            for (include, attr) in [
+                                (shadow.delegates_focus, " shadowrootdelegatesfocus=\"\""),
+                                (shadow.serializable, " shadowrootserializable=\"\""),
+                                (shadow.manual_slots, " shadowrootslotassignment=\"manual\""),
+                                (shadow.clonable, " shadowrootclonable=\"\""),
+                                (
+                                    shadow.scoped_registry,
+                                    " shadowrootcustomelementregistry=\"\"",
+                                ),
+                            ] {
+                                if include {
+                                    out.append(attr)?;
+                                }
+                            }
+                            out.append(">")?;
+                            pending.push(Task::Close("template"));
+                            pending.extend(
+                                node.children
+                                    .iter()
+                                    .rev()
+                                    .filter(|child| tree.is_shadow_child(**child))
+                                    .map(|&id| Task::Open {
+                                        id,
+                                        include: true,
+                                        raw: false,
+                                    }),
+                            );
                         }
                     }
                     NodeKind::Document | NodeKind::Fragment => {
@@ -2751,6 +2983,16 @@ pub fn serialize_html_dom_string(
 }
 
 pub fn set_inner_html(tree: &mut DocumentTree, target: NodeId, html: &str) -> Result<(), DomError> {
+    set_html_contents(tree, target, html, false, false)
+}
+
+pub fn set_html_contents(
+    tree: &mut DocumentTree,
+    target: NodeId,
+    html: &str,
+    allow_shadow: bool,
+    shadow: bool,
+) -> Result<(), DomError> {
     let node = tree.get(target)?;
     let replace_root = if node.is_html_element()
         && node.tag_name == "template"
@@ -2760,12 +3002,18 @@ pub fn set_inner_html(tree: &mut DocumentTree, target: NodeId, html: &str) -> Re
     } else {
         target
     };
-    let fragment = parse_html_fragment(tree, html, target)?;
+    let fragment = parse_fragment(tree, html, target, None, allow_shadow)?;
     let existing = tree.get(replace_root)?.children.clone();
     for child in existing {
-        tree.remove(child)?;
+        if tree.is_shadow_child(child) == shadow {
+            tree.remove(child)?;
+        }
     }
-    tree.append(replace_root, fragment)?;
+    if shadow {
+        tree.insert_shadow_child(target, fragment, None)?;
+    } else {
+        tree.append(replace_root, fragment)?;
+    }
     Ok(())
 }
 

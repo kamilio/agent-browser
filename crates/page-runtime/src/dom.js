@@ -893,7 +893,10 @@
     class Node extends EventTarget {
         get nodeType() { return host.nodeType(this[ID]); }
         get nodeName() { return host.getContent(this[ID], 'nodeName'); }
-        get parentNode() { return wrapNode(host.navOne(this[ID], 'parentNode')); }
+        get parentNode() {
+            const id = host.navOne(this[ID], 'logicalParent');
+            return id < 0 ? mutationNode(-id)._attachedShadow : wrapNode(id);
+        }
         get parentElement() { return wrapNode(host.navOne(this[ID], 'parentElement')); }
         get firstChild() { return wrapNode(host.navOne(this[ID], 'firstChild')); }
         get lastChild() { return wrapNode(host.navOne(this[ID], 'lastChild')); }
@@ -927,6 +930,10 @@
             if (nt === 9 || nt === 10) return;
             if (nt === 3 || nt === 4 || nt === 7 || nt === 8) {
                 setCharacterData(this, text);
+                return;
+            }
+            if (shadowHosts && this._attachedShadow) {
+                this.replaceChildren(...(text ? [text] : []));
                 return;
             }
             const removedNodes = host.childListObservers ? this.childNodes : null;
@@ -965,7 +972,9 @@
         }
         contains(other) {
             if (!other || typeof other !== 'object' || !(ID in other)) return false;
-            return host.contains(this[ID], other[ID]);
+            if (this === other) return true;
+            const backing = shadowHosts?.get(this);
+            return host.contains((backing ?? this)[ID], other[ID], !!backing);
         }
         appendChild(child) {
             insertNode(this, child, host.append, null);
@@ -982,7 +991,10 @@
             if (!child || !(ID in child)) throw new TypeError('Expected a DOM Node');
             const observed = host.childListObservers;
             const position = observed && host.mutationPosition(0, child[ID], 0, false);
-            const removed = host.removeChild(this[ID], child[ID], 0);
+            const backing = shadowHosts?.get(this);
+            if ((backing || this._attachedShadow) && child.parentNode !== this) throw new DOMException('Not a child', 'NotFoundError');
+            const removed = host.removeChild((backing ?? this)[ID], child[ID], 0);
+            if (backing) setShadowOwner(child, null);
             if (observed) globalThis.__notifyMutation('childList', this, {
                 removedNodes: [child], previousSibling: mutationNode(position?.[1]), nextSibling: mutationNode(position?.[2])
             });
@@ -1071,10 +1083,7 @@
         // children of the requested tree, even when both trees contain text.
         function childrenOf(parent) {
             const owner = shadowHosts?.get(parent);
-            const children = host.navList((owner ?? parent)[ID], 'childNodes');
-            const root = owner ? parent : shadowHosts && parent._attachedShadow;
-            return root ? children.filter(id =>
-                (nodeCache.get(id)?._shadowRootOwner === root) === Boolean(owner)) : children;
+            return host.navList((owner ?? parent)[ID], owner ? 'shadowChildren' : 'childNodes');
         }
         const stack = [];
         let parent = this, children = childrenOf(this), i = 0, index = 0, previous;
@@ -1232,6 +1241,7 @@
     }
 
     class Text extends CharacterData {
+        get assignedSlot() { return mutationNode(host.navOne(this[ID], 'assignedSlot')); }
         constructor(data = '') {
             super();
             registerNode(this, host.createDataNode(3, typeof data === 'string' ? data : `${data}`));
@@ -1245,7 +1255,7 @@
             const oldValue = observed ? host.getData(id) : null;
             const tailId = host.splitText(id, offset), tail = wrapNode(tailId);
             if (host.rangeTextCheck?.id === id) host.rangeTextCheck.length = offset;
-            const parent = wrapNode(host.navOne(id, 'parentNode'));
+            const parent = this.parentNode;
             if (parent && shadowHosts && this._shadowRootOwner) tail._shadowRootOwner = this._shadowRootOwner;
             host.splitRangePoints(this, tail, offset, parent, id, tailId);
             if (observed) {
@@ -1311,7 +1321,73 @@
         }
     }
 
+    function getHTML(node, shadow, options) {
+        if (options != null && typeof options !== 'object' && typeof options !== 'function') throw new TypeError('Expected an options dictionary');
+        const serializable = Boolean(options?.serializableShadowRoots);
+        const roots = options?.shadowRoots;
+        let selected;
+        if (roots !== undefined) {
+            selected = [];
+            for (const root of roots) {
+                const hostEl = shadowHosts?.get(root);
+                if (!hostEl) throw new TypeError('Expected a shadow root');
+                selected.push(hostEl[ID]);
+            }
+        }
+        return selected ? host.serializeHTML(node[ID], false, shadow, serializable, selected)
+            : host.serializeHTML(node[ID], false, shadow, serializable);
+    }
+    const parsedShadowToken = Symbol(), declarativeRoots = new WeakSet(), internalsRoots = new WeakSet();
+    function replaceElementHTML(v, unsafe) {
+        const markup = typeof v === 'string' ? v : v === null && !unsafe ? '' : `${v}`;
+        const target = host.childListObservers ? (wrapNode(host.navOne(this[ID], 'templateContent')) ?? this) : null;
+        const removedNodes = target?.childNodes;
+        const flags = host.setContent(this[ID], unsafe ? 'setHTMLUnsafe' : 'setInnerHTML', markup, '');
+        if (flags & 2) host.pruneFrameTimers?.();
+        if (nodeRegistries.has(this[ID])) setParsedRegistry(this, elementRegistry(this));
+        if (unsafe) host.installParsedShadows();
+        if ((flags & 4) && registeredTags.size && !(this instanceof HTMLTemplateElement))
+            upgradeSubtree(this);
+        if (target) {
+            globalThis.__notifyMutation('childList', target, {
+                addedNodes: target.childNodes,
+                removedNodes,
+            });
+        }
+    }
+    function setShadowHTML(root, value, unsafe) {
+        const hostEl = shadowHosts?.get(root);
+        if (!hostEl) throw new TypeError('Expected a shadow root');
+        const reg = elementRegistry(root);
+        const removed = host.childListObservers && root.childNodes;
+        const flags = host.setContent(hostEl[ID], unsafe ? 'setShadowHTMLUnsafe' : 'setShadowHTML', value, '');
+        if (flags & 2) host.pruneFrameTimers?.();
+        associateShadowChildren(hostEl, root, reg);
+        if (unsafe) host.installParsedShadows();
+        if (registeredTags.size) upgradeSubtree(root);
+        if (removed && (removed.length || root.firstChild)) globalThis.__notifyMutation('childList', root, {addedNodes:root.childNodes, removedNodes:removed});
+    }
+    function associateShadowChildren(el, root, registry) {
+        for (const id of host.navList(el[ID], 'shadowChildren')) {
+            const child = mutationNode(id);
+            setShadowOwner(child, root);
+            if (registry !== documentRegistry(el.ownerDocument) && child instanceof Element) {
+                nodeRegistries.set(id, registry);
+                setParsedRegistry(child, registry);
+            }
+        }
+    }
     class ShadowRoot extends DocumentFragment {
+        get textContent() {
+            return this.childNodes.map(node => node.nodeType === 8 || node.nodeType === 7 ? '' : node.textContent).join('');
+        }
+        set textContent(value) { this.replaceChildren(...(value == null || value === '' ? [] : [`${value}`])); }
+        setHTMLUnsafe(value) { setShadowHTML(this, `${value}`, true); }
+        getHTML(options) {
+            const hostEl = shadowHosts?.get(this);
+            if (!hostEl) throw new TypeError('Expected a shadow root');
+            return getHTML(hostEl, true, options);
+        }
         constructor() { throw new TypeError('Illegal constructor'); }
         get customElementRegistry() { return elementRegistry(this); }
         get clonable() {
@@ -2637,6 +2713,7 @@
     }
     const writeAttribute = host.setAttr;
     class Element extends Node {
+        get assignedSlot() { return mutationNode(host.navOne(this[ID], 'assignedSlot')); }
         get customElementRegistry() { return elementRegistry(this); }
         get tagName() { return this.nodeName; }
         get prefix() { return host.getContent(this[ID], 'prefix') || null; }
@@ -2659,30 +2736,44 @@
         }
         get className() { return this.getAttribute('class') ?? ''; }
         set className(v) { this.setAttribute('class', String(v)); }
-        attachShadow(init) {
+        attachShadow(init, internal = undefined) {
             const mode = init?.mode;
             if (mode !== 'open' && mode !== 'closed') {
                 throw new TypeError("Failed to execute 'attachShadow': mode must be 'open' or 'closed'");
             }
             if (this._attachedShadow) {
-                throw new Error("InvalidStateError: Shadow root cannot be created on a host which already hosts a shadow tree");
+                const root = this._attachedShadow;
+                if (declarativeRoots.has(root) && root.mode === mode) {
+                    declarativeRoots.delete(root);
+                    root.replaceChildren();
+                    return root;
+                }
+                throw new DOMException('Host already has a shadow root', 'NotSupportedError');
             }
+            if (customStates.get(this)?.def?.noShadow)
+                throw new DOMException('Shadow roots are disabled for this element', 'NotSupportedError');
             const doc = this.ownerDocument;
             const registry = creationRegistry(init.customElementRegistry, doc);
             const frag = doc.createDocumentFragment();
             Object.setPrototypeOf(frag, ShadowRoot.prototype);
             associateRegistry(frag, registry, doc);
             const hostEl = this;
-            host.attachShadowRoot(this[ID]);
+            const clonable = Boolean(init.clonable), delegatesFocus = Boolean(init.delegatesFocus);
+            const serializable = Boolean(init.serializable), slot = init.slotAssignment;
+            const slotAssignment = slot === undefined ? 'named' : `${slot}`;
+            if (slotAssignment !== 'named' && slotAssignment !== 'manual') throw new TypeError('Invalid slot assignment');
+            host.attachShadowRoot(this[ID], {closed:mode === 'closed', delegatesFocus, serializable,
+                manualSlots:slotAssignment === 'manual', clonable, scopedRegistry:registry ? !registryData.get(registry).globalDocument : documentRegistry(doc) !== null});
             (shadowHosts ??= new WeakMap()).set(frag, hostEl);
             frag.host = hostEl;
             frag.elementFromPoint = Document.prototype.elementFromPoint;
             frag.elementsFromPoint = Document.prototype.elementsFromPoint;
-            const clonable = Boolean(init.clonable);
             if (clonable) (clonableShadows ??= new Map()).set(this[ID], frag);
             Object.defineProperties(frag, {
                 mode:{value:mode, enumerable:true},
-                delegatesFocus:{value:Boolean(init.delegatesFocus), enumerable:true}
+                delegatesFocus:{value:delegatesFocus, enumerable:true},
+                serializable:{value:serializable, enumerable:true},
+                slotAssignment:{value:slotAssignment, enumerable:true}
             });
             frag.appendChild = function(child) {
                 insertNode(hostEl, child, host.insertShadowChild, null, frag);
@@ -2694,7 +2785,7 @@
             frag.prepend = function(...nodes) {
                 const children = nodes.map(node =>
                     typeof node === 'object' && node !== null && ID in node ? node : new Text(String(node)));
-                const first = hostEl.firstChild;
+                const first = frag.firstChild;
                 for (const child of children) {
                     insertNode(hostEl, child, host.insertShadowChild, first, frag);
                     if (child instanceof HTMLLinkElement) queueLinkLoad(child);
@@ -2707,8 +2798,8 @@
                 firstChild: {configurable:true, get() { return mutationNode(children()[0]); }},
                 lastChild: {configurable:true, get() { return mutationNode(children().at(-1)); }},
             });
-            frag.querySelector = (s) => hostEl.querySelector(s);
-            frag.querySelectorAll = (s) => hostEl.querySelectorAll(s);
+            frag.querySelector = s => mutationNode(host.queryOne(hostEl[ID], 'shadowQuery', `${s}`));
+            frag.querySelectorAll = s => host.queryList(hostEl[ID], 'shadowQuery', `${s}`).map(mutationNode);
             Object.defineProperty(frag, 'activeElement', {
                 get() {
                     const raw = wrapNode(host.docNode('activeElement'));
@@ -2718,35 +2809,17 @@
             });
             Object.defineProperty(frag, 'innerHTML', {
                 get() {
-                    return Array.from(hostEl.childNodes).map(n => n.outerHTML || n.textContent || '').join('');
+                    return host.serializeHTML(hostEl[ID], false, true);
                 },
-                set(html) {
-                    for (const existing of Array.from(hostEl.childNodes)) {
-                        if (existing && existing._shadowRootOwner === frag) {
-                            hostEl.removeChild(existing);
-                        }
-                    }
-                    const parsed = host.parseHtmlToFragment(String(html ?? ''));
-                    const wrapped = globalThis.__agentBrowserWrapNode(parsed);
-                    const registry = elementRegistry(frag);
-                    if (registry !== globalRegistry) setParsedRegistry(wrapped, registry);
-                    const head = wrapped.querySelector('head');
-                    if (head) {
-                        for (const child of Array.from(head.childNodes)) {
-                            frag.appendChild(child);
-                        }
-                    }
-                    const body = wrapped.querySelector('body') || wrapped;
-                    for (const child of Array.from(body.childNodes)) {
-                        frag.appendChild(child);
-                    }
-                },
+                set(html) { setShadowHTML(frag, html === null ? '' : `${html}`, false); },
                 configurable: true,
             });
             Object.defineProperty(frag, 'styleSheets', {
                 get() { return host.styleSheetList(frag); },
                 configurable: true,
             });
+            if (internal === parsedShadowToken) declarativeRoots.add(frag);
+            if (internal === parsedShadowToken || customStates.get(this)?.def) internalsRoots.add(frag);
             this._attachedShadow = frag;
             if (mode === 'open') {
                 this._openShadowRoot = frag;
@@ -2799,23 +2872,10 @@
         get previousElementSibling() { return wrapNode(host.navOne(this[ID], 'previousElementSibling')); }
         get nextElementSibling() { return wrapNode(host.navOne(this[ID], 'nextElementSibling')); }
         get childElementCount() { return this.children.length; }
+        getHTML(options) { return getHTML(this, false, options); }
         get innerHTML() { return host.serializeHTML(this[ID], false); }
-        set innerHTML(v) {
-            const markup = typeof v === 'string' ? v : v === null ? '' : `${v}`;
-            const target = host.childListObservers ? (wrapNode(host.navOne(this[ID], 'templateContent')) ?? this) : null;
-            const removedNodes = target?.childNodes;
-            const flags = host.setContent(this[ID], 'setInnerHTML', markup, '');
-            if (flags & 2) host.pruneFrameTimers?.();
-            if (nodeRegistries.has(this[ID])) setParsedRegistry(this, elementRegistry(this));
-            if ((flags & 4) && registeredTags.size && !(this instanceof HTMLTemplateElement))
-                upgradeSubtree(this);
-            if (target) {
-                globalThis.__notifyMutation('childList', target, {
-                    addedNodes: target.childNodes,
-                    removedNodes,
-                });
-            }
-        }
+        set innerHTML(v) { replaceElementHTML.call(this, v, false); }
+        setHTMLUnsafe(value) { replaceElementHTML.call(this, value, true); }
         get outerHTML() { return host.serializeHTML(this[ID], true); }
         set outerHTML(v) {
             const markup = typeof v === 'string' ? v : v === null ? '' : `${v}`;
@@ -5560,9 +5620,7 @@
         const observed = host.childListObservers;
         let added, removed, source, position;
         if (observed || scoped) {
-            removed = host.navList(id, 'childNodes').map(mutationNode);
-            if (scoped) removed = removed.filter(n => backing !== this
-                ? n._shadowRootOwner === this : n._shadowRootOwner !== this._attachedShadow);
+            removed = host.navList(id, backing !== this ? 'shadowChildren' : 'childNodes').map(mutationNode);
             if (fragmentDoc || child instanceof DocumentFragment) {
                 added = host.navList(childId, 'childNodes').map(mutationNode);
                 if (added.length) source = child ?? nodeCache.get(childId);
@@ -5656,6 +5714,23 @@
     const templateContents = new WeakMap();
     class HTMLTemplateElement extends HTMLElement {
         constructor() { return constructCustom(new.target, HTMLTemplateElement); }
+        get shadowRootMode() {
+            const mode = this.getAttribute('shadowrootmode')?.toLowerCase();
+            return mode === 'open' || mode === 'closed' ? mode : '';
+        }
+        set shadowRootMode(value) { this.setAttribute('shadowrootmode', value); }
+        get shadowRootSlotAssignment() {
+            return this.getAttribute('shadowrootslotassignment')?.toLowerCase() === 'manual' ? 'manual' : 'named';
+        }
+        set shadowRootSlotAssignment(value) { this.setAttribute('shadowrootslotassignment', value); }
+        get shadowRootCustomElementRegistry() { return this.getAttribute('shadowrootcustomelementregistry') ?? ''; }
+        set shadowRootCustomElementRegistry(value) { this.setAttribute('shadowrootcustomelementregistry', value); }
+        get shadowRootClonable() { return this.hasAttribute('shadowrootclonable'); }
+        set shadowRootClonable(value) { this.toggleAttribute('shadowrootclonable', Boolean(value)); }
+        get shadowRootDelegatesFocus() { return this.hasAttribute('shadowrootdelegatesfocus'); }
+        set shadowRootDelegatesFocus(value) { this.toggleAttribute('shadowrootdelegatesfocus', Boolean(value)); }
+        get shadowRootSerializable() { return this.hasAttribute('shadowrootserializable'); }
+        set shadowRootSerializable(value) { this.toggleAttribute('shadowrootserializable', Boolean(value)); }
         get content() {
             let fragment = templateContents.get(this);
             if (!fragment) {
@@ -6109,6 +6184,7 @@
         registryData.get(registry).documents.add(doc[ID]);
         nodeRegistries.set(doc[ID], registry);
         Object.defineProperty(win, 'customElements', {get:() => registry, enumerable:true, configurable:true});
+        host.installParsedShadows();
     };
     function elementRegistry(el) {
         if (nodeRegistries.has(el[ID])) return nodeRegistries.get(el[ID]);
@@ -6122,6 +6198,31 @@
         }
     }
     const attachClonedShadow = Element.prototype.attachShadow;
+    Object.defineProperty(globalThis, '__agentBrowserAttachParsedTemplate', {configurable:true, value(id) {
+        const template = mutationNode(id), el = template.parentElement;
+        if (!el || el._attachedShadow || customStates.get(el)?.def?.noShadow) return;
+        const attr = name => host.attrNS('get', id, null, name, '');
+        const mode = attr('shadowrootmode')?.toLowerCase();
+        if (mode !== 'open' && mode !== 'closed') return;
+        const root = attachClonedShadow.call(el, {
+            mode, delegatesFocus:attr('shadowrootdelegatesfocus') !== null,
+            clonable:attr('shadowrootclonable') !== null, serializable:attr('shadowrootserializable') !== null,
+            slotAssignment:attr('shadowrootslotassignment')?.toLowerCase() === 'manual' ? 'manual' : 'named',
+            customElementRegistry:attr('shadowrootcustomelementregistry') !== null ? null : undefined
+        }, parsedShadowToken);
+        const content = host.navOne(id, 'templateContent');
+        host.insertShadowChild(el[ID], content, 0);
+        host.removeChild(el[ID], id, 0);
+        associateShadowChildren(el, root, elementRegistry(root));
+        if (registeredTags.size) upgradeSubtree(root);
+    }});
+    host.installParsedShadows = () => {
+        for (const init of host.takeParsedShadows()) {
+            const el = mutationNode(init.id);
+            const root = attachClonedShadow.call(el, init, parsedShadowToken);
+            associateShadowChildren(el, root, elementRegistry(root));
+        }
+    };
     function cloneInto(source, deep, target, fallback) {
         const copies = clonableShadows || nodeRegistries.size || (target && fallback !== documentRegistry(target)) ? [null] : null;
         const id = host.cloneNode(source[ID], deep, target?.[ID] ?? 0, copies);
@@ -6162,7 +6263,8 @@
                 let registry = elementRegistry(shadow);
                 if (registryData.get(registry)?.globalDocument) registry = nested ? null : targetGlobal;
                 const clonedRoot = attachClonedShadow.call(mutationNode(copy), {
-                    mode:shadow.mode, delegatesFocus:shadow.delegatesFocus, clonable:true, customElementRegistry:registry
+                    mode:shadow.mode, delegatesFocus:shadow.delegatesFocus, serializable:shadow.serializable,
+                    slotAssignment:shadow.slotAssignment, clonable:true, customElementRegistry:registry
                 });
                 for (const child of host.navList(src, 'shadowChildren')) {
                     const cloned = cloneInto(mutationNode(child), true, doc, null);
@@ -6194,6 +6296,11 @@
     }
     const customStates = new WeakMap(), internalsTargets = new WeakMap();
     class ElementInternals {
+        get shadowRoot() {
+            const el = internalsTargets.get(this);
+            if (!el) throw new TypeError('Invalid receiver');
+            return internalsRoots.has(el._attachedShadow) ? el._attachedShadow : null;
+        }
         constructor() { throw new TypeError('Illegal constructor'); }
         get form() {
             const el = internalsTargets.get(this);
@@ -6382,7 +6489,7 @@
                 const legacy = !(proto instanceof HTMLElement) && (connectedCallback || attributeChangedCallback) ? proto : null;
                 def = {registry:this, name:tag, legacy, connectedCallback, adoptedCallback, attributeChangedCallback, observedAttributes, formCallbacks,
                     moveCallbacks:moved ? [moved] : [disconnected, connectedCallback].filter(Boolean),
-                    ctor:constructor, formAssociated:local === null && formAssociated, noInternals:disabled.includes('internals'),
+                    ctor:constructor, formAssociated:local === null && formAssociated, noInternals:disabled.includes('internals'), noShadow:disabled.includes('shadow'),
                     extends:local, iface:local === null ? HTMLElement : htmlInterfaces[local], stack:[]};
             } finally { data.defining = false; }
             if (def.observedAttributes.length) hasAttributeReactions = true;
@@ -6442,7 +6549,10 @@
                 throw new DOMException('Document belongs to a different global registry', 'NotSupportedError');
             if (root instanceof Document && !root.customElementRegistry) nodeRegistries.set(root[ID], this);
             const backing = shadowHosts?.get(root);
-            if (backing && elementRegistry(root) === null) associateRegistry(root, this, doc);
+            if (backing && elementRegistry(root) === null) {
+                nodeRegistries.set(root[ID], this);
+                host.shadowScopedRegistry(backing[ID], !registryData.get(this).globalDocument);
+            }
             const roots = backing ? host.navList(backing[ID], 'shadowChildren') : [root[ID]];
             const candidates = [];
             for (const id of roots) {
@@ -7232,4 +7342,5 @@
         enumerable: false,
         configurable: true,
     });
+    host.installParsedShadows();
 })

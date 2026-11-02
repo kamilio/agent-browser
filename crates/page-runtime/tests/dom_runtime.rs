@@ -4210,3 +4210,54 @@ fn imports_select_each_elements_registry_and_respect_shadow_cloning_rules() {
             throw Error('non-clonable shadow contents escaped into light DOM');
     "#).unwrap();
 }
+
+#[test]
+fn shadow_markup_preserves_light_children_and_opt_in_boundaries() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<div id=h>a<template shadowrootmode=open><span>shadow</span></template>b</div>"#,
+        "about:blank",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const el = document.getElementById('h'), root = el.shadowRoot;
+        if (typeof __agentBrowserAttachParsedTemplate !== 'undefined') throw Error('exposed parser hook');
+        if (el.textContent !== 'ab' || el.innerHTML !== 'ab' || root.textContent !== 'shadow')
+            throw Error('mixed light and shadow children');
+        if (root.firstChild.parentNode !== root || root.firstChild.parentElement ||
+            el.querySelector('span') || root.firstChild.nextSibling ||
+            el.getElementsByTagName('span').length || el.contains(root.firstChild) || !root.contains(root.firstChild))
+            throw Error('crossed shadow boundary');
+        if (new XMLSerializer().serializeToString(el).includes('shadow')) throw Error('XML exposed shadow');
+        el.textContent = 'light';
+        if (root.innerHTML !== '<span>shadow</span>') throw Error('light setter cleared shadow');
+        root.setHTMLUnsafe('<div><template shadowrootmode=closed shadowrootserializable>nested</template></div>');
+        if (root.innerHTML !== '<div></div>' || !root.getHTML({serializableShadowRoots:true}).includes('nested'))
+            throw Error('nested shadow serialization');
+        if (el.attachShadow({mode:'open'}) !== root || root.firstChild || el.innerHTML !== 'light')
+            throw Error('declarative root reuse');
+        const markup = '<div><template shadowrootmode=open></template></div>';
+        el.innerHTML = markup;
+        if (el.firstChild.shadowRoot || !el.querySelector('template')) throw Error('innerHTML opted in');
+        el.setHTMLUnsafe(markup);
+        if (!el.firstChild.shadowRoot || el.querySelector('template')) throw Error('unsafe setter did not opt in');
+    "#).unwrap();
+}
+
+#[test]
+fn parser_runs_shadow_scripts_only_after_their_root_attaches() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<script>globalThis.seen = [];</script>
+           <div id=h><template shadowrootmode=open><script>seen.push(!!h.shadowRoot)</script>
+           <template><script>seen.push('inert')</script></template></template></div>
+           <script>customElements.define('no-shadow', class extends HTMLElement {
+               static disabledFeatures = ['shadow'];
+           });</script>
+           <no-shadow><template shadowrootmode=open><script>seen.push('disabled')</script></template></no-shadow>"#,
+        "about:blank", None, Duration::from_secs(2),
+    ).unwrap();
+    eval(&mut page, "if (seen.join() !== 'true' || !document.querySelector('no-shadow template')) throw Error(seen)").unwrap();
+}

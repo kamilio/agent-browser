@@ -122,6 +122,15 @@ pub fn serialize_xml_fragment(
     root: NodeId,
     include_self: bool,
 ) -> Result<SerializedHtml, DomError> {
+    serialize_xml_contents(tree, root, include_self, false)
+}
+
+pub fn serialize_xml_contents(
+    tree: &DocumentTree,
+    root: NodeId,
+    include_self: bool,
+    shadow: bool,
+) -> Result<SerializedHtml, DomError> {
     if include_self {
         return serialize_nodes::<true>(tree, std::slice::from_ref(&root));
     }
@@ -130,6 +139,14 @@ pub fn serialize_xml_fragment(
         Some(fragment) => &tree.get(fragment)?.children,
         None => &node.children,
     };
+    if tree.shadow_options(root).is_some() {
+        let scoped: Vec<_> = children
+            .iter()
+            .copied()
+            .filter(|id| tree.is_shadow_child(*id) == shadow)
+            .collect();
+        return serialize_nodes::<true>(tree, &scoped);
+    }
     serialize_nodes::<true>(tree, children)
 }
 
@@ -219,7 +236,12 @@ fn serialize_nodes<const WELL_FORMED: bool>(
                 } else {
                     &node.children
                 };
-                if children.is_empty()
+                let has_shadow = tree.shadow_options(id).is_some();
+                let children = children
+                    .iter()
+                    .copied()
+                    .filter(|id| !has_shadow || !tree.is_shadow_child(*id));
+                if children.clone().next().is_none()
                     && (ns != Some(HTML_NAMESPACE)
                         || is_void_tag(&node.tag_name)
                         || node.tag_name == "menuitem")
@@ -233,7 +255,7 @@ fn serialize_nodes<const WELL_FORMED: bool>(
                 } else {
                     out.append(">")?;
                     pending.push(Task::End(name, scope));
-                    pending.extend(children.iter().rev().map(|id| Task::Node(*id, child_ns)));
+                    pending.extend(children.rev().map(|id| Task::Node(id, child_ns)));
                 }
             }
         }
