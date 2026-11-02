@@ -44,16 +44,14 @@ pub(crate) fn measure_intrinsic_widths(
 ) -> BTreeMap<NodeId, IntrinsicWidths> {
     fn measure(
         tree: &DocumentTree,
-        id: NodeId,
+        node: &agent_browser_dom::DocumentNode,
+        style: Option<&ComputedStyle>,
         styles: &BTreeMap<NodeId, ComputedStyle>,
         result: &mut BTreeMap<NodeId, IntrinsicWidths>,
         nowrap: bool,
         text: &BTreeMap<NodeId, crate::font_face::TextMetrics>,
     ) -> IntrinsicWidths {
-        let Ok(node) = tree.get(id) else {
-            return IntrinsicWidths::default();
-        };
-        let style = styles.get(&id);
+        let id = node.id;
         if style.is_some_and(|s| s.display == Display::None) {
             return IntrinsicWidths::default();
         }
@@ -85,8 +83,9 @@ pub(crate) fn measure_intrinsic_widths(
             let mut inline_max: f32 = 0.0;
             let mut count = 0;
             for &child in &node.children {
-                let mut contribution = measure(tree, child, styles, result, nowrap,text);
+                let Ok(child_node) = tree.get(child) else { continue };
                 let cs = styles.get(&child);
+                let mut contribution = measure(tree, child_node, cs, styles, result, nowrap, text);
                 if !in_flow(cs) {
                     continue;
                 }
@@ -119,7 +118,7 @@ pub(crate) fn measure_intrinsic_widths(
                     size.max += contribution.max + margin;
                     count += 1;
                 } else {
-                    let inline = tree.get(child).is_ok_and(|n| n.kind.is_text())
+                    let inline = child_node.kind.is_text()
                         || cs.is_some_and(|s| {
                             matches!(s.display, Display::Inline | Display::InlineBlock)
                         });
@@ -175,7 +174,9 @@ pub(crate) fn measure_intrinsic_widths(
         size
     }
     let mut result = BTreeMap::new();
-    measure(tree, root, styles, &mut result, false,text);
+    if let Ok(node) = tree.get(root) {
+        measure(tree, node, styles.get(&root), styles, &mut result, false, text);
+    }
     result
 }
 
