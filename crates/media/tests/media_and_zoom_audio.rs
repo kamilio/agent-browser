@@ -187,3 +187,41 @@ fn audio_recording_options_and_state_validate() {
         .is_err()
     );
 }
+
+#[test]
+fn seek_reconstructs_convolution_tails_through_fanout() {
+    use agent_browser_media::NativeAudioGraph;
+    let mut graph = NativeAudioGraph::new(8192).unwrap();
+    let source = graph.create_buffer_source().unwrap();
+    graph.set_buffer(source, vec![vec![1.]], 8192).unwrap();
+    graph.start(source, 256. / 8192., 0., None).unwrap();
+    let mut taps = vec![0.; 134];
+    taps[133] = 2.;
+    let first = graph
+        .create_convolver(vec![taps.clone()], false, false)
+        .unwrap();
+    let second = graph.create_convolver(vec![taps], false, false).unwrap();
+    let dest = graph.create_destination().unwrap();
+    for (from, to) in [
+        (source, first),
+        (first, second),
+        (first, dest),
+        (second, dest),
+    ] {
+        graph.connect(from, to).unwrap();
+    }
+    let continuous: Vec<_> = graph
+        .render_quanta(dest)
+        .take(7)
+        .flat_map(|block| block.unwrap()[0].clone())
+        .collect();
+    assert_eq!(continuous[389], 2.);
+    assert_eq!(continuous[522], 4.);
+    for frame in [370, 512, 515, 731] {
+        let [left, right] = graph.render_quantum(dest, frame).unwrap();
+        for (i, sample) in left.iter().enumerate() {
+            assert!((sample - continuous[frame + i]).abs() < 1e-6);
+        }
+        assert_eq!(left, right);
+    }
+}

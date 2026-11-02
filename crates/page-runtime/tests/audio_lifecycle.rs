@@ -266,3 +266,73 @@ fn looped_pcm_holds_and_reverses_at_the_next_render_quantum() {
         "0,1,2,3,4,5,2,3,2,3,4,4,4,4,4,4,3,2,5"
     );
 }
+
+#[test]
+fn offline_convolver_acquires_and_routes_delayed_stereo_impulses() {
+    let mut page = page();
+    page.evaluate(r#"
+        async function check(mono, normalized, detached) {
+            const c = new OfflineAudioContext(2, 515, 44100);
+            const b = c.createBuffer(2, 128, 44100);
+            b.getChannelData(0)[127] = 2;
+            b.getChannelData(1)[127] = -3;
+            const impulse = c.createBuffer(4, 259, 44100);
+            const taps = [0, 129, 257, 258];
+            const views = taps.map((i, k) => impulse.getChannelData(k));
+            views.forEach((v, k) => v[taps[k]] = k + 1);
+            if (detached) views[2].buffer.transfer();
+            const f = c.createConvolver();
+            f.buffer = b;
+            f.normalize = normalized;
+            f.channelCount = mono ? 1 : 2;
+            f.buffer = impulse;
+            if (!detached) {
+                if (views.some(v => v.length) || f.buffer !== impulse) throw Error('acquisition');
+                impulse.getChannelData(0).fill(100);
+            }
+            f.normalize = !normalized;
+            const source = new AudioBufferSourceNode(c, {buffer:b});
+            source.connect(f).connect(c.destination);
+            source.start();
+            const result = await c.startRendering();
+            const scale = normalized ? 0.00125 * 0.5 / Math.sqrt(30 / (259 * 4)) : 1;
+            for (let out = 0; out < 2; out++) {
+                const data = result.getChannelData(out);
+                for (let i = 0; i < data.length; i++) {
+                    let expected = 0;
+                    for (let k = out; !detached && k < 4; k += 2)
+                        if (i === 127 + taps[k]) expected += (k+1) * (mono ? -0.5 : k<2 ? 2 : -3) * scale;
+                    if (Math.abs(data[i] - expected) > 1e-6) throw Error([out,i,data[i],expected]);
+                }
+            }
+        }
+        Promise.all([check(false,false,false), check(true,true,false), check(false,false,true)])
+            .then(() => globalThis.outcome = 'ok', e => globalThis.outcome = String(e));
+    "#, "convolver.js", Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn offline_convolver_limits_partition_storage_before_rendering() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(1, 1, 44100);
+        const f = new ConvolverNode(c, {buffer:c.createBuffer(1, 400000, 44100)});
+        f.connect(c.destination);
+        c.startRendering().then(() => globalThis.error = 'accepted',
+            e => globalThis.error = String(e));
+    "#,
+        "large-impulse.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let message = page
+        .evaluate_to_string("error", "budget.js", Duration::from_secs(2))
+        .unwrap();
+    assert!(message.contains("exceeds convolution budget"), "{message}");
+}

@@ -2088,6 +2088,71 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.AudioParam = AudioParam;
 
+    let offlineConvolverInfo;
+    class ConvolverNode extends AudioNode {
+        #buffer = null;
+        #channels = [];
+        #normalize = true;
+        #installedNormalize = true;
+        #count = 2;
+        #mode = 'clamped-max';
+        #interpretation = 'speakers';
+        static {
+            offlineConvolverInfo = node => ({
+                channels:node.#channels, normalize:node.#installedNormalize, mono:node.#count === 1
+            });
+        }
+        constructor(context, options) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            super(context);
+            if (options != null) {
+                if (typeof options !== 'object' && typeof options !== 'function')
+                    throw new TypeError('Expected convolver options');
+                const {channelCount, channelCountMode, channelInterpretation, buffer, disableNormalization} = options;
+                if (channelCount !== undefined) this.channelCount = channelCount;
+                if (channelCountMode !== undefined) this.channelCountMode = channelCountMode;
+                if (channelInterpretation !== undefined) this.channelInterpretation = channelInterpretation;
+                this.normalize = !disableNormalization;
+                if (buffer != null) this.buffer = buffer;
+            }
+        }
+        get numberOfInputs() { return 1; }
+        get numberOfOutputs() { return 1; }
+        get channelCount() { return this.#count; }
+        set channelCount(value) {
+            value >>>= 0;
+            if (value !== 1 && value !== 2)
+                throw new DOMException('Convolver input must be mono or stereo', 'NotSupportedError');
+            this.#count = value;
+        }
+        get channelCountMode() { return this.#mode; }
+        set channelCountMode(value) {
+            value = String(value);
+            if (value === 'max') throw new DOMException('Unsupported convolver mode', 'NotSupportedError');
+            if (value !== 'explicit' && value !== 'clamped-max') throw new TypeError('Invalid channel count mode');
+            this.#mode = value;
+        }
+        get channelInterpretation() { return this.#interpretation; }
+        set channelInterpretation(value) {
+            value = String(value);
+            if (value !== 'speakers' && value !== 'discrete') throw new TypeError('Invalid channel interpretation');
+            this.#interpretation = value;
+        }
+        get normalize() { return this.#normalize; }
+        set normalize(value) { this.#normalize = Boolean(value); }
+        get buffer() { return this.#buffer; }
+        set buffer(value) {
+            if (value != null) {
+                if (!isAudioBuffer(value)) throw new TypeError('Expected an AudioBuffer');
+                if (value.sampleRate !== this.context.sampleRate || ![1, 2, 4].includes(value.numberOfChannels))
+                    throw new DOMException('Unsupported convolver impulse response', 'NotSupportedError');
+            }
+            this.#channels = value == null ? [] : acquireAudioBuffer(value);
+            this.#buffer = value ?? null;
+            this.#installedNormalize = this.#normalize;
+        }
+    }
+    globalThis.ConvolverNode = ConvolverNode;
     class AudioBufferSourceNode extends AudioNode {
         #offline;
         static { offlineSourceInfo = node => node.#offline; }
@@ -2466,6 +2531,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return new AudioBuffer({ numberOfChannels: numberOfChannels >>> 0,
                 length: length >>> 0, sampleRate: Math.fround(sampleRate) });
         }
+        createConvolver() { return new ConvolverNode(this); }
         createChannelMerger(numberOfInputs = 6) {
             const node = new AudioNode(this);
             node._isChannelMerger = true;
@@ -2608,7 +2674,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     description = {kind:'buffer', inputs, when:0, offset:0, stop:Infinity, channels:[], ...source,
                         rates:bufferRates(node.playbackRate, node.detune), loop:node.loop,
                         loopStart:node.loopStart, loopEnd:node.loopEnd};
-                } else if (node === this.destination || node._mergerPorts) {
+                } else if (node === this.destination || node._mergerPorts || node instanceof ConvolverNode) {
                     const merger = node._mergerPorts;
                     if (merger && node.numberOfInputs !== 2) unsupported();
                     for (const upstream of node._inputs) {
@@ -2617,7 +2683,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                             for (const port of merger.get(upstream)) inputs.push([index, port]);
                         } else inputs.push([index, 0]);
                     }
-                    description = {kind:merger ? 'merger' : 'destination', inputs};
+                    if (node instanceof ConvolverNode) {
+                        if (node.channelInterpretation === 'discrete') unsupported();
+                        description = {kind:'convolver', inputs, ...offlineConvolverInfo(node)};
+                    } else description = {kind:merger ? 'merger' : 'destination', inputs};
                 } else unsupported();
                 const index = nodes.push(description) - 1;
                 graphNodes.push(node);

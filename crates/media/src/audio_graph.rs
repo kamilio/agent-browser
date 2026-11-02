@@ -355,6 +355,7 @@ pub enum AudioNodeKind {
     Buffer,
     Destination,
     ChannelMerger,
+    Convolver,
 }
 
 // Comparing in seconds preserves times supplied as frame / rate even when
@@ -399,6 +400,7 @@ struct GraphNode {
     loop_region: Option<(f64, f64)>,
     natural_end: Option<f64>,
     buffer_channels: Vec<Vec<f32>>,
+    convolver_mono: bool,
     buffer_sample_rate: u32,
 }
 
@@ -407,6 +409,7 @@ pub struct NativeAudioGraph {
     nodes: BTreeMap<AudioNodeId, GraphNode>,
     next_id: u64,
     edges: usize,
+    filter_tail: usize,
     closed: bool,
 }
 
@@ -420,6 +423,7 @@ impl NativeAudioGraph {
             nodes: BTreeMap::new(),
             next_id: 1,
             edges: 0,
+            filter_tail: 0,
             closed: false,
         })
     }
@@ -449,6 +453,7 @@ impl NativeAudioGraph {
                 loop_region: None,
                 natural_end: None,
                 buffer_channels: Vec::new(),
+                convolver_mono: false,
                 buffer_sample_rate: self.sample_rate,
             },
         );
@@ -472,6 +477,46 @@ impl NativeAudioGraph {
 
     pub fn create_buffer_source(&mut self) -> Result<AudioNodeId, String> {
         self.alloc_node(AudioNodeKind::Buffer, None)
+    }
+
+    pub fn create_convolver(
+        &mut self,
+        mut impulse: Vec<Vec<f32>>,
+        normalize: bool,
+        mono_input: bool,
+    ) -> Result<AudioNodeId, String> {
+        let len = impulse.first().map_or(0, Vec::len);
+        if !matches!(impulse.len(), 0 | 1 | 2 | 4)
+            || impulse.iter().any(|ch| ch.is_empty() || ch.len() != len)
+        {
+            return Err("Invalid convolution impulse response".into());
+        }
+        if normalize && len > 0 {
+            let energy: f64 = impulse
+                .iter()
+                .flatten()
+                .map(|&x| f64::from(x).powi(2))
+                .sum();
+            let rms = (energy / (len * impulse.len()) as f64).sqrt();
+            let power = if rms.is_finite() {
+                rms.max(0.000125)
+            } else {
+                0.000125
+            };
+            let mut scale = 0.00125 * 44100.0 / f64::from(self.sample_rate) / power;
+            if impulse.len() == 4 {
+                scale *= 0.5;
+            }
+            for x in impulse.iter_mut().flatten() {
+                *x = (f64::from(*x) * scale) as f32;
+            }
+        }
+        let id = self.alloc_node(AudioNodeKind::Convolver, None)?;
+        self.filter_tail += len.saturating_sub(1);
+        let node = self.nodes.get_mut(&id).unwrap();
+        node.buffer_channels = impulse;
+        node.convolver_mono = mono_input;
+        Ok(id)
     }
 
     pub fn create_channel_merger(&mut self) -> Result<AudioNodeId, String> {
@@ -747,8 +792,51 @@ impl NativeAudioGraph {
         node_id: AudioNodeId,
         start_frame: usize,
     ) -> Result<[Vec<f32>; 2], String> {
-        let mut cache = BTreeMap::new();
-        self.render_node(node_id, start_frame, &mut cache)
+        if self.filter_tail == 0 {
+            return self.render_node(
+                node_id,
+                start_frame,
+                &mut BTreeMap::new(),
+                &mut BTreeMap::new(),
+            );
+        }
+        // For a seek, reconstruct only the history that could affect this block.
+        let offset = start_frame % AUDIO_QUANTUM_FRAMES;
+        let aligned = start_frame - offset;
+        let warmup = self
+            .filter_tail
+            .div_ceil(AUDIO_QUANTUM_FRAMES)
+            .min(aligned / AUDIO_QUANTUM_FRAMES);
+        let mut stream = self.quanta_from(node_id, aligned - warmup * AUDIO_QUANTUM_FRAMES);
+        for _ in 0..warmup {
+            stream.next().unwrap()?;
+        }
+        let block = stream.next().unwrap()?;
+        if offset == 0 {
+            return Ok(block);
+        }
+        let next = stream.next().unwrap()?;
+        Ok(std::array::from_fn(|i| {
+            [&block[i][offset..], &next[i][..offset]].concat()
+        }))
+    }
+
+    pub fn render_quanta(
+        &self,
+        id: AudioNodeId,
+    ) -> impl Iterator<Item = Result<[Vec<f32>; 2], String>> + '_ {
+        self.quanta_from(id, 0)
+    }
+
+    fn quanta_from(
+        &self,
+        id: AudioNodeId,
+        frame: usize,
+    ) -> impl Iterator<Item = Result<[Vec<f32>; 2], String>> + '_ {
+        let mut filters = BTreeMap::new();
+        (frame..)
+            .step_by(AUDIO_QUANTUM_FRAMES)
+            .map(move |frame| self.render_node(id, frame, &mut BTreeMap::new(), &mut filters))
     }
 
     fn render_node(
@@ -756,6 +844,7 @@ impl NativeAudioGraph {
         node_id: AudioNodeId,
         start_frame: usize,
         cache: &mut BTreeMap<AudioNodeId, [Vec<f32>; 2]>,
+        filters: &mut BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
     ) -> Result<[Vec<f32>; 2], String> {
         if let Some(cached) = cache.get(&node_id) {
             return Ok(cached.clone());
@@ -849,9 +938,12 @@ impl NativeAudioGraph {
                     }
                 }
             }
-            AudioNodeKind::Gain | AudioNodeKind::Destination | AudioNodeKind::ChannelMerger => {
+            AudioNodeKind::Gain
+            | AudioNodeKind::Destination
+            | AudioNodeKind::ChannelMerger
+            | AudioNodeKind::Convolver => {
                 for &(inp_id, input) in &node.inputs {
-                    let [in0, in1] = self.render_node(inp_id, start_frame, cache)?;
+                    let [in0, in1] = self.render_node(inp_id, start_frame, cache, filters)?;
                     if node.kind == AudioNodeKind::ChannelMerger {
                         let channel = if input == 0 { &mut ch0 } else { &mut ch1 };
                         for i in 0..AUDIO_QUANTUM_FRAMES {
@@ -862,6 +954,27 @@ impl NativeAudioGraph {
                     for i in 0..AUDIO_QUANTUM_FRAMES {
                         ch0[i] += in0[i];
                         ch1[i] += in1[i];
+                    }
+                }
+                if node.kind == AudioNodeKind::Convolver {
+                    if node.buffer_channels.is_empty() {
+                        ch0.fill(0.);
+                        ch1.fill(0.);
+                    } else {
+                        if node.convolver_mono {
+                            for (l, r) in ch0.iter_mut().zip(&mut ch1) {
+                                *l = (*l + *r) * 0.5;
+                                *r = *l;
+                            }
+                        }
+                        filters
+                            .entry(node_id)
+                            .or_insert_with(|| {
+                                Box::new(crate::convolution::Convolution::new(
+                                    &node.buffer_channels,
+                                ))
+                            })
+                            .process(&mut ch0, &mut ch1);
                     }
                 }
                 if node.kind == AudioNodeKind::Gain

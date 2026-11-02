@@ -1,5 +1,6 @@
 pub mod audio_graph;
 pub mod audio_hub;
+mod convolution;
 pub mod mp4;
 pub mod wasm_and_worker;
 pub mod webgl_and_codecs;
@@ -12,6 +13,7 @@ pub use audio_hub::{
     AudioSegment, AudioTranscriptSegment, ParticipantAudioHub, ParticipantAudioStats, compute_peak,
     compute_rms, encode_pcm16_wav, resample_linear,
 };
+pub use convolution::convolution_workspace_bytes;
 pub use wasm_and_worker::{
     DEFAULT_MAX_WASM_MEMORY_PAGES, MediaError, WasmMeteringHost, WasmModuleMetadata,
     check_wasm_allowed, validate_wasm_module,

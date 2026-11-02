@@ -23,38 +23,37 @@ pub(super) fn render<'js>(
     for item in nodes.iter::<Object>() {
         let item = item?;
         let kind: String = item.get("kind")?;
+        let mut pcm: Vec<Vec<f32>> = Vec::new();
+        if matches!(kind.as_str(), "buffer" | "convolver") {
+            let channels: Array = item.get("channels")?;
+            if channels.len() > if kind == "buffer" { 2 } else { 4 } {
+                return Err(error("Unsupported offline channel count".into()));
+            }
+            for view in channels.iter::<TypedArray<f32>>() {
+                let view = view?;
+                let backing = view.arraybuffer()?;
+                // Shared stores could be written from another runtime during the copy.
+                if !unsafe { rquickjs::qjs::JS_IsArrayBuffer(backing.as_value().as_raw()) } {
+                    return Err(error("Expected unshared audio samples".into()));
+                }
+                // No JS is called while this view is borrowed.
+                let bytes = unsafe { view.as_bytes() }
+                    .ok_or_else(|| error("Detached audio channel".into()))?;
+                remaining = remaining
+                    .checked_sub(bytes.len())
+                    .ok_or_else(|| error("Offline graph exceeds page PCM budget".into()))?;
+                pcm.push(
+                    bytes
+                        .chunks_exact(4)
+                        .map(|b| f32::from_ne_bytes(b.try_into().unwrap()))
+                        .collect(),
+                );
+            }
+        }
         let id = match kind.as_str() {
             "buffer" => {
                 let id = graph.create_buffer_source().map_err(error)?;
-                let channels: Array = item.get("channels")?;
-                if channels.len() > 2 {
-                    return Err(error(
-                        "Offline graph supports at most two source channels".into(),
-                    ));
-                }
-                if !channels.is_empty() {
-                    let mut pcm = Vec::new();
-                    for view in channels.iter::<TypedArray<f32>>() {
-                        let view = view?;
-                        let backing = view.arraybuffer()?;
-                        // Shared stores could be written from another runtime during the copy.
-                        if !unsafe { rquickjs::qjs::JS_IsArrayBuffer(backing.as_value().as_raw()) }
-                        {
-                            return Err(error("Expected unshared audio samples".into()));
-                        }
-                        // No JS is called while this view is borrowed.
-                        let bytes = unsafe { view.as_bytes() }
-                            .ok_or_else(|| error("Detached audio channel".into()))?;
-                        remaining = remaining
-                            .checked_sub(bytes.len())
-                            .ok_or_else(|| error("Offline graph exceeds page PCM budget".into()))?;
-                        pcm.push(
-                            bytes
-                                .chunks_exact(4)
-                                .map(|b| f32::from_ne_bytes(b.try_into().unwrap()))
-                                .collect(),
-                        );
-                    }
+                if !pcm.is_empty() {
                     graph
                         .set_buffer(id, pcm, item.get("rate")?)
                         .map_err(error)?;
@@ -86,6 +85,19 @@ pub(super) fn render<'js>(
                 graph.stop(id, item.get("stop")?).map_err(error)?;
                 id
             }
+            "convolver" => {
+                if let Some(first) = pcm.first() {
+                    remaining =
+                        agent_browser_media::convolution_workspace_bytes(pcm.len(), first.len())
+                            .and_then(|n| remaining.checked_sub(n))
+                            .ok_or_else(|| {
+                                error("Offline graph exceeds convolution budget".into())
+                            })?;
+                }
+                graph
+                    .create_convolver(pcm, item.get("normalize")?, item.get("mono")?)
+                    .map_err(error)?
+            }
             "merger" => graph.create_channel_merger().map_err(error)?,
             "destination" => graph.create_destination().map_err(error)?,
             _ => return Err(error("Unsupported offline audio node".into())),
@@ -106,8 +118,11 @@ pub(super) fn render<'js>(
     let dest = *ids
         .last()
         .ok_or_else(|| error("Missing offline destination".into()))?;
-    for frame in (0..frames as usize).step_by(AUDIO_QUANTUM_FRAMES) {
-        let [left, right] = graph.render_quantum(dest, frame).map_err(error)?;
+    for (frame, block) in (0..frames as usize)
+        .step_by(AUDIO_QUANTUM_FRAMES)
+        .zip(graph.render_quanta(dest))
+    {
+        let [left, right] = block.map_err(error)?;
         write.call::<_, ()>((
             frame,
             TypedArray::new(ctx.clone(), left)?,

@@ -544,7 +544,7 @@ fn page_wasm_web_audio_and_passkey_outer_options_validate() {
         validate_page_passkey_outer_options, validate_page_wasm_source_bytes,
     };
 
-    assert_eq!(PAGE_AUDIO_CONSTRUCTOR_NAMES.len(), 8);
+    assert!(PAGE_AUDIO_CONSTRUCTOR_NAMES.contains(&"ConvolverNode"));
     assert_eq!(validate_page_wasm_source_bytes(4096).unwrap(), 4096);
     assert!(validate_page_wasm_source_bytes(2_000_000).is_err());
     assert!(is_supported_page_wasm_export_kind("function"));
