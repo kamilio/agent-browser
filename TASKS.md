@@ -766,6 +766,13 @@
   were −2 ms for explicit grids, −5 ms for shorthand grids and −2 ms for flex.
   All 67 offline media, two Zoom shell and 11 viewport tests passed. Removing one
   longhand from inline `grid: var(--tracks)` can still reapply the deleted track.
+  Grid line placement (`bd988fa2`): 2,083/2,728 on the 235 grid pages (+189,
+  no losses); the ten placement pages rose from 29 to 359/362. The three misses
+  use container-relative or sibling-dependent CSS math. All 882 image comparisons
+  kept their previous result. In 15 paired runs of 1,200 edits plus layout, numeric
+  placement and shorthand edits improved by 2.8 and 3.4 ms; named placement and
+  flex differed by +0.4 and −0.1 ms. The 67 offline media, two Zoom shell and
+  11 viewport tests passed. Grid self-alignment still fails 48/72 assertions.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
