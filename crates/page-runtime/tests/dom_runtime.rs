@@ -3946,6 +3946,10 @@ fn float_sample_writes_preserve_coercion_resize_and_rounding() {
         if (calls !== 1 || samples[1] !== 0) throw Error('stored after shrink');
         samples[1] = { valueOf() { ab.transfer(); return -1; } };
         if (samples.length || samples[1] !== undefined) throw Error('detached store');
+        const frozen = new Float32Array(new Float32Array([17]).buffer.transferToImmutable());
+        frozen[0] = 0.5;
+        frozen[0] = { valueOf() { calls++; return 3; } };
+        if (frozen[0] !== 17 || calls !== 2) throw Error('immutable store');
     "#).unwrap();
 }
 

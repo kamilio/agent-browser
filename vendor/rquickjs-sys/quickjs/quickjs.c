@@ -20564,21 +20564,17 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                     idx = JS_VALUE_GET_INT(sp[-2]);
                     if (likely(JS_VALUE_GET_TAG(sp[-3]) == JS_TAG_OBJECT)) {
                         p = JS_VALUE_GET_OBJ(sp[-3]);
-                        if (likely(p->class_id == JS_CLASS_ARRAY &&
-                                   idx < (uint32_t)p->u.array.count)) {
-                            set_value(ctx, &p->u.array.u.values[idx], val);
-                            JS_FreeValue(ctx, sp[-3]);
-                            sp -= 3;
-                            BREAK;
-                        }
-                        /* Numeric PCM samples cannot run user code during conversion.
-                           Leave coercion, detached views and immutable buffers to the
-                           ordinary integer-indexed property path. */
-                        if (p->class_id == JS_CLASS_FLOAT32_ARRAY &&
-                            idx < (uint32_t)p->u.array.count && JS_IsNumber(val) &&
-                            !typed_array_is_immutable(p)) {
-                            p->u.array.u.float_ptr[idx] = JS_VALUE_GET_TAG(val) == JS_TAG_INT
-                                ? (double)JS_VALUE_GET_INT(val) : JS_VALUE_GET_FLOAT64(val);
+                        if (p->fast_array && idx < p->u.array.count) {
+                            if (p->class_id == JS_CLASS_ARRAY) {
+                                set_value(ctx, &p->u.array.u.values[idx], val);
+                            } else if (p->class_id == JS_CLASS_FLOAT32_ARRAY) {
+                                double sample;
+                                if (!js_arith_to_float64(val, &sample) || typed_array_is_immutable(p))
+                                    goto put_array_slow;
+                                p->u.array.u.float_ptr[idx] = sample;
+                            } else {
+                                goto put_array_slow;
+                            }
                             JS_FreeValue(ctx, sp[-3]);
                             sp -= 3;
                             BREAK;
@@ -20607,6 +20603,7 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                         }
                     }
                 }
+            put_array_slow:
                 sf->cur_pc = pc;
                 ret = JS_SetPropertyValue(ctx, sp[-3], sp[-2], sp[-1], JS_PROP_THROW_STRICT);
                 JS_FreeValue(ctx, sp[-3]);
