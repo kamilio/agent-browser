@@ -281,7 +281,7 @@ pub(crate) fn flow_value(raw: &str) -> Option<&'static str> {
     }
 }
 
-fn wide(v: &str) -> bool {
+pub(crate) fn wide(v: &str) -> bool {
     ["initial", "inherit", "unset", "revert", "revert-layer"]
         .iter()
         .any(|k| v.eq_ignore_ascii_case(k))
@@ -361,14 +361,21 @@ fn flow_axis(raw: &str, column: bool) -> Option<(String, String)> {
     ))
 }
 
+pub(crate) fn grid_sides(name: &str) -> Option<&'static [&'static str]> {
+    match name {
+        "grid" => Some(&GRID_PROPERTIES),
+        "grid-template" => Some(&GRID_PROPERTIES[..3]),
+        _ => crate::grid_line::sides(name),
+    }
+}
+
 pub fn grid_components(name: &str, raw: &str) -> Option<Vec<String>> {
-    let n = match name {
-        "grid" => 6,
-        "grid-template" => 3,
-        _ => return None,
-    };
+    let n = grid_sides(name)?.len();
     if wide(raw) {
         return Some(vec![raw.to_ascii_lowercase(); n]);
+    }
+    if matches!(n, 2 | 4) {
+        return crate::grid_line::components(raw, n);
     }
     let mut v = ["none", "none", "none", "auto", "auto", "row"].map(String::from);
     if !raw.eq_ignore_ascii_case("none") {
@@ -461,11 +468,14 @@ pub fn grid_components(name: &str, raw: &str) -> Option<Vec<String>> {
 }
 
 pub fn serialize_grid(v: &[String]) -> Option<String> {
-    if v.len() != 3 && v.len() != 6 {
+    if !matches!(v.len(), 2 | 3 | 4 | 6) {
         return None;
     }
     if v.iter().any(|s| wide(s)) {
         return v.iter().all(|s| s == &v[0]).then(|| v[0].clone());
+    }
+    if matches!(v.len(), 2 | 4) {
+        return Some(crate::grid_line::serialize(v));
     }
     if v.len() == 6 && (v[3] != "auto" || v[4] != "auto" || v[5] != "row") {
         let column = flow_value(&v[5])?.starts_with("column");

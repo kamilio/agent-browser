@@ -627,6 +627,7 @@ impl ComputedStyle {
             "min-height" if self.min_height > 0.0 => format!("{}px", self.min_height),
             "accent-color" | "cursor" | "min-width" | "min-height" | "z-index" | "pointer-events"
             | "top" | "right" | "bottom" | "left" | "text-underline-offset" => "auto".into(),
+            "grid-row-start" | "grid-row-end" | "grid-column-start" | "grid-column-end" => "auto".into(),
             "grid-auto-flow" => "row".into(),
             "caret-color" | "outline-color" => self.color.clone(),
             "row-gap" | "column-gap" | "grid-lanes-direction" | "fit-tolerance" => "normal".into(),
@@ -1412,10 +1413,10 @@ fn parse_declaration_list(decl_text: &str, expand_grid: bool) -> Vec<(String, St
             {
                 return;
             }
-            if matches!(prop.as_str(), "grid" | "grid-template") {
+            if let Some(keys) = crate::grid_template::grid_sides(&prop) {
                 if let Some(values) = crate::grid_components(&prop, raw) {
                     if expand_grid {
-                        out.extend(crate::grid_template::GRID_PROPERTIES.into_iter().zip(values)
+                        out.extend(keys.iter().copied().zip(values)
                             .map(|(name, value)| (name.into(), value, important.is_some())));
                     } else if let Some(value) = crate::serialize_grid(&values) {
                         out.push((prop, value, important.is_some()));
@@ -1424,7 +1425,12 @@ fn parse_declaration_list(decl_text: &str, expand_grid: bool) -> Vec<(String, St
                 }
                 if !crate::supports_css_value(&prop, raw) { return; }
             }
-            let value = if prop == "grid-auto-flow" {
+            let value = if matches!(prop.as_str(), "grid-row-start" | "grid-column-start" | "grid-row-end" | "grid-column-end") {
+                if let Some(line) = crate::grid_line::value(raw,false) { line }
+                else if crate::grid_template::wide(raw) {raw.to_ascii_lowercase()}
+                else if raw.contains('(') && crate::supports_css_value(&prop,raw) {raw.to_owned()}
+                else {return;}
+            } else if prop == "grid-auto-flow" {
                 if let Some(flow) = crate::grid_template::flow_value(raw) { flow.into() }
                 else if crate::supports_css_value(&prop, raw) { if raw.contains('(') { raw.into() } else { raw.to_ascii_lowercase() } }
                 else { return; }
@@ -1953,29 +1959,17 @@ fn cascade_declarations(
                 return;
             }
         }
-        if matches!(prop, "grid" | "grid-template" | "grid-area" | "grid-column" | "grid-row") {
-            let substituted;
-            let value = if val.contains("var(") {
-                substituted = resolve_css_variables(val, style.properties.custom());
-                substituted.as_str()
-            } else { val };
-            let mut apply = |key: &'static str, value: &str| {
+        if let Some(keys) = crate::grid_template::grid_sides(prop) {
+            // Only pending variable shorthands reach the cascade unexpanded.
+            let value = resolve_css_variables(val, style.properties.custom());
+            let parts = crate::grid_components(prop, value.trim());
+            for (i, &key) in keys.iter().enumerate() {
                 if important || !important_props.contains(key) {
                     if important { important_props.insert(key); }
-                    apply_declaration_with_viewport(style, parent_style, key, value, viewport_w, viewport_h);
+                    apply_declaration_with_viewport(style, parent_style, key, parts.as_ref().map_or("unset", |v| &v[i]), viewport_w, viewport_h);
                 }
-            };
-            if matches!(prop, "grid" | "grid-template") {
-                // Only pending variable shorthands reach the cascade unexpanded.
-                let parts = crate::grid_components(prop, value.trim());
-                let n = if prop == "grid" { 6 } else { 3 };
-                for (i, key) in crate::grid_template::GRID_PROPERTIES[..n].iter().enumerate() {
-                    apply(key, parts.as_ref().map_or("unset", |v| v[i].as_str()));
-                }
-                return;
-            } else if let Some(parts) = crate::grid_declaration_parts(prop, value) {
-                for (key, part) in parts { apply(key, part); }
             }
+            return;
         }
         if prop == "text-decoration" {
             let resolved;
@@ -2406,6 +2400,18 @@ fn apply_declaration_with_viewport(
         apply_declaration_with_viewport(style, None, prop, &value, viewport_w, viewport_h);
         return;
     }
+    if matches!(prop, "grid-row-start" | "grid-row-end" | "grid-column-start" | "grid-column-end") {
+        let line = if val.eq_ignore_ascii_case("inherit") {
+            parent_style.map_or_else(|| "auto".into(), |p| p.get_property_value(prop))
+        } else if crate::grid_template::wide(val) {
+            "auto".into()
+        } else if raw_val.contains('(') {
+            crate::grid_line::value(val,true).unwrap_or_else(|| "auto".into())
+        } else {val.to_owned()};
+        style.properties.grid_placement = true;
+        style.properties.insert(prop.into(),line);
+        return;
+    }
     if prop == "grid-auto-flow" && raw_val.contains("var(") {
         style.properties.insert(prop.into(), crate::grid_template::flow_value(val).unwrap_or("row").into());
         return;
@@ -2440,7 +2446,6 @@ fn apply_declaration_with_viewport(
     if matches!(prop, "contain" | "container-type") { style.properties.size_containment = true; }
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {
-        "grid-column-start" | "grid-column-end" | "grid-row-start" | "grid-row-end" => { style.properties.grid_placement = true; }
         "display" => {
             if let Some(d) = Display::parse(val) {
                 style.display = d;

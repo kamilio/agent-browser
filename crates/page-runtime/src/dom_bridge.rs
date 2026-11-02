@@ -2747,6 +2747,9 @@ pub fn install_dom_bindings<'js>(
             },
         )?,
     )?;
+    host.set("normalizeGrid", Function::new(ctx.clone(), |name: String, value: String| {
+        agent_browser_layout::serialize_grid(&agent_browser_layout::grid_components(&name, &value)?)
+    })?)?;
     host.set("serializeGrid", Function::new(ctx.clone(), |v: Vec<String>| agent_browser_layout::serialize_grid(&v))?)?;
     host.set(
         "spacingComponents",

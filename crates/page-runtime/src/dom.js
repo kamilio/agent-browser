@@ -1415,10 +1415,13 @@
     };
     const gridTemplateSides = ['grid-template-rows', 'grid-template-columns', 'grid-template-areas'];
     const gridAllSides = [...gridTemplateSides, 'grid-auto-rows', 'grid-auto-columns', 'grid-auto-flow'];
-    const gridSides = name => name === 'grid' ? gridAllSides : gridTemplateSides;
+    const gridAreaSides = ['grid-row-start', 'grid-column-start', 'grid-row-end', 'grid-column-end'];
+    const gridSets = {__proto__: null, grid: gridAllSides, 'grid-template': gridTemplateSides,
+        'grid-area': gridAreaSides, 'grid-row': [gridAreaSides[0], gridAreaSides[2]],
+        'grid-column': [gridAreaSides[1], gridAreaSides[3]]};
     function gridValue(map, name) {
         if (map[name] !== undefined) return map[name];
-        const keys = gridSides(name);
+        const keys = gridSets[name];
         const first = map.get(keys[0]);
         if (!first || !keys.every(k => map.get(k)?.priority === first.priority)) return map[name] = '';
         const entries = keys.map(k => map.get(k));
@@ -1428,7 +1431,7 @@
         return map[name] = host.serializeGrid(entries.map(e => e.value)) ?? '';
     }
     function setDeclaration(map, name, value, priority, parsing) {
-        if (name === 'grid' || name === 'grid-template') {
+        if (gridSets[name]) {
             // Static shorthands from declaration lists have already been expanded by the parser.
             if (!parsing) {
                 if (!host.supportsStyleValue(name, value)) return false;
@@ -1447,12 +1450,12 @@
             }
             const pending = {name, value, priority};
             map.hasPendingGrid = true;
-            for (const key of gridSides(name)) {
+            for (const key of gridSets[name]) {
                 if (!parsing || priority || !map.get(key)?.priority) map.set(key, {value: '', priority, pending});
             }
             return true;
         }
-        if (!parsing && (name === 'grid-auto-flow' || name === 'grid-template-areas' || name === 'opacity' || name === 'grid-lanes-direction' || name === 'fit-tolerance' || name === 'content-visibility' || name === 'contain-intrinsic-inline-size' || name === 'contain-intrinsic-block-size')) {
+        if (!parsing && (gridAreaSides.includes(name) || name === 'grid-auto-flow' || name === 'grid-template-areas' || name === 'opacity' || name === 'grid-lanes-direction' || name === 'fit-tolerance' || name === 'content-visibility' || name === 'contain-intrinsic-inline-size' || name === 'contain-intrinsic-block-size')) {
             if (!host.supportsStyleValue(name, value)) return false;
             value = host.parseDeclarations(name + ':' + value)[0]?.[1];
             if (!value) return false;
@@ -1627,8 +1630,8 @@
             if (prop === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
                 return 'none';
             }
-            if (prop === 'grid' || prop === 'grid-template')
-                return host.serializeGrid(gridSides(prop).map(k => this.getPropertyValue(k))) ?? '';
+            if (gridSets[prop])
+                return host.serializeGrid(gridSets[prop].map(k => this.getPropertyValue(k))) ?? '';
             let val;
             if (prop === 'grid-template-columns' && id && !this.pseudo) {
                 const rev = host.treeRevision();
@@ -1691,13 +1694,13 @@
             if (map.hasPendingGrid) {
                 const pending = new Set();
                 for (const entry of map.values()) if (entry.pending) pending.add(entry.pending);
-                for (const p of [...pending].sort((a,b) => gridSides(b.name).length - gridSides(a.name).length)) {
+                for (const p of [...pending].sort((a,b) => gridSets[b.name].length - gridSets[a.name].length)) {
                     if (text) text += ' ';
                     text += `${p.name}: ${p.value}${p.priority ? ' !important' : ''};`;
                 }
             }
             for (const [k, entry] of map) {
-                if (entry.pending || emittedGrid?.includes(k)) continue;
+                if (entry.pending || emittedGrid?.includes(k) || emitted?.has(k)) continue;
                 const name = spacingOwner[k];
                 if (name && emitted?.has(name)) continue;
                 let key = k, value = entry.value;
@@ -1706,7 +1709,17 @@
                         const v = gridValue(map, shorthand);
                         if (!v) continue;
                         key = shorthand; value = v;
-                        emittedGrid = gridSides(key);
+                        emittedGrid = gridSets[key];
+                        break;
+                    }
+                }
+                if (gridAreaSides.includes(k)) {
+                    for (const shorthand of ['grid-area', k.startsWith('grid-row-') ? 'grid-row' : 'grid-column']) {
+                        const v = gridValue(map, shorthand);
+                        if (!v) continue;
+                        key = shorthand; value = v;
+                        emitted ??= new Set();
+                        for (const side of gridSets[key]) emitted.add(side);
                         break;
                     }
                 }
@@ -1762,13 +1775,13 @@
             getPropertyValue(prop) {
                 const map = readMap();
                 const entry = map.get(prop);
-                if (prop === 'grid' || prop === 'grid-template') return gridValue(map, prop);
+                if (gridSets[prop]) return gridValue(map, prop);
                 return spacingSides[prop] ? spacingValue(map, prop) : entry?.value ?? '';
             },
             getPropertyPriority(prop) {
                 const map = readMap();
                 const entry = map.get(prop);
-                const sides = prop === 'grid' || prop === 'grid-template' ? gridSides(prop) : spacingSides[prop];
+                const sides = gridSets[prop] || spacingSides[prop];
                 if (sides) return sides.every(k => (map.get(k) ?? entry)?.priority === 'important') ? 'important' : '';
                 return (entry ?? map.get(spacingOwner[prop]))?.priority ?? '';
             },
@@ -1777,12 +1790,14 @@
                 const v = raw.trim();
                 priority = String(priority ?? '').toLowerCase();
                 // Replacing the last edited shorthand does not change its position or neighboring declarations.
-                if (spacingSides[k] && v && (!priority || priority === 'important') && !deferredSpacing.test(v)) {
+                if ((spacingSides[k] || gridSets[k]) && v && (!priority || priority === 'important') && !deferredSpacing.test(v)) {
                     const text = element.getAttribute('style') || '';
                     if (!text || (packed === k && text === cachedText)) {
-                        const parts = host.spacingComponents(k, v);
-                        if (!parts) return;
-                        const decl = `${k}: ${compressSpacing(parts)}${priority ? ' !important' : ''};`;
+                        if (gridSets[k] && !host.supportsStyleValue(k, v)) return;
+                        const parts = spacingSides[k] && host.spacingComponents(k, v);
+                        const normalized = gridSets[k] ? host.normalizeGrid(k, v) : parts && compressSpacing(parts);
+                        if (!normalized) return;
+                        const decl = `${k}: ${normalized}${priority ? ' !important' : ''};`;
                         const start = text ? packedStart : 0;
                         const next = text ? text.slice(0, start) + decl + text.slice(packedEnd) : decl;
                         if (text !== next) {
@@ -1794,14 +1809,16 @@
                     }
                 }
                 const map = readMap();
-                if (k.startsWith('grid')) map.grid = map['grid-template'] = undefined;
+                if (k.startsWith('grid')) {
+                    for (const name of Object.keys(gridSets)) map[name] = undefined;
+                }
                 if (v && !sizeGroups[k]) {
                     const prev = map.get(k);
                     if (prev?.value === v && prev.priority === priority) return;
                 }
                 if (!raw) {
                     let changed = map.delete(k);
-                    if (k === 'grid' || k === 'grid-template') for (const side of gridSides(k)) changed = map.delete(side) || changed;
+                    if (gridSets[k]) for (const side of gridSets[k]) changed = map.delete(side) || changed;
                     if (spacingSides[k]) for (const side of spacingSides[k]) changed = map.delete(side) || changed;
                     if (!changed) return;
                 } else {
@@ -1809,14 +1826,16 @@
                     if (/[;:]/.test(k) || (/[;!]/.test(v) && !host.cssSupports(k, v))) return;
                     if (!(spacingSides[k] || spacingOwner[k] ? setSpacing : setDeclaration)(map, k, v, priority, false)) return;
                 }
-                writeMap(map, spacingSides[k] && k);
+                writeMap(map, (spacingSides[k] || (gridSets[k] && !map.hasPendingGrid)) && k);
             },
             removeProperty(k) {
                 const map = readMap();
                 const prev = this.getPropertyValue(k);
-                if (k.startsWith('grid')) map.grid = map['grid-template'] = undefined;
+                if (k.startsWith('grid')) {
+                    for (const name of Object.keys(gridSets)) map[name] = undefined;
+                }
                 let changed = map.delete(k);
-                if (k === 'grid' || k === 'grid-template') for (const side of gridSides(k)) changed = map.delete(side) || changed;
+                if (gridSets[k]) for (const side of gridSets[k]) changed = map.delete(side) || changed;
                 if (spacingSides[k]) for (const side of spacingSides[k]) changed = map.delete(side) || changed;
                 if (changed) writeMap(map);
                 return prev;

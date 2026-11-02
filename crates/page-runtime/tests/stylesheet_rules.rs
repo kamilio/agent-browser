@@ -455,3 +455,33 @@ fn grid_shorthand_areas_place_items_and_template_edits_keep_implicit_tracks() {
         if (c.gridAutoRows !== 'auto' || c.gridTemplateAreas !== 'none') throw Error('invalid substitution');
     "#, "grid-shorthand.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn grid_line_edits_preserve_priorities_and_place_escaped_lines() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<style>#g{display:grid;grid-template-columns:10px [\31st] 20px 30px;grid-template-rows:25px}i{grid-column:2;grid-column:0 / 3}</style><div id=g><i></i></div>"#,
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const g = document.querySelector('#g'), i = g.firstElementChild, s = i.style, c = getComputedStyle(i);
+        const check = (ok, label) => {if (!ok) throw Error(label)};
+        check(c.gridColumn === '2', 'invalid rule masked a valid column');
+        s.gridColumn = '\\31 st / span 2';
+        s.gridColumn = '2 span name / 4';
+        check(s.gridColumn === '\\31 st / span 2', 'invalid setter replaced escaped start');
+        const box = i.getBoundingClientRect();
+        check(box.x - g.getBoundingClientRect().x === 10 && box.width === 50, 'escaped column geometry');
+        s.cssText = 'grid-row-start: 2 !important; grid-area: a / b / c / d';
+        check(!s.gridArea && s.gridRowStart === '2' && s.gridColumn === 'b / d', 'mixed priorities');
+        s.gridRow = 'span 2 / 4';
+        check(s.gridArea === 'span 2 / b / 4 / d', 'stale area shorthand');
+        s.removeProperty('grid-column');
+        check(s.length === 2 && !s.gridArea && s.gridRow === 'span 2 / 4', 'overlapping shorthand removal');
+        s.setProperty('--line','word +2');
+        s.gridRowStart = 'var(--line)';
+        check(c.gridRowStart === '2 word', 'substituted occurrence');
+        s.setProperty('--line','span -4');
+        check(c.gridRowStart === 'auto', 'invalid substitution');
+    "#, "grid-line-placement.js", Duration::from_secs(2)).unwrap();
+}

@@ -2,6 +2,7 @@ mod color_mix;
 pub mod font_face;
 mod relative_color;
 mod flex_layout;
+mod grid_line;
 mod grid_template;
 pub use grid_template::{grid_components, serialize_grid};
 mod translation;
@@ -2345,7 +2346,8 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
             spacing_components(name, val).is_some(),
         "grid-template-columns" | "grid-template-rows" | "grid-auto-columns" | "grid-auto-rows" =>
             grid_template::valid(canonical, val),
-        "grid" | "grid-template" => grid_components(canonical, value.trim()).is_some(),
+        "grid-row-start" | "grid-row-end" | "grid-column-start" | "grid-column-end" => grid_line::value(value.trim(), false).is_some(),
+        "grid-area" | "grid-column" | "grid-row" | "grid" | "grid-template" => grid_components(canonical, value.trim()).is_some(),
         "grid-auto-flow" => grid_template::flow_value(val).is_some(),
         "grid-template-areas" => val == "none" || grid_template::areas(value.trim(), |_, _, _| {}).is_some(),
         "grid-lanes-direction" => style::lane_direction(val).is_some(),
@@ -2414,7 +2416,11 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "grid-auto-columns",
     "grid-auto-flow",
     "grid-auto-rows",
+    "grid-column-end",
+    "grid-column-start",
     "grid-lanes-direction",
+    "grid-row-end",
+    "grid-row-start",
     "grid-template-areas",
     "grid-template-columns",
     "grid-template-rows",
@@ -2483,6 +2489,9 @@ pub const CSS_SHORTHANDS: &[&str] = &[
     "flex-flow",
     "gap",
     "grid",
+    "grid-area",
+    "grid-column",
+    "grid-row",
     "grid-template",
     "list-style",
     "margin",
@@ -3189,53 +3198,8 @@ pub fn is_grid_display(value: &str) -> bool {
 
 /// Expands `grid-row`, `grid-column`, or `grid-area` placement shorthands (`src/css-grid.ts` `parseGridDeclarations`).
 pub fn parse_grid_declarations(property: &str, value: &str) -> Option<Vec<(&'static str, String)>> {
-    Some(
-        grid_declaration_parts(&property.trim().to_ascii_lowercase(), value)?
-            .map(|(k, v)| (k, v.to_owned()))
-            .collect(),
-    )
-}
-
-// Stylesheets already have canonical property names. Borrow their grid lines
-// while cascading so no intermediate strings are needed for each grid item.
-fn grid_declaration_parts<'a>(
-    property: &str,
-    value: &'a str,
-) -> Option<impl Iterator<Item = (&'static str, &'a str)>> {
-    let names: &[_] = match property {
-        "grid-row" => &["grid-row-start", "grid-row-end"],
-        "grid-column" => &["grid-column-start", "grid-column-end"],
-        "grid-area" => &[
-            "grid-row-start",
-            "grid-column-start",
-            "grid-row-end",
-            "grid-column-end",
-        ],
-        _ => return None,
-    };
-    let mut parts = ["auto"; 4];
-    let mut groups = value.split('/');
-    let fallback = |v: &'a str| {
-        if !v.contains(' ')
-            && v.parse::<i32>().is_err()
-            && !matches!(v, "span" | "initial" | "inherit" | "unset" | "revert")
-        {
-            v
-        } else {
-            "auto"
-        }
-    };
-    for i in 0..names.len() {
-        parts[i] = match groups.next() {
-            Some(v) if !v.trim().is_empty() => v.trim(),
-            Some(_) => return None,
-            None => fallback(parts[usize::from(i == 3)]),
-        };
-    }
-    if groups.next().is_some() {
-        return None;
-    }
-    Some(names.iter().copied().zip(parts))
+    let prop = property.trim().to_ascii_lowercase();
+    Some(grid_line::sides(&prop)?.iter().copied().zip(grid_components(&prop,value.trim())?).collect())
 }
 
 fn is_valid_css_color(lower: &str) -> bool {

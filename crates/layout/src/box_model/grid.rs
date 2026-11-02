@@ -735,47 +735,76 @@ pub(super) fn placement(
     } else {
         (get("grid-column-start"), get("grid-column-end"))
     };
-    if b == "auto" {
+    let bound = GRID_TRACK_MAX_TRACKS as isize;
+    let numbered_span = |line: &str| {
+        line.strip_prefix("span ")?
+            .parse::<isize>()
+            .ok()
+            .map(|n| n.clamp(1, bound) as usize)
+    };
+    let end_span = if b == "auto" {
+        Some(1)
+    } else {
+        numbered_span(b)
+    };
+    if let Some(span) = end_span {
         if a == "auto" {
-            return (None, 1);
+            return (None, span);
         }
         if let Ok(n) = a.parse::<isize>() {
-            let n = n.clamp(
-                -(GRID_TRACK_MAX_TRACKS as isize),
-                GRID_TRACK_MAX_TRACKS as isize,
-            );
+            let n = n.clamp(-bound, bound);
             return (
                 (n != 0).then_some(if n > 0 {
                     n - 1
                 } else {
                     explicit as isize + 1 + n
                 }),
-                1,
+                span,
             );
         }
-        if let Some(n) = a
-            .strip_prefix("span ")
-            .and_then(|v| v.parse::<isize>().ok())
+        if b == "auto"
+            && let Some(span) = numbered_span(a)
         {
-            return (None, n.clamp(1, GRID_TRACK_MAX_TRACKS as isize) as usize);
+            return (None, span);
         }
     }
-    let bound = GRID_TRACK_MAX_TRACKS as isize;
-    fn parse(v: &str, bound: isize) -> (bool, Option<isize>, Option<&str>) {
-        let (mut span, mut num, mut name) = (false, None, None);
-        for word in v.split_ascii_whitespace() {
-            if word.eq_ignore_ascii_case("auto") {
-                return (false, None, None);
-            }
-            if word.eq_ignore_ascii_case("span") {
-                span = true;
-            } else if let Ok(n) = word.parse::<isize>() {
-                num = Some(n.clamp(-bound, bound));
-            } else {
-                name = Some(word);
-            }
+    fn parse(v: &str, bound: isize) -> (bool, Option<isize>, Option<std::borrow::Cow<'_, str>>) {
+        if v == "auto" {
+            return (false, None, None);
         }
-        (span, num, name)
+        let span = v.strip_prefix("span ");
+        let rest = span.unwrap_or(v);
+        let (first, tail) = rest.split_once(' ').unwrap_or((rest, ""));
+        let num = first.parse::<isize>().ok().map(|n| n.clamp(-bound, bound));
+        let name = if num.is_some() { tail } else { rest };
+        let name = if name.is_empty() {
+            None
+        } else if name.contains('\\') {
+            cssparser::Parser::new(name)
+                .expect_ident()
+                .ok()
+                .map(|v| std::borrow::Cow::Owned(v.to_string()))
+        } else {
+            Some(std::borrow::Cow::Borrowed(name))
+        };
+        (span.is_some(), num, name)
+    }
+    fn has_name(set: &str, name: &str, suffix: &str) -> bool {
+        let matches = |word: &str| word.strip_suffix(suffix) == Some(name);
+        if matches(set) {
+            return true;
+        }
+        if set.contains('\\') {
+            let mut p = cssparser::Parser::new(set);
+            while let Ok(word) = p.expect_ident() {
+                if matches(word) {
+                    return true;
+                }
+            }
+            false
+        } else {
+            set.split_ascii_whitespace().any(matches)
+        }
     }
     fn search(
         names: &[(usize, std::sync::Arc<str>)],
@@ -790,7 +819,7 @@ pub(super) fn placement(
             let pos = entry.0 as isize;
             if (if n < 0 { pos < origin } else { pos > origin })
                 && prior != Some(pos)
-                && entry.1.split_ascii_whitespace().any(|v| v == name)
+                && has_name(&entry.1, name, "")
             {
                 prior = Some(pos);
                 left -= 1;
@@ -820,10 +849,7 @@ pub(super) fn placement(
         }
         if let Some(name) = name {
             if num.is_none()
-                && let Some((idx, _)) = names.iter().find(|(_, set)| {
-                    set.split_ascii_whitespace()
-                        .any(|v| v.strip_suffix(side) == Some(name))
-                })
+                && let Some((idx, _)) = names.iter().find(|(_, set)| has_name(set, name, side))
             {
                 return Some(*idx as isize);
             }
@@ -839,8 +865,14 @@ pub(super) fn placement(
         let n = num?;
         (n != 0).then_some(if n > 0 { n - 1 } else { last + 1 + n })
     };
-    let a = parse(a, bound);
-    let b = parse(b, bound);
+    let (span_a, num_a, name_a) = parse(a, bound);
+    let a = (span_a, num_a, name_a.as_deref());
+    let i = line(a, "-start");
+    if !span_a && let Some(span) = end_span {
+        return (i, span);
+    }
+    let (span_b, num_b, name_b) = parse(b, bound);
+    let b = (span_b, num_b, name_b.as_deref());
     let span = |(is_span, num, name): (bool, Option<isize>, Option<&str>),
                 anchor: Option<isize>,
                 dir: isize| {
@@ -857,7 +889,6 @@ pub(super) fn placement(
             n as usize
         }
     };
-    let i = line(a, "-start");
     let j = line(b, "-end");
     match (i, j) {
         (Some(i), Some(j)) => (
