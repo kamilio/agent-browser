@@ -667,6 +667,13 @@
   In 20 paired release runs, 1,000 scroll measurements fell 59→5 ms, 120 gallery
   layouts took 124→123 ms, and 90 fresh video captures/draws held at 11 ms.
   Sixty clipped gallery paints took 6.38→5.71 ms. All 66 offline Zoom checks passed.
+  At `77c9d479` and `3589187f`, flex columns distribute space before laying
+  out descendants. Across 118 pinned flexbox/CSSOM pages, passes rose from
+  666 to 1,021 of 1,736, none lost; negative-margin scroll sizes passed 200/200.
+  In 20 paired release runs, inline gallery/roster/nested resizes improved by
+  16/23/27 ms per batch. Full-cascade resizes improved by 2 ms each; with
+  translated tiles the paired changes were 0/−1/0 ms. Pointer dispatch and
+  fresh video capture/draw held at 5/11 ms. All 66 offline Zoom checks passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
