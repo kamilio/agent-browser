@@ -13,7 +13,7 @@ use agent_browser_media::ParticipantAudioStats;
 use agent_browser_net::{
     BrowserIdentity, CookieJar, HttpClient, HttpTransport, create_browser_identity,
 };
-use agent_browser_page_runtime::{Limits, PageRuntime, RuntimeError};
+use agent_browser_page_runtime::{INPUT_TARGET_SCRIPT, Limits, PageRuntime, RuntimeError};
 
 use std::collections::BTreeMap;
 
@@ -2534,7 +2534,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
     pub fn mouse_move(&mut self, x: f32, y: f32) -> Result<(), RuntimeError> {
         let script = format!(
             r#"(() => {{
-                const el = document.elementFromPoint({x}, {y}) || document.body;
+                const el = {INPUT_TARGET_SCRIPT}(document, {x}, {y}) || document.body;
                 for (const type of ['pointermove', 'mousemove']) {{
                     const ev = new Event(type, {{ bubbles: true, cancelable: true }});
                     ev.clientX = {x};

@@ -1334,7 +1334,7 @@ impl DocumentTree {
                     n.attribute_index_ns(None, attr)
                         .is_some_and(|i| self.attribute_unpaired_units(id, i) == units)
                 };
-                if !exact || self.form_tree_scope(id)? != (doc, false) {
+                if !exact || self.tree_scope(id)? != (doc, false) {
                     continue;
                 }
                 if !frame
@@ -3214,6 +3214,37 @@ impl DocumentTree {
         Ok(reactions)
     }
 
+    fn tree_scope(&self, mut id: NodeId) -> Result<(NodeId, bool), DomError> {
+        while let Some(parent) = self.parent_of(id)? {
+            if self.shadow_edges.get(&id) == Some(&parent) {
+                return Ok((parent, true));
+            }
+            id = parent;
+        }
+        Ok((id, false))
+    }
+
+    /// Retarget a hit outside the shadow roots visible to the querying document or root.
+    pub fn retarget_hit(&self, mut id: NodeId, scope_host: Option<NodeId>) -> NodeId {
+        if self.shadow_edges.is_empty() {
+            return id;
+        }
+        while let Ok((host, true)) = self.tree_scope(id) {
+            let mut scope = scope_host;
+            while let Some(current) = scope {
+                if current == host {
+                    return id;
+                }
+                scope = self
+                    .tree_scope(current)
+                    .ok()
+                    .and_then(|(parent, shadow)| shadow.then_some(parent));
+            }
+            id = host;
+        }
+        id
+    }
+
     pub fn is_shadow_child(&self, id: NodeId) -> bool {
         self.shadow_edges.contains_key(&id)
     }
@@ -4003,7 +4034,7 @@ impl DocumentTree {
     fn radio_group_member(&self, id: NodeId) -> impl Fn(&DocumentNode) -> bool {
         let radio = &self.nodes[&id];
         let name = radio.attribute_index_ns(None, "name");
-        let scope = self.form_tree_scope(id);
+        let scope = self.tree_scope(id);
         let owner = self.form_owner(id);
         move |other| {
             if other.id == id {
@@ -4017,7 +4048,7 @@ impl DocumentTree {
                 return false;
             };
             self.same_attribute_value(radio, i, other, j)
-                && self.form_tree_scope(other.id) == scope
+                && self.tree_scope(other.id) == scope
                 && self.form_owner(other.id) == owner
         }
     }

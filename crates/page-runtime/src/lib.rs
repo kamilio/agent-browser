@@ -238,6 +238,9 @@ mod abort_tests {
     }
 }
 
+/// JavaScript expression used by browser input dispatch to reach controls in shadow trees.
+pub const INPUT_TARGET_SCRIPT: &str = include_str!("input_target.js");
+
 /// A single-thread-owned page. Only its cancellation handle crosses threads.
 pub struct PageRuntime {
     engine: Option<Engine>,

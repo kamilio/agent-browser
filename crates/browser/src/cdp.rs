@@ -12,6 +12,7 @@ use agent_browser_net::{
     CookieJar, HttpClient, HttpResponse, IncomingHttpRequest, LiveHttpServer, LiveSocketTransport,
     LiveTcpWebSocket, RawHttpExchange, WebSocketOpcode, decode_client_frame, encode_server_frame,
 };
+use agent_browser_page_runtime::INPUT_TARGET_SCRIPT;
 
 use crate::session::BrowserSession;
 use crate::zoom::LiveWssWasmZoomMeetingEngine;
@@ -3602,12 +3603,12 @@ fn handle_cdp_ws_rpc(
                                 const mx = {x} + Number(globalThis.__visualViewportOffsetLeft || 0);
                                 const my = {y} + Number(globalThis.__visualViewportOffsetTop || 0);
                                 const captured = Array.from(document.querySelectorAll('*')).find(e => typeof e.hasPointerCapture === 'function' && e.hasPointerCapture(1));
-                                const hit = captured || document.elementFromPoint(mx, my) || document.body;
+                                const hit = captured || {INPUT_TARGET_SCRIPT}(document, mx, my) || document.body;
                                 if (!hit) return false;
                                 const mType = {mouse_type:?};
                                 if ((hit.tagName === "IFRAME" || hit.localName === "iframe") && typeof globalThis.__dispatchIframeMouseEvent === "function") {{
                                     const r = hit.getBoundingClientRect();
-                                    return globalThis.__dispatchIframeMouseEvent(hit, mType, mx - r.left, my - r.top, {buttons}, modProps, {click_count});
+                                    return globalThis.__dispatchIframeMouseEvent(hit, mType, mx - r.left - hit.clientLeft, my - r.top - hit.clientTop, {buttons}, modProps, {click_count});
                                 }}
                                 const el = hit.closest("button,input,textarea,select,a,summary,label,[role=button],[role=menuitem],[role=tab],[role=radio],[role=switch],[role=checkbox],[contenteditable]") || hit;
                                 if (mType === "mouseMoved") {{
@@ -3778,7 +3779,7 @@ fn handle_cdp_ws_rpc(
                                     const isFirst = activeMap.size === 0;
                                     const pointerId = pt.id + 2;
                                     globalThis.__lastTrustedPointerId = pointerId;
-                                    let hit = document.elementFromPoint(pt.x, pt.y) || document.body;
+                                    let hit = {INPUT_TARGET_SCRIPT}(document, pt.x, pt.y) || document.body;
                                     const el = hit.closest("button,input,textarea,select,a,summary,label,[role=button],[role=menuitem],[role=tab],[role=radio],[role=switch],[role=checkbox],[contenteditable]") || hit;
                                     const entry = {{ id: pt.id, pointerId, x: pt.x, y: pt.y, startX: pt.x, startY: pt.y, target: el, isPrimary: isFirst, moved: false }};
                                     activeMap.set(pt.id, entry);
@@ -3799,7 +3800,8 @@ fn handle_cdp_ws_rpc(
                                     const changedTouches = makeTouchList(started);
                                     const targetTouches = makeTouchList([...activeMap.values()].filter(c => c.target === primaryTgt));
                                     if (String(primaryTgt.tagName || '').toUpperCase() === 'IFRAME' && typeof globalThis.__dispatchIframeMouseEvent === 'function') {{
-                                        globalThis.__dispatchIframeMouseEvent(primaryTgt, 'touchstart', started[started.length - 1].x, started[started.length - 1].y, 1, {{}}, 1);
+                                        const r = primaryTgt.getBoundingClientRect();
+                                        globalThis.__dispatchIframeMouseEvent(primaryTgt, 'touchstart', started[started.length - 1].x - r.left - primaryTgt.clientLeft, started[started.length - 1].y - r.top - primaryTgt.clientTop, 1, {{}}, 1);
                                     }} else {{
                                         primaryTgt.dispatchEvent(new TouchEvent("touchstart", {{ touches, targetTouches, changedTouches, bubbles: true, cancelable: true, __trusted: true }}));
                                     }}
@@ -3809,7 +3811,7 @@ fn handle_cdp_ws_rpc(
                                 for (const pt of rawPts) {{
                                     let entry = activeMap.get(pt.id);
                                     if (!entry) {{
-                                        let hit = document.elementFromPoint(pt.x, pt.y) || document.body;
+                                        let hit = {INPUT_TARGET_SCRIPT}(document, pt.x, pt.y) || document.body;
                                         const el = hit.closest("button,input,textarea,select,a,summary,label,[role=button],[role=menuitem],[role=tab],[role=radio],[role=switch],[role=checkbox],[contenteditable]") || hit;
                                         entry = {{ id: pt.id, pointerId: pt.id + 2, x: pt.x, y: pt.y, startX: pt.x, startY: pt.y, target: el, isPrimary: activeMap.size === 0, moved: true }};
                                         activeMap.set(pt.id, entry);

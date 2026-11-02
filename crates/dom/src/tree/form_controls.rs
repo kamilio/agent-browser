@@ -19,16 +19,6 @@ impl DocumentTree {
                 || self.attribute_unpaired_units(a.id, i) == self.attribute_unpaired_units(b.id, j))
     }
 
-    pub(super) fn form_tree_scope(&self, mut id: NodeId) -> Result<(NodeId, bool), DomError> {
-        while let Some(parent) = self.parent_of(id)? {
-            if self.shadow_edges.get(&id) == Some(&parent) {
-                return Ok((parent, true));
-            }
-            id = parent;
-        }
-        Ok((id, false))
-    }
-
     fn walk_form_tree(
         &self,
         (root, shadow): (NodeId, bool),
@@ -69,7 +59,7 @@ impl DocumentTree {
         if form != parent && self.nearest_form(parent)? != Some(form) {
             let doc = self.node_document(form);
             if self.contains(doc, form)
-                && self.form_tree_scope(form)? == self.form_tree_scope(parent)?
+                && self.tree_scope(form)? == self.tree_scope(parent)?
             {
                 self.parser_form_owners.insert(control, form);
             }
@@ -119,7 +109,7 @@ impl DocumentTree {
         if node.attributes[target].1.is_empty() {
             return Ok(None);
         }
-        let first = self.walk_form_tree(self.form_tree_scope(label)?, |n, _| {
+        let first = self.walk_form_tree(self.tree_scope(label)?, |n, _| {
             n.attribute_index_ns(None, "id")
                 .is_some_and(|i| self.same_attribute_value(node, target, n, i))
         })?;
@@ -154,7 +144,7 @@ impl DocumentTree {
         {
             // Resolve duplicate IDs once for the whole list. Keep implicit and
             // explicit labels in tree order even when an explicit label comes first.
-            let scope = self.form_tree_scope(control)?;
+            let scope = self.tree_scope(control)?;
             let first = self.walk_form_tree(scope, |n, _| {
                 n.attribute_index_ns(None, "id")
                     .is_some_and(|i| self.same_attribute_value(node, id, n, i))
@@ -195,7 +185,7 @@ impl DocumentTree {
             if node.attributes[target].1.is_empty() {
                 return Ok(None);
             }
-            let (root, shadow) = self.form_tree_scope(id)?;
+            let (root, shadow) = self.tree_scope(id)?;
             let found = self.element_by_id_in(
                 root,
                 shadow,
@@ -239,7 +229,7 @@ impl DocumentTree {
     }
 
     pub fn in_same_tree(&self, a: NodeId, b: NodeId) -> Result<bool, DomError> {
-        Ok(self.form_tree_scope(a)? == self.form_tree_scope(b)?)
+        Ok(self.tree_scope(a)? == self.tree_scope(b)?)
     }
 
     fn associated_controls(
@@ -257,7 +247,7 @@ impl DocumentTree {
         });
         let parser = is_form && !self.parser_form_owners.is_empty();
         let scope = if name.is_some() || parser {
-            self.form_tree_scope(owner)?
+            self.tree_scope(owner)?
         } else {
             (owner, false)
         };
@@ -321,7 +311,7 @@ impl DocumentTree {
                 let n = &self.nodes[&id];
                 if belongs(n, None)
                     && !self.contains(owner, id)
-                    && self.form_tree_scope(id)? == scope
+                    && self.tree_scope(id)? == scope
                 {
                     controls.push(id);
                 }
@@ -334,7 +324,7 @@ impl DocumentTree {
                     && !(connected && n.input_attribute("form").is_some())
                     && belongs(n, None)
                     && !self.contains(owner, id)
-                    && self.form_tree_scope(id)? == scope
+                    && self.tree_scope(id)? == scope
                 {
                     controls.push(id);
                 }

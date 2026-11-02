@@ -10,7 +10,7 @@ use agent_browser_layout::{
     extract_heading_section_markdown, extract_visible_text_from_node, generate_playwright_locator,
     search_page_markdown_index,
 };
-use agent_browser_page_runtime::RuntimeError;
+use agent_browser_page_runtime::{INPUT_TARGET_SCRIPT, RuntimeError};
 
 use crate::session::{BrowserSession, BrowserStateSnapshot};
 
@@ -727,7 +727,7 @@ impl PlaywrightMouse {
     pub fn click(&self, x: f32, y: f32) -> Result<(), RuntimeError> {
         self.page.session.borrow_mut().mouse_move(x, y)?;
         let js = format!(
-            "(() => {{ const el = document.elementFromPoint({x}, {y}) || document.querySelector('button,a,input'); if (el && el.click) el.click(); }})()"
+            "(() => {{ const el = {INPUT_TARGET_SCRIPT}(document, {x}, {y}); if (el && el.click) el.click(); }})()"
         );
         self.page.session.borrow_mut().evaluate(&js)
     }

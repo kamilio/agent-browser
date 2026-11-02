@@ -109,3 +109,25 @@ fn playwright_resize_updates_layout_and_retained_media_queries() {
         "true"
     );
 }
+
+#[test]
+fn coordinate_input_reaches_controls_inside_closed_shadow_roots() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content("<div id='host'></div>").unwrap();
+    page.evaluate(
+        r#"
+        const root = host.attachShadow({mode:'closed'});
+        const button = document.createElement('button');
+        button.style.cssText = 'position:fixed;left:10px;top:10px;width:100px;height:40px';
+        root.appendChild(button);
+        let clicks = 0;
+        button.onclick = () => clicks++;
+        if (document.elementFromPoint(30,30) !== host || root.elementFromPoint(30,30) !== button)
+            throw Error('shadow hit was not scoped');
+    "#,
+    )
+    .unwrap();
+    page.mouse().click(30., 30.).unwrap();
+    page.mouse().click(-1., -1.).unwrap();
+    assert_eq!(page.evaluate("clicks").unwrap(), "1");
+}

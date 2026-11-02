@@ -858,14 +858,37 @@ fn pointer_moves_reach_a_nested_frame_window_once() {
         const outer = document.querySelector('iframe');
         const inner = outer.contentDocument.querySelector('iframe');
         const win = inner.contentWindow;
+        const r = inner.getBoundingClientRect();
         let moves = 0;
         win.addEventListener('pointermove', e => {
-            if (e.currentTarget === win && e.target === inner.contentDocument) moves++;
+            if (e.currentTarget === win && e.target === inner.contentDocument.documentElement) moves++;
         }, {once: true});
         for (let i = 0; i < 2; i++)
-            __dispatchIframeMouseEvent(outer, 'mouseMoved', 1, 1, 0, {}, 0);
+            __dispatchIframeMouseEvent(outer, 'mouseMoved', r.left + inner.clientLeft + 1, r.top + inner.clientTop + 1, 0, {}, 0);
         if (moves !== 1) throw Error('nested pointer listener fired ' + moves + ' times');
     "#, "frame-pointer.js", timeout).unwrap();
+}
+
+#[test]
+fn frame_input_hits_the_top_box_without_clicking_the_embedding_document() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::load_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<iframe style="width:250px;height:150px"></iframe>"#, "https://example.test/", None, timeout,
+    ).unwrap();
+    page.evaluate(r#"
+        const frame=document.querySelector('iframe'), doc=frame.contentDocument;
+        doc.body.innerHTML='<style>button,section{position:absolute;left:20px;top:20px;width:80px;height:40px} section{z-index:4}</style><button>behind</button><section></section>';
+        const events=[];
+        document.addEventListener('click',()=>events.push('embedder'));
+        doc.addEventListener('click',e=>events.push(e.target.localName));
+        const click=(x,y)=>__dispatchIframeMouseEvent(frame,'mouseReleased',x,y,0,{},1);
+        click(35,35);
+        doc.querySelector('section').style.pointerEvents='none';
+        click(35,35);
+        click(249,149);
+        if (click(251,151) || events.join(',')!=='section,button,html') throw Error('input targets: '+events);
+    "#, "frame-target.js", timeout).unwrap();
 }
 
 #[test]

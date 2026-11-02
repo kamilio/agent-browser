@@ -4,6 +4,7 @@ use std::time::Duration;
 use agent_browser_browsh::{BrowshColorMode, BrowshConfig};
 use agent_browser_layout::MarkdownRenderOptions;
 use agent_browser_net::ParsedUrl;
+use agent_browser_page_runtime::INPUT_TARGET_SCRIPT;
 
 use crate::cli::{Invocation, OptionValue};
 use crate::session::MultiTabBrowser;
@@ -1540,7 +1541,7 @@ Accept-Language: {}",
                 let session = browser.active_session_mut().map_err(|e| e.to_string())?;
                 session.mouse_move(x, y).map_err(|e| e.to_string())?;
                 let _ = session.evaluate(&format!(
-                    "(() => {{ const el = document.elementFromPoint({x}, {y}) || document.querySelector('button,a,input'); if (el && el.click) el.click(); }})()"
+                    "(() => {{ const el = {INPUT_TARGET_SCRIPT}(document, {x}, {y}); if (el && el.click) el.click(); }})()"
                 ));
                 Ok(if is_json {
                     format!(r#"{{"ok":true,"command":"click-at","x":{x},"y":{y}}}"#)

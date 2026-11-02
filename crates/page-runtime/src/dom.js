@@ -2410,6 +2410,16 @@
         if (typeChange) inputTypeChanged(el, oldValue, v);
         if (observed) globalThis.__notifyMutation('attributes', el, {attributeName: localName, attributeNamespace: ns, oldValue});
     }
+    function hitTest(root, x, y, all) {
+        x = +x;
+        if (!Number.isFinite(x)) throw new TypeError('Expected a finite x coordinate');
+        y = +y;
+        if (!Number.isFinite(y)) throw new TypeError('Expected a finite y coordinate');
+        const scope = root !== docObj && shadowHosts?.get(root);
+        const main = root === docObj || (scope && scope.ownerDocument === docObj);
+        return host.elementFromPoint((scope || root)[ID], x, y, main ? globalThis.__viewportScrollX || 0 : 0,
+            main ? globalThis.__viewportScrollY || 0 : 0, all);
+    }
     function elementClientRect(el, doc) {
         const box = host.getBoxRect(el[ID]);
         if (!box) return null;
@@ -2473,6 +2483,8 @@
             const hostEl = this;
             (shadowHosts ??= new WeakMap()).set(frag, hostEl);
             frag.host = hostEl;
+            frag.elementFromPoint = Document.prototype.elementFromPoint;
+            frag.elementsFromPoint = Document.prototype.elementsFromPoint;
             frag.mode = init.mode;
             frag.delegatesFocus = Boolean(init.delegatesFocus);
             frag.appendChild = function(child) {
@@ -5160,30 +5172,12 @@
             return event;
         }
         elementFromPoint(x, y) {
-            const cx = Number(x);
-            const cy = Number(y);
-            if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
-            if (this !== docObj) {
-                if (!streamForDocument(this)) return null;
-                return wrapNode(host.elementFromPoint(this[ID], cx, cy));
-            }
-            const sx = Number(globalThis.__viewportScrollX || 0);
-            const sy = Number(globalThis.__viewportScrollY || 0);
-            const hitScrolled = wrapNode(host.elementFromPoint(this[ID], cx + sx, cy + sy));
-            if (hitScrolled && hitScrolled.localName !== 'html' && hitScrolled.localName !== 'body') {
-                return hitScrolled;
-            }
-            const hitUnscrolled = wrapNode(host.elementFromPoint(this[ID], cx, cy));
-            return hitUnscrolled || hitScrolled;
+            if (arguments.length < 2) throw new TypeError('Expected two coordinates');
+            return wrapNode(hitTest(this, x, y, false));
         }
         elementsFromPoint(x, y) {
-            const out = [];
-            let cur = this.elementFromPoint(x, y);
-            while (cur && cur.nodeType === 1) {
-                out.push(cur);
-                cur = cur.parentElement;
-            }
-            return out;
+            if (arguments.length < 2) throw new TypeError('Expected two coordinates');
+            return hitTest(this, x, y, true).map(id => wrapNode(id));
         }
         importNode(node, deep = false) {
             if (!(node instanceof Node)) throw new TypeError('Expected a Node');

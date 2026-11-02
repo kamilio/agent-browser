@@ -6913,6 +6913,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             try { globalThis.__ensureIframeLoaded(f); } catch (_) {}
         }
     };
+    const frameInputTarget = "#, include_str!("input_target.js"), r#";
     globalThis.__dispatchIframeMouseEvent = function(iframeEl, mType, localX, localY, buttons, modProps, clickCount, parentBaseUrl) {
         if (typeof mType === 'number' && typeof localY === 'string') {
             const origX = mType;
@@ -6926,35 +6927,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const state = globalThis.__ensureIframeLoaded(iframeEl, parentBaseUrl);
         if (!state || state.document instanceof XMLDocument) return false;
 
-        // Check if localX, localY hits a nested <iframe> inside state.container
-        const nestedIframes = state.container.querySelectorAll('iframe');
-        for (let i = 0; i < nestedIframes.length; i++) {
-            const nf = nestedIframes[i];
-            const {left:l, top:t, width:w, height:h} = nf.getBoundingClientRect();
-            if (localX >= l && localX <= l + w && localY >= t && localY <= t + h) {
-                const ns = globalThis.__ensureIframeLoaded(nf, state.url);
-                const evName = mType === 'mouseMoved' ? 'mousemove' : (mType === 'mousePressed' ? 'mousedown' : (mType === 'mouseReleased' ? 'mouseup' : mType));
-                const hasListener = ns && (
-                    ns.window[host.jsListenerKey]?.get(evName)?.length ||
-                    (mType === 'mouseMoved' && ns.window[host.jsListenerKey]?.get('pointermove')?.length)
-                );
-                if (mType !== 'mouseMoved' || hasListener || t > 0 || l > 0) {
-                    return globalThis.__dispatchIframeMouseEvent(nf, mType, localX - l, localY - t, buttons, modProps, clickCount, state.url);
-                }
-            }
+        const targetNode = frameInputTarget(state.document,localX,localY);
+        if (!targetNode) return false;
+        if (targetNode.localName === 'iframe') {
+            const rect = targetNode.getBoundingClientRect();
+            return globalThis.__dispatchIframeMouseEvent(targetNode, mType,
+                localX - rect.left - targetNode.clientLeft, localY - rect.top - targetNode.clientTop,
+                buttons, modProps, clickCount, state.url);
         }
-
-        const candidates = state.container.querySelectorAll('button, a, input, select, textarea, [onclick]');
-        let hitChild = candidates[0] || null;
-        for (let i = 0; i < candidates.length; i++) {
-            const c = candidates[i];
-            const {left:l, top:t, width:w, height:h} = c.getBoundingClientRect();
-            if (localX >= l && localX <= l + w && localY >= t && localY <= t + h) {
-                hitChild = c;
-                break;
-            }
-        }
-        const targetNode = hitChild || state.container;
         const fireFrameEvent = (type, Ctor) => {
             const EvClass = Ctor || globalThis.MouseEvent;
             const e = new EvClass(type, Object.assign({
@@ -6966,7 +6946,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 cancelable: true,
                 __trusted: true,
             }, modProps || {}));
-            if (targetNode) targetNode.dispatchEvent(e);
+            targetNode.dispatchEvent(e);
             return e;
         };
 
@@ -6988,6 +6968,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 fireFrameEvent('pointerup', globalThis.PointerEvent);
                 fireFrameEvent('mouseup', globalThis.MouseEvent);
             }
+            const hitChild = targetNode.closest('button, a[href], input, select, textarea, [tabindex], [contenteditable]');
             if (hitChild) {
                 state.activeElement = hitChild;
                 globalThis.__iframeFocusedOwner = iframeEl;
@@ -7001,14 +6982,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     hitChild._highlightedIndex = hitChild.selectedIndex;
                 }
             }
-            if (mType === 'mousePressed') {
-                iframeEl.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, bubbles: true, cancelable: true, __trusted: true }));
-            } else if (mType === 'mouseReleased') {
-                iframeEl.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, bubbles: true, cancelable: true, __trusted: true }));
-                iframeEl.dispatchEvent(new PointerEvent('click', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, bubbles: true, cancelable: true, __trusted: true }));
-            }
-            if (mType === 'mouseReleased' && hitChild) {
-                fireFrameEvent('click', globalThis.MouseEvent);
+            if (mType === 'mouseReleased') {
+                fireFrameEvent('click', globalThis.PointerEvent);
+                if (!hitChild) return true;
                 const rawHref = (typeof hitChild.getAttribute === 'function' && hitChild.getAttribute('href')) || '';
                 if (hitChild.localName === 'a' && rawHref) {
                     let resolvedHref = rawHref;

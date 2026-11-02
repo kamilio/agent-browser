@@ -6458,19 +6458,58 @@ pub fn install_dom_bindings<'js>(
             "elementFromPoint",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, doc: u64, x: f64, y: f64| -> JsResult<i64> {
+                move |ctx: Ctx<'js>, root_id: u64, x: f64, y: f64, sx: f32, sy: f32, all: bool| {
+                    use rquickjs::IntoJs;
                     let mut dom = st.borrow_mut();
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
-                    let (tree, layout) = dom.layout_for_node(NodeId(doc));
-                    if NodeId(doc) != tree.root() && (x < 0. || y < 0. ||
-                        x >= f64::from(layout.viewport_width) || y >= f64::from(layout.viewport_height)) {
-                        return Ok(0);
+                    let root_id = NodeId(root_id);
+                    let doc = dom.tree.node_document(root_id);
+                    let scope = (doc != root_id).then_some(root_id);
+                    let main = doc == dom.tree.root();
+                    if main {
+                        dom.layout();
                     }
-                    Ok(layout.element_from_point(x as f32, y as f32)
-                        .filter(|&id| tree.node_document(id) == NodeId(doc))
-                        .map_or(0, |id| id.0 as i64))
+                    let layout = if main {
+                        dom.cached_layout.as_ref().map(|c| &c.3)
+                    } else {
+                        dom.ensure_frame_layout(doc)
+                            .and_then(|id| dom.frame_layouts.get(&id))
+                    };
+                    let Some(layout) = layout.filter(|l| {
+                        x >= 0.
+                            && y >= 0.
+                            && x < f64::from(l.viewport_width)
+                            && y < f64::from(l.viewport_height)
+                    }) else {
+                        return if all {
+                            Vec::<u64>::new().into_js(&ctx)
+                        } else {
+                            0.into_js(&ctx)
+                        };
+                    };
+                    let mut hits = layout
+                        .elements_from_point(x as f32, y as f32, sx, sy)
+                        .map(|id| dom.tree.retarget_hit(id, scope).0);
+                    let root = || {
+                        dom.tree
+                            .document_element_in(doc)
+                            .ok()
+                            .flatten()
+                            .map(|id| id.0)
+                    };
+                    if !all {
+                        return hits.next().or_else(root).unwrap_or(0).into_js(&ctx);
+                    }
+                    let mut ids: Vec<_> = hits.collect();
+                    ids.dedup();
+                    if let Some(root) = root()
+                        && ids.last() != Some(&root)
+                    {
+                        ids.push(root);
+                    }
+                    ids.into_js(&ctx)
                 },
             )?,
         )?;

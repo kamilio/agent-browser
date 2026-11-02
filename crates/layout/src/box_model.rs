@@ -473,14 +473,38 @@ impl LayoutTree {
     }
 
     pub fn element_from_point(&self, x: f32, y: f32) -> Option<NodeId> {
-        self.paint_order.iter().rev().copied().find(|&node_id| {
-            self.is_visible(node_id)
-                && !self.styles.get(&node_id).is_some_and(|style| {
-                    style.properties.get("pointer-events").is_some_and(|value| {
-                        crate::parse_pointer_events(value) == Some(crate::PointerEventsStyle::None)
-                    })
+        self.elements_from_point(x, y, 0., 0.).next()
+    }
+
+    pub fn elements_from_point(
+        &self,
+        x: f32,
+        y: f32,
+        scroll_x: f32,
+        scroll_y: f32,
+    ) -> impl Iterator<Item = NodeId> + '_ {
+        self.paint_order.iter().rev().copied().filter(move |id| {
+            let Some(rect) = self.boxes.get(id) else {
+                return false;
+            };
+            let Some(style) = self.styles.get(id) else {
+                return false;
+            };
+            let (px, py) = if style.position == Position::Fixed {
+                (x, y)
+            } else {
+                (x + scroll_x, y + scroll_y)
+            };
+            rect.width > 0.
+                && rect.height > 0.
+                && px >= rect.x
+                && px < rect.right()
+                && py >= rect.y
+                && py < rect.bottom()
+                && style.is_visible()
+                && !style.properties.get("pointer-events").is_some_and(|value| {
+                    crate::parse_pointer_events(value) == Some(crate::PointerEventsStyle::None)
                 })
-                && self.rect_of(node_id).contains(x, y)
         })
     }
 }
