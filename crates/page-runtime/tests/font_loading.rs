@@ -112,3 +112,61 @@ fn cross_origin_fonts_require_cors_and_redirects_must_satisfy_font_src() {
         "loaded,error:NetworkError,error:NetworkError"
     );
 }
+
+#[test]
+fn inherited_style_and_font_query_choose_the_same_woff2_face() {
+    // The WOFF2 fixture is the same public-domain Ahem font as FONT.
+    let mut page = PageRuntime::load_html_with_setup(
+        LIMITS,
+        r#"<style>
+          @font-face {font-family:sample; src:url(missing.ttf)}
+          @font-face {font-family:sample; font-style:italic; src:url(a.woff2) format(woff2)}
+          body {font:italic 20px sample}
+          </style><span id="probe">AAAA</span>"#,
+        "https://doc.test/",
+        None,
+        TIMEOUT,
+        |page| {
+            page.register_virtual_response_with_headers(
+                "/a.woff2",
+                200,
+                vec![],
+                include_bytes!("fixtures/Ahem.woff2"),
+            )
+        },
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(30), TIMEOUT)
+        .unwrap();
+    page.evaluate(r#"
+        document.fonts.load('italic 20px sample').then(matches => {
+            globalThis.selection = [matches.length, matches[0].style, document.fonts.check('20px sample'),
+                [...document.fonts][0].status, probe.offsetWidth].join(',');
+        });
+        fetch('/a.woff2').then(res => res.arrayBuffer()).then(buffer => {
+            const src = new Uint8Array(buffer);
+            const loads = [new FontFace('binary',src).loaded.then(f => f.status)];
+            // Leave the compressed stream intact, but claim a reconstructed size over quota.
+            new DataView(src.buffer).setUint32(16, 0xffffffff);
+            loads.push(new FontFace('oversized',src).loaded.catch(e => e.name));
+            loads.push(new FontFace('truncated',src.subarray(0,12)).loaded.catch(e => e.name));
+            return Promise.all(loads);
+        }).then(values => globalThis.binary = values.join(','));
+    "#, "font.js", TIMEOUT).unwrap();
+    page.advance_timers(Duration::from_millis(40), TIMEOUT)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("selection + ';' + binary", "font.js", TIMEOUT)
+            .unwrap(),
+        "1,italic,false,unloaded,80;loaded,SyntaxError,SyntaxError"
+    );
+}
+
+#[test]
+fn a_small_sfnt_header_cannot_bypass_the_transformed_table_limit() {
+    let mut font = include_bytes!("fixtures/Ahem.woff2").to_vec();
+    font[16..20].copy_from_slice(&1u32.to_be_bytes());
+    // The compressed source fits, and the header advertises one byte, but
+    // the Brotli stream needs more space than the caller allows.
+    assert!(agent_browser_layout::font_face::decode_woff2(&font, font.len()).is_none());
+}

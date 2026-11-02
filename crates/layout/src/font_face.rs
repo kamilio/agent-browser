@@ -68,7 +68,7 @@ fn source(p: &mut Parser<'_>) -> Result<(String, Option<String>), ParseError<()>
         })?;
         supported = matches!(
             fmt.trim_matches('"').to_ascii_lowercase().as_str(),
-            "opentype" | "truetype" | "collection"
+            "opentype" | "truetype" | "collection" | "woff2"
         );
         out.push_str(&format!(" format({fmt})"));
     }
@@ -301,7 +301,51 @@ pub fn valid_font(bytes: &[u8]) -> bool {
     ttf_parser::Face::parse(bytes, 0).is_ok()
 }
 
+/// Reconstruct a standalone WOFF2 font. Bound both the SFNT and the transformed
+/// table stream; their lengths come from different parts of the file.
+pub fn decode_woff2(bytes: &[u8], limit: usize) -> Option<Vec<u8>> {
+    use brotli_decompressor::{BrotliDecompressStream, BrotliResult, BrotliState, StandardAlloc};
+    let limit = limit.min(8 << 20);
+    let size = u32::from_be_bytes(bytes.get(16..20)?.try_into().ok()?) as usize;
+    if size == 0 || size > limit || bytes.get(4..8)? == b"ttcf" {
+        return None;
+    }
+    // Keep a malformed table from unwinding through the QuickJS host callback.
+    let decoded = std::panic::catch_unwind(|| {
+        wuff::decompress_woff2_with_custom_brotli(bytes, &mut |input, len| {
+            if len > limit {
+                return Err(wuff::WuffErr::GenericError.into());
+            }
+            let mut output = vec![0; len];
+            let (mut available_in, mut available_out) = (input.len(), len);
+            let (mut read, mut written, mut total) = (0, 0, 0);
+            let status = BrotliDecompressStream(
+                &mut available_in,
+                &mut read,
+                input,
+                &mut available_out,
+                &mut written,
+                &mut output,
+                &mut total,
+                &mut BrotliState::new_strict(
+                    StandardAlloc::default(),
+                    StandardAlloc::default(),
+                    StandardAlloc::default(),
+                ),
+            );
+            if !matches!(status, BrotliResult::ResultSuccess) || written != len {
+                return Err(wuff::WuffErr::GenericError.into());
+            }
+            Ok(output)
+        })
+    })
+    .ok()?
+    .ok()?;
+    (decoded.len() <= limit && valid_font(&decoded)).then_some(decoded)
+}
+
 pub struct LoadedFont {
+    pub style: String,
     pub family: String,
     pub bytes: Vec<u8>,
     pub ranges: Vec<(u32, u32)>,
@@ -323,19 +367,36 @@ pub(crate) struct TextMetrics {
     pub line: f32,
 }
 
-pub fn text_family<'a>(
+pub fn inherited_font_property<'a>(
     tree: &DocumentTree,
     styles: &'a BTreeMap<NodeId, ComputedStyle>,
     mut parent: Option<NodeId>,
+    property: &str,
 ) -> Option<&'a str> {
     while let Some(id) = parent {
         let style = styles.get(&id)?;
-        if let Some(f) = style.properties.get("font-family") {
+        if let Some(f) = style.properties.get(property) {
             return Some(f);
         }
         parent = tree.get(id).ok()?.parent;
     }
     None
+}
+
+// CSS Fonts style preference for static normal, italic and oblique faces.
+pub fn style_rank(requested: &str, face: &str) -> u8 {
+    fn kind(value: &str) -> u8 {
+        match value.split_ascii_whitespace().next() {
+            Some("italic") => 2,
+            Some("oblique") => 1,
+            _ => 0,
+        }
+    }
+    match (kind(requested), kind(face)) {
+        (r, f) if r == f => 0,
+        (1, 2) | (_, 1) => 1,
+        _ => 2,
+    }
 }
 
 pub(crate) fn text_metrics(
@@ -360,17 +421,26 @@ pub(crate) fn text_metrics(
         }) {
             continue;
         }
-        let Some(names) = text_family(tree, styles, Some(id)).and_then(families) else {
+        let Some(names) =
+            inherited_font_property(tree, styles, Some(id), "font-family").and_then(families)
+        else {
             continue;
         };
-        let selected: Vec<_> = names
-            .iter()
-            .flat_map(|name| {
-                faces
-                    .iter()
-                    .filter(move |(f, _)| f.family.eq_ignore_ascii_case(name))
-            })
-            .collect();
+        let style =
+            inherited_font_property(tree, styles, Some(id), "font-style").unwrap_or("normal");
+        let mut selected = Vec::new();
+        for name in &names {
+            let matching = faces
+                .iter()
+                .filter(|(f, _)| f.family.eq_ignore_ascii_case(name));
+            if let Some(rank) = matching
+                .clone()
+                .map(|(f, _)| style_rank(style, &f.style))
+                .min()
+            {
+                selected.extend(matching.filter(|(f, _)| style_rank(style, &f.style) == rank));
+            }
+        }
         if selected.is_empty() {
             continue;
         }

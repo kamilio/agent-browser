@@ -21,9 +21,16 @@
     function applyFace(face) {
         const s = faces.get(face);
         if (!s.bytes || !s.sets?.has(documents.get(document))) return;
-        const family = host.fontFamilies(s.family,false)?.[0] ?? s.family;
-        if (!host.setLayoutFont(s.id,family,s.props.unicodeRange ?? 'U+0-10FFFF',s.bytes))
+        const family = host.fontFamilies(s.family)?.[0] ?? s.family;
+        if (!host.setLayoutFont(s.id,family,s.props.unicodeRange ?? 'U+0-10FFFF',face.style,s.bytes))
             throw new DOMException('Document font limit exceeded','QuotaExceededError');
+    }
+    function changed(face) {
+        applyFace(face);
+        for (const set of faces.get(face).sets ?? []) {
+            sets.get(set).usedRev = undefined;
+            Promise.resolve().then(() => used(set));
+        }
     }
     function complete(face, bytes, errorName) {
         const s = faces.get(face);
@@ -66,11 +73,11 @@
             }
             if (bytes) {
                 s.status = 'loading';
-                Promise.resolve().then(() => complete(this, host.validFont(bytes) ? bytes : null, 'SyntaxError'));
+                Promise.resolve().then(() => complete(this, host.decodeFont(bytes), 'SyntaxError'));
             }
         }
         get family() { return faces.get(this).family; }
-        set family(value) { faces.get(this).family = host.fontFamily(`${value}`); applyFace(this); }
+        set family(value) { faces.get(this).family = host.fontFamily(`${value}`); changed(this); }
         get status() { return faces.get(this).status; }
         get loaded() { return faces.get(this).promise; }
         load() {
@@ -83,8 +90,9 @@
                         const id = ++serial;
                         if (!host.queueFont(id, s.urls[i], finishFont)) continue;
                         pending.set(id, bytes => {
-                            if (bytes && host.validFont(bytes)) {
-                                complete(this,bytes);
+                            const decoded = bytes && host.decodeFont(bytes);
+                            if (decoded) {
+                                complete(this,decoded);
                             } else next(i + 1);
                         });
                         return;
@@ -99,7 +107,7 @@
     for (const [key, [,fallback]] of Object.entries(descriptors)) {
         const descriptor = {enumerable:true, configurable:true,
             get() { return faces.get(this).props[key] ?? fallback; },
-            set(v) { setDescriptor(faces.get(this), key, v); if (key === 'unicodeRange') applyFace(this); }};
+            set(v) { setDescriptor(faces.get(this), key, v); if (key === 'unicodeRange' || key === 'style') changed(this); }};
         Object.defineProperty(FontFace.prototype, key, descriptor);
         if (key === 'stretch') Object.defineProperty(FontFace.prototype, 'width', descriptor);
     }
@@ -147,7 +155,7 @@
     }
     function detach(set,face) {
         const fs = faces.get(face);
-        if (set === documents.get(document) && fs.bytes) host.setLayoutFont(fs.id,'','',null);
+        if (set === documents.get(document) && fs.bytes) host.setLayoutFont(fs.id,'','','',null);
         fs.sets?.delete(set);
         end(set,face,null);
     }
@@ -159,7 +167,7 @@
         function visit(rules, base) {
             for (const r of rules) {
                 if (r.type === 5) {
-                    const d = r.style, family = host.fontFamilies(d.fontFamily,false)?.[0];
+                    const d = r.style, family = host.fontFamilies(d.fontFamily)?.[0];
                     if (!family || !d.src) continue;
                     let f = s.rules.get(r);
                     if (!f || faces.get(f).src !== d.src) {
@@ -171,12 +179,12 @@
                         });
                         s.rules.set(r,f);
                     }
-                    const fs = faces.get(f), oldFamily = fs.family, oldRange = fs.props.unicodeRange;
+                    const fs = faces.get(f), oldFamily = fs.family, oldRange = fs.props.unicodeRange, oldStyle = fs.props.style;
                     fs.family = family;
                     for (const [name,[desc, fallback]] of Object.entries(descriptors)) {
                         faces.get(f).props[name] = d.getPropertyValue(desc) || fallback;
                     }
-                    if (oldFamily !== family || oldRange !== fs.props.unicodeRange) applyFace(f);
+                    if (oldFamily !== family || oldRange !== fs.props.unicodeRange || oldStyle !== fs.props.style) applyFace(f);
                     connected.add(f);
                     if (!s.css.has(f)) attach(set,f);
                 } else if (r.cssRules && (r.type !== 4 || matchMedia(r.conditionText).matches) &&
@@ -203,28 +211,32 @@
         }
         return false;
     }
-    function matches(set, names, text) {
-        const result = [];
+    function matches(set, names, style, text) {
+        const groups = new Map(names.map(name => [name.toLowerCase(), {rank:Infinity, faces:[]}]));
         for (const f of set) {
-            const name = (host.fontFamilies(f.family,false)?.[0] ?? f.family).toLowerCase();
-            if (names.some(n => n.toLowerCase() === name) && coverage(f,text)) result.push(f);
+            const name = (host.fontFamilies(f.family)?.[0] ?? f.family).toLowerCase();
+            const group = groups.get(name);
+            if (!group) continue;
+            const rank = host.fontStyleRank(style, f.style);
+            if (rank < group.rank) { group.rank = rank; group.faces.length = 0; }
+            if (rank === group.rank && coverage(f,text)) group.faces.push(f);
         }
-        return result;
+        return [...groups.values()].flatMap(group => group.faces);
     }
     function used(set) {
         const s = sync(set);
         if (s.usedRev === s.rev || s.doc !== document) return;
         s.usedRev = s.rev;
         if (!s.css.size && !s.added.size) return;
-        for (const [list,text] of host.usedFontText(host.rangeNodeId(s.doc))) {
-            const names = host.fontFamilies(list,false) ?? [];
-            for (const f of matches(set,names,text)) f.load();
+        for (const [list,style,text] of host.usedFontText(host.rangeNodeId(s.doc))) {
+            const names = host.fontFamilies(list) ?? [];
+            for (const f of matches(set,names,style,text)) f.load();
         }
     }
     function query(set, font, text) {
-        const names = host.fontFamilies(`${font}`,true);
-        if (!names) throw failure('SyntaxError');
-        return matches(set,names,`${text}`);
+        const query = host.fontQuery(`${font}`);
+        if (!query) throw failure('SyntaxError');
+        return matches(set,query[1],query[0],`${text}`);
     }
     class FontFaceSet extends EventTarget {
         constructor(token,doc) {
@@ -251,7 +263,10 @@
         delete(face) {
             if (!faces.has(face)) throw new TypeError('Expected a FontFace');
             if (!sync(this).added.delete(face)) return false;
-            detach(this,face); return true;
+            detach(this,face);
+            sets.get(this).usedRev = undefined;
+            Promise.resolve().then(() => used(this));
+            return true;
         }
         clear() { for (const f of sync(this).added) this.delete(f); }
         *values() { const s = sync(this); yield* s.css; yield* s.added; }

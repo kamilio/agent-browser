@@ -2657,16 +2657,22 @@ pub fn install_dom_bindings<'js>(
     )?;
     host.set(
         "fontFamilies",
-        Function::new(ctx.clone(), |css: String, shorthand: bool| {
-            let font = shorthand
-                .then(|| agent_browser_layout::parse_css_font_shorthand(&css))
-                .flatten();
-            if shorthand && font.is_none() {
-                return None;
-            }
-            agent_browser_layout::font_face::families(
-                font.as_ref().map_or(css.as_str(), |f| &f.font_family),
-            )
+        Function::new(ctx.clone(), |css: String| {
+            agent_browser_layout::font_face::families(&css)
+        })?,
+    )?;
+    host.set(
+        "fontQuery",
+        Function::new(ctx.clone(), |css: String| {
+            let font = agent_browser_layout::parse_css_font_shorthand(&css)?;
+            let names = agent_browser_layout::font_face::families(&font.font_family)?;
+            Some(rquickjs::convert::List((font.font_style, names)))
+        })?,
+    )?;
+    host.set(
+        "fontStyleRank",
+        Function::new(ctx.clone(), |requested: String, face: String| {
+            agent_browser_layout::font_face::style_rank(&requested, &face)
         })?,
     )?;
     host.set(
@@ -2676,23 +2682,30 @@ pub fn install_dom_bindings<'js>(
             move |id: u64| {
                 let mut dom = state.borrow_mut();
                 let (tree, layout) = dom.layout_for_node(NodeId(id));
-                let mut uses = std::collections::BTreeMap::<String, String>::new();
+                let mut uses = std::collections::BTreeMap::<(String, String), String>::new();
                 for node in layout.boxes.keys().filter_map(|id| tree.get(*id).ok()) {
                     if !node.kind.is_text() || node.data.trim().is_empty() {
                         continue;
                     }
-                    if let Some(family) = agent_browser_layout::font_face::text_family(
-                        tree,
-                        &layout.styles,
-                        node.parent,
-                    ) {
-                        uses.entry(family.to_owned())
-                            .or_default()
-                            .push_str(&node.data);
+                    let property = |key| {
+                        agent_browser_layout::font_face::inherited_font_property(
+                            tree,
+                            &layout.styles,
+                            node.parent,
+                            key,
+                        )
+                    };
+                    if let Some(family) = property("font-family") {
+                        uses.entry((
+                            family.to_owned(),
+                            property("font-style").unwrap_or("normal").to_owned(),
+                        ))
+                        .or_default()
+                        .push_str(&node.data);
                     }
                 }
                 uses.into_iter()
-                    .map(rquickjs::convert::List)
+                    .map(|((family, style), text)| rquickjs::convert::List((family, style, text)))
                     .collect::<Vec<_>>()
             }
         })?,
@@ -2710,13 +2723,22 @@ pub fn install_dom_bindings<'js>(
         })?,
     )?;
     host.set(
-        "validFont",
-        Function::new(ctx.clone(), move |view: rquickjs::TypedArray<'_, u8>| {
-            // No calls into QuickJS while parsing the immutable byte snapshot.
-            unsafe { view.as_bytes() }.is_some_and(|b| {
-                b.len() <= source_limit && agent_browser_layout::font_face::valid_font(b)
-            })
-        })?,
+        "decodeFont",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, view: rquickjs::TypedArray<'js, u8>| {
+                let Some(bytes) = (unsafe { view.as_bytes() }).filter(|b| b.len() <= source_limit)
+                else {
+                    return Ok(None);
+                };
+                if bytes.starts_with(b"wOF2") {
+                    return agent_browser_layout::font_face::decode_woff2(bytes, source_limit)
+                        .map(|decoded| rquickjs::TypedArray::new(ctx, decoded))
+                        .transpose();
+                }
+                Ok(agent_browser_layout::font_face::valid_font(bytes).then_some(view))
+            },
+        )?,
     )?;
     host.set(
         "setLayoutFont",
@@ -2725,6 +2747,7 @@ pub fn install_dom_bindings<'js>(
             move |id: u32,
                   family: String,
                   range: String,
+                  style: String,
                   view: Option<rquickjs::TypedArray<'_, u8>>| {
                 let mut dom = state.borrow_mut();
                 if let Some(view) = view {
@@ -2751,6 +2774,7 @@ pub fn install_dom_bindings<'js>(
                         id,
                         agent_browser_layout::font_face::LoadedFont {
                             family,
+                            style,
                             bytes: bytes.to_vec(),
                             ranges,
                         },
