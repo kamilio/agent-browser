@@ -814,3 +814,98 @@ fn offline_source_graph_must_fit_the_page_memory_budget() {
         "{error}"
     );
 }
+
+#[test]
+fn periodic_wave_snapshots_and_filters_harmonics_without_changing_gain() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(1, 256, 8192);
+        const real = new Float32Array([50, 1, 0, 3, 0, 2]);
+        const wave = c.createPeriodicWave(real, [0,0,0,0,0,0]);
+        real.fill(0);
+        const o = c.createOscillator();
+        o.setPeriodicWave(wave);
+        o.frequency.value = 256;
+        o.frequency.setValueAtTime(-1024, 128/8192);
+        o.frequency.setValueAtTime(2048, 192/8192);
+        o.connect(c.destination);
+        o.start();
+        c.startRendering().then(b => {
+            const samples = b.getChannelData(0);
+            for(let i=0;i<samples.length;i++) {
+                const phase = 2*Math.PI*(i<128 ? i/32 : i<192 ? 4-(i-128)/8 : -4+(i-192)/4);
+                const expected = (Math.cos(phase) + (i<192 ? 3*Math.cos(3*phase) : 0) +
+                    (i<128 ? 2*Math.cos(5*phase) : 0))/6;
+                if(Math.abs(samples[i]-expected)>1e-6) throw Error([i,expected,samples[i]]);
+            }
+        }).then(()=>globalThis.outcome='ok', e=>globalThis.outcome=String(e));
+    "#,
+        "periodic-wave.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn standard_oscillator_shapes_have_distinct_quarter_cycle_samples() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(3, 256, 8192);
+        const merger = c.createChannelMerger(3); merger.connect(c.destination);
+        for (const [ch,type] of ['square','sawtooth','triangle'].entries()) {
+            const o = new OscillatorNode(c, {frequency:32, type});
+            o.connect(merger, 0, ch); o.start();
+        }
+        c.startRendering().then(b=>{
+            const rows = [0,1,2].map(i=>b.getChannelData(i));
+            const [square,saw,triangle] = rows;
+            if (Math.abs(square[32]-square[64])>0.03 || square[64]<0.8 ||
+                Math.abs(2*saw[32]-saw[64])>0.03 || saw[64]<0.38 ||
+                triangle[64]<0.98 || Math.abs(triangle[32]-0.5)>0.02)
+                throw Error(rows.map(r=>[r[32],r[64]]).join(';'));
+            for (const r of rows)
+                if (Math.abs(r[64]+r[192])>1e-5) throw Error('wrong phase');
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+    "#,
+        "wave-shapes.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn periodic_wave_tables_fit_within_the_page_memory_budget() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(1, 128, 8192);
+        const imag = new Float32Array(32768);
+        imag[imag.length-1] = 1;
+        const o = new OscillatorNode(c, {periodicWave:new PeriodicWave(c, {imag})});
+        o.start(); o.connect(c.destination);
+        c.startRendering().then(()=>globalThis.outcome='rendered',e=>globalThis.outcome=String(e));
+        "#,
+        "wave-budget.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let error = page
+        .evaluate_to_string("outcome", "result.js", Duration::from_secs(2))
+        .unwrap();
+    assert!(
+        error.contains("Offline periodic wave exceeds page memory budget"),
+        "{error}"
+    );
+}

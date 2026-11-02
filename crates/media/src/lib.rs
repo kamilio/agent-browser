@@ -2,6 +2,7 @@ pub mod audio_graph;
 pub mod audio_hub;
 mod channel_mix;
 mod convolution;
+mod periodic_wave;
 pub mod mp4;
 pub mod wasm_and_worker;
 pub mod webgl_and_codecs;
@@ -15,6 +16,7 @@ pub use audio_hub::{
     compute_rms, encode_pcm16_wav, resample_linear,
 };
 pub use convolution::convolution_workspace_bytes;
+pub use periodic_wave::periodic_wave_workspace_bytes;
 pub use wasm_and_worker::{
     DEFAULT_MAX_WASM_MEMORY_PAGES, MediaError, WasmMeteringHost, WasmModuleMetadata,
     check_wasm_allowed, validate_wasm_module,

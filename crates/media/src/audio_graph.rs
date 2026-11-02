@@ -406,6 +406,7 @@ struct GraphNode {
     kind: AudioNodeKind,
     inputs: BTreeSet<(AudioNodeId, usize, usize)>,
     parameter: Option<AudioValue>,
+    wave: Option<Box<crate::periodic_wave::PeriodicWave>>,
     started: Option<f64>,
     stopped: f64,
     playback: Vec<PlaybackSegment>,
@@ -467,6 +468,7 @@ impl NativeAudioGraph {
                 kind,
                 inputs: BTreeSet::new(),
                 parameter: param,
+                wave: None,
                 started: None,
                 stopped: f64::INFINITY,
                 playback: Vec::new(),
@@ -499,6 +501,18 @@ impl NativeAudioGraph {
             AudioNodeKind::Oscillator,
             Some(AudioValue::new(440.0, -half, half)),
         )
+    }
+
+    pub fn create_periodic_oscillator(
+        &mut self,
+        real: Vec<f32>,
+        imag: Vec<f32>,
+        normalize: bool,
+    ) -> Result<AudioNodeId, String> {
+        let wave = crate::periodic_wave::PeriodicWave::new(real, imag, normalize)?;
+        let id = self.create_oscillator()?;
+        self.nodes.get_mut(&id).unwrap().wave = Some(Box::new(wave));
+        Ok(id)
     }
 
     pub fn create_gain(&mut self) -> Result<AudioNodeId, String> {
@@ -1037,10 +1051,11 @@ impl NativeAudioGraph {
         }
         let valid = !order.is_empty();
         let mut filters = BTreeMap::new();
+        let mut waves = BTreeMap::new();
         let mut cache = BTreeMap::new();
         (frame..).step_by(AUDIO_QUANTUM_FRAMES).map(move |frame| {
             for &(current, node) in &order {
-                self.render_node(current, node, frame, &mut cache, &mut filters);
+                self.render_node(current, node, frame, &mut cache, &mut filters, &mut waves);
             }
             if !valid {
                 return Err("Audio node not found".to_owned());
@@ -1058,6 +1073,7 @@ impl NativeAudioGraph {
         start_frame: usize,
         cache: &mut BTreeMap<AudioNodeId, Vec<Vec<f32>>>,
         filters: &mut BTreeMap<AudioNodeId, Box<crate::convolution::Convolution>>,
+        waves: &mut BTreeMap<AudioNodeId, (usize, Vec<f64>)>,
     ) {
         use crate::channel_mix::sum;
         // An inactive buffer has one silent output channel. Leave its block
@@ -1123,15 +1139,42 @@ impl NativeAudioGraph {
             AudioNodeKind::Oscillator => {
                 if let (Some(started), Some(param)) = (node.started, node.parameter.as_ref()) {
                     let phase0 = param.integral(started);
-                    for (i, value) in pcm[0].iter_mut().enumerate() {
-                        let time = ((start_frame + i) as f64) / sr;
-                        if time >= started && time < node.stopped {
-                            let event = param.find_event(time);
-                            if event.value.abs() < sr / 2.0 {
-                                let cycles = event.integral + (time - event.time) * event.value;
-                                *value = ((cycles - phase0) * std::f64::consts::TAU).sin() as f32;
+                    let local_frame = |time| {
+                        (first_frame(time, sr) as usize)
+                            .saturating_sub(start_frame)
+                            .min(AUDIO_QUANTUM_FRAMES)
+                    };
+                    let mut i = local_frame(started);
+                    let stop = local_frame(node.stopped);
+                    let mut part = param
+                        .events
+                        .partition_point(|event| event.time <= (start_frame + i) as f64 / sr)
+                        .saturating_sub(1);
+                    while i < stop {
+                        let event = param.events[part];
+                        part += 1;
+                        let until = param
+                            .events
+                            .get(part)
+                            .map_or(stop, |event| local_frame(event.time).min(stop));
+                        if event.value.abs() < sr / 2. && i < until {
+                            let time = (start_frame + i) as f64 / sr;
+                            let cycles =
+                                event.integral + (time - event.time) * event.value - phase0;
+                            let step = event.value / sr;
+                            let samples = &mut pcm[0][i..until];
+                            if let Some(wave) = &node.wave {
+                                wave.render(
+                                    samples,
+                                    cycles,
+                                    step,
+                                    waves.entry(node_id).or_default(),
+                                );
+                            } else {
+                                crate::periodic_wave::sinusoid(samples, cycles, step, 0., 1.);
                             }
                         }
+                        i = until;
                     }
                 }
             }

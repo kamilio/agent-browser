@@ -2309,18 +2309,66 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get offset() { return this.#offset; }
     }
     globalThis.ConstantSourceNode = ConstantSourceNode;
+    function waveCoefficients(sequence) {
+        if (sequence === null || (typeof sequence !== 'object' && typeof sequence !== 'function'))
+            throw new TypeError('Expected a sequence of Fourier coefficients');
+        const values = [];
+        for (const value of sequence) values.push(audioDouble(Math.fround(value)));
+        return new Float32Array(values);
+    }
+    const periodicWaveData = new WeakMap();
+    function initPeriodicWave(wave, real, imag, normalize) {
+        if (real.length !== imag.length || real.length < 2)
+            throw new DOMException('Expected matching coefficient sequences of length at least two', 'IndexSizeError');
+        periodicWaveData.set(wave, {channels:[real, imag], normalize});
+        return wave;
+    }
+    const standardWaves = Object.create(null);
+    function standardWave(type) {
+        if (standardWaves[type]) return standardWaves[type];
+        const imag = new Float32Array(4096);
+        for (let k=1; k<imag.length; k++) {
+            if (type === 'sawtooth') imag[k] = (k % 2 ? 2 : -2) / (Math.PI*k);
+            else if (k % 2) imag[k] = type === 'square' ? 4 / (Math.PI*k) :
+                (k % 4 === 1 ? 8 : -8) / (Math.PI*k)**2;
+        }
+        return standardWaves[type] = {channels:[new Float32Array(imag.length), imag], normalize:true};
+    }
+    let oscillatorWave;
+    class PeriodicWave {
+        constructor(context, options = {}) {
+            if (!isAudioContext(context)) throw new TypeError('Expected an audio context');
+            if (options != null && typeof options !== 'object' && typeof options !== 'function')
+                throw new TypeError('Expected periodic wave options');
+            const normalize = !options?.disableNormalization;
+            const sin = options?.imag;
+            let imag = sin === undefined ? undefined : waveCoefficients(sin);
+            const cos = options?.real;
+            const real = cos === undefined ? new Float32Array(imag?.length ?? 2) : waveCoefficients(cos);
+            if (!imag) imag = cos === undefined ? new Float32Array([0,1]) : new Float32Array(real.length);
+            initPeriodicWave(this, real, imag, normalize);
+        }
+    }
+    globalThis.PeriodicWave = PeriodicWave;
     class OscillatorNode extends AudioScheduledSourceNode {
         #type = 'sine';
+        #wave;
+        static { oscillatorWave = node => node.#type === 'sine' ? undefined : node.#wave ?? standardWave(node.#type); }
         #frequency;
         #detune;
         constructor(context, options) {
             super(context, options);
             this._isOscillator = true;
             const {detune, frequency, periodicWave, type} = options ?? {};
-            if (periodicWave !== undefined) throw new TypeError('Expected a PeriodicWave');
+            if (periodicWave !== undefined) this.setPeriodicWave(periodicWave);
             if (detune !== undefined) this.detune.value = detune;
             if (frequency !== undefined) this.frequency.value = frequency;
-            if (type !== undefined) this.type = type;
+            if (type !== undefined) {
+                const name = String(type);
+                if (!['sine', 'triangle', 'square', 'sawtooth', 'custom'].includes(name))
+                    throw new TypeError('Invalid oscillator type');
+                if (periodicWave === undefined) this.type = name;
+            }
         }
         get frequency() { return this.#frequency ??= new AudioParam(audioParamKey, 440, this.context, this.context.sampleRate / 2); }
         get detune() { return this.#detune ??= new AudioParam(audioParamKey, 0, this.context, 153600); }
@@ -2333,7 +2381,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         set type(v) {
             v = String(v);
             if (v === 'custom') throw new DOMException('A custom oscillator needs a PeriodicWave', 'InvalidStateError');
-            if (['sine', 'triangle', 'square', 'sawtooth'].includes(v)) this.#type = v;
+            if (['sine', 'triangle', 'square', 'sawtooth'].includes(v)) {
+                this.#wave = undefined;
+                this.#type = v;
+            }
+        }
+        setPeriodicWave(wave) {
+            if (!periodicWaveData.has(wave)) throw new TypeError('Expected a PeriodicWave');
+            this.#wave = periodicWaveData.get(wave);
+            this.#type = 'custom';
         }
 
     }
@@ -2795,6 +2851,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return node;
         }
         createStereoPanner() { return new StereoPannerNode(this); }
+        createPeriodicWave(real, imag, constraints = {}) {
+            if (!isAudioContext(this)) throw new TypeError('Expected an audio context');
+            // Web IDL converts the two sequences in argument order before the constraints.
+            real = waveCoefficients(real);
+            imag = waveCoefficients(imag);
+            if (constraints != null && typeof constraints !== 'object' && typeof constraints !== 'function')
+                throw new TypeError('Expected periodic wave constraints');
+            return initPeriodicWave(Object.create(PeriodicWave.prototype), real, imag, !constraints?.disableNormalization);
+        }
         createOscillator() { return new OscillatorNode(this); }
         createBufferSource() { return new AudioBufferSourceNode(this); }
         async decodeAudioData(arrayBuffer) {
@@ -2940,9 +3005,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         description = {kind:'constant', ...parameterTimeline(node.offset), inputs,
                             ...sourceSchedule(node)};
                     } else if (node instanceof OscillatorNode) {
-                        if (node.type !== 'sine' || node.frequency._inputs?.length || node.detune._inputs?.length) unsupported();
+                        if (node.frequency._inputs?.length || node.detune._inputs?.length) unsupported();
                         const events = effectiveRates(node.frequency, node.detune);
-                        description = {kind:'oscillator', inputs, events, ...sourceSchedule(node)};
+                        const wave = oscillatorWave(node);
+                        description = {kind:wave ? 'periodic' : 'oscillator', inputs, events, ...wave, ...sourceSchedule(node)};
                     } else {
                         addInputs(node, 0);
                         if (node instanceof GainNode) {

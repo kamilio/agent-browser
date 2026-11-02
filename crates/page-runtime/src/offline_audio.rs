@@ -33,7 +33,7 @@ pub(super) fn render<'js>(
         let item = item?;
         let kind: String = item.get("kind")?;
         let mut pcm: Vec<Vec<f32>> = Vec::new();
-        if matches!(kind.as_str(), "buffer" | "convolver") {
+        if matches!(kind.as_str(), "buffer" | "convolver" | "periodic") {
             let channels: Array = item.get("channels")?;
             if channels.len() > if kind == "buffer" { 32 } else { 4 } {
                 return Err(error("Unsupported offline channel count".into()));
@@ -94,11 +94,21 @@ pub(super) fn render<'js>(
                 graph.stop(id, item.get("stop")?).map_err(error)?;
                 id
             }
-            "oscillator" | "constant" | "gain" | "stereoPanner" => {
+            "oscillator" | "periodic" | "constant" | "gain" | "stereoPanner" => {
                 let id = match kind.as_str() {
                     "gain" => graph.create_gain(),
                     "stereoPanner" => graph.create_stereo_panner(),
                     "oscillator" => graph.create_oscillator(),
+                    "periodic" => {
+                        let [real, imag] = <[_; 2]>::try_from(pcm)
+                            .map_err(|_| error("Expected two coefficient sequences".into()))?;
+                        remaining = agent_browser_media::periodic_wave_workspace_bytes(real.len())
+                            .and_then(|n| remaining.checked_sub(n))
+                            .ok_or_else(|| {
+                                error("Offline periodic wave exceeds page memory budget".into())
+                            })?;
+                        graph.create_periodic_oscillator(real, imag, item.get("normalize")?)
+                    }
                     _ => graph.create_constant_source(item.get("value")?),
                 }
                 .map_err(error)?;
@@ -117,7 +127,7 @@ pub(super) fn render<'js>(
                         .set_parameter_at_time(id, event.get(1)?, event.get(0)?)
                         .map_err(error)?;
                 }
-                if matches!(kind.as_str(), "constant" | "oscillator")
+                if matches!(kind.as_str(), "constant" | "oscillator" | "periodic")
                     && let Some(when) = item.get::<_, Option<f64>>("when")?
                 {
                     graph.start(id, when, 0., None).map_err(error)?;
