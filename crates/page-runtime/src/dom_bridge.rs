@@ -2989,6 +2989,9 @@ pub fn install_dom_bindings<'js>(
             agent_browser_layout::font_face::descriptor(&name, &value)
         })?,
     )?;
+    host.set("specifiedColor", Function::new(ctx.clone(), |value: String| {
+        agent_browser_layout::style::specified_color(&value)
+    })?)?;
     host.set(
         "parseDeclarations",
         Function::new(ctx.clone(), |css: String| {

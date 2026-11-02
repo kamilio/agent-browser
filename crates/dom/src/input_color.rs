@@ -7,7 +7,11 @@ pub(super) fn serialize(node: &DocumentNode, raw: &str) -> String {
         .ok()
         .filter(|(end, _)| *end == raw.len())
         .map(|(_, color)| color)
-        .unwrap_or_else(|| system_color(raw).into());
+        .unwrap_or_else(|| {
+            system_color(&raw.to_ascii_lowercase())
+                .unwrap_or(AlphaColor::BLACK)
+                .into()
+        });
     let p3 = node
         .get_attribute("colorspace")
         .is_some_and(|s| s.eq_ignore_ascii_case("display-p3"));
@@ -40,10 +44,9 @@ pub(super) fn serialize(node: &DocumentNode, raw: &str) -> String {
     }
 }
 
-// Native pages currently use a light system palette. Unresolved colors
-// (including currentColor without a style context) fall back to opaque black.
-fn system_color(raw: &str) -> AlphaColor<Srgb> {
-    let [r, g, b] = match raw.to_ascii_lowercase().as_str() {
+/// Resolve a lowercase CSS system color keyword in the native light palette.
+pub fn system_color(lower: &str) -> Option<AlphaColor<Srgb>> {
+    let [r, g, b] = match lower {
         "canvas" | "field" | "window" | "background" | "buttonhighlight" | "highlighttext"
         | "accentcolortext" | "selecteditemtext" => [255, 255, 255],
         "buttonface" | "threedface" | "menu" | "scrollbar" => [240, 240, 240],
@@ -53,7 +56,22 @@ fn system_color(raw: &str) -> AlphaColor<Srgb> {
         "linktext" => [0, 0, 238],
         "visitedtext" => [85, 26, 139],
         "activetext" => [255, 0, 0],
-        _ => [0, 0, 0],
+        "buttontext"
+        | "canvastext"
+        | "fieldtext"
+        | "marktext"
+        | "windowtext"
+        | "activecaption"
+        | "appworkspace"
+        | "captiontext"
+        | "inactivecaption"
+        | "inactivecaptiontext"
+        | "infotext"
+        | "menutext"
+        | "windowframe" => [0, 0, 0],
+        "mark" | "infobackground" => [255, 255, 0],
+        "threedhighlight" | "threedlightshadow" => [255, 255, 255],
+        _ => return None,
     };
-    AlphaColor::from_rgb8(r, g, b)
+    Some(AlphaColor::from_rgb8(r, g, b))
 }

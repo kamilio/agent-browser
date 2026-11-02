@@ -2,6 +2,31 @@ use agent_browser_page_runtime::{Limits, PageRuntime};
 use std::time::Duration;
 
 #[test]
+fn css_color_edits_preserve_priorities_and_linear_p3_paint() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<style>canvas {color:green;color:bad}</style><canvas></canvas>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const canvas = document.querySelector('canvas'), s = canvas.style;
+        if (getComputedStyle(canvas).color !== 'rgb(0, 128, 0)') throw Error('invalid declaration won');
+        canvas.setAttribute('style','color::bad');
+        if (s.length || canvas.getAttribute('style') !== 'color::bad') throw Error('style attribute changed');
+        s.setProperty('color', '#123', 'important');
+        s.color = 'rgb(calc(1) 2 3); width: 100px';
+        if (s.cssText !== 'color: rgb(17, 34, 51) !important;') throw Error('invalid edit: '+s.cssText);
+        s.color = 'color(display-p3-linear 50% .5 .5)';
+        if (s.color !== 'color(display-p3-linear 0.5 0.5 0.5)' || s.getPropertyPriority('color') ||
+            getComputedStyle(canvas).color !== s.color) throw Error('linear P3 declaration');
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = s.color;
+        ctx.fillRect(0, 0, 1, 1);
+        if (String(ctx.getImageData(0,0,1,1).data) !== '188,188,188,255') throw Error('linear P3 transfer');
+    "#, "css-colors.js", Duration::from_secs(2)).unwrap();
+}
+
+#[test]
 fn relative_colors_resolve_typed_channels_and_follow_the_foreground() {
     let mut page = PageRuntime::from_html(
         Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },

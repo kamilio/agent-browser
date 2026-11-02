@@ -1572,6 +1572,18 @@
         if (entries.some(e => e.pending || deferredSpacing.test(e.value))) return '';
         return map[name] = host.serializeGrid(entries.map(e => e.value)) ?? '';
     }
+    const colorLonghands = new Set(['color', 'background-color', 'border-top-color', 'border-right-color',
+        'border-bottom-color', 'border-left-color', 'stop-color']);
+    const specifiedColors = new Map();
+    function specifiedColor(value) {
+        if (specifiedColors.has(value)) return specifiedColors.get(value);
+        const color = host.specifiedColor(value);
+        if (value.length <= 1024) {
+            if (specifiedColors.size >= 64) specifiedColors.clear();
+            specifiedColors.set(value, color);
+        }
+        return color;
+    }
     function setDeclaration(map, name, value, priority, parsing) {
         if (gridSets[name]) {
             // Static shorthands from declaration lists have already been expanded by the parser.
@@ -1596,6 +1608,10 @@
                 if (!parsing || priority || !map.get(key)?.priority) map.set(key, {value: '', priority, pending});
             }
             return true;
+        }
+        if (!parsing && colorLonghands.has(name)) {
+            value = specifiedColor(value);
+            if (!value) return false;
         }
         if (!parsing && (gridAreaSides.includes(name) || name === 'grid-auto-flow' || name === 'grid-template-areas' || name === 'opacity' || name === 'grid-lanes-direction' || name === 'fit-tolerance' || name === 'content-visibility' || name === 'contain-intrinsic-inline-size' || name === 'contain-intrinsic-block-size')) {
             if (!host.supportsStyleValue(name, value)) return false;
@@ -1931,13 +1947,14 @@
                 const raw = String(value ?? '');
                 const v = raw.trim();
                 priority = String(priority ?? '').toLowerCase();
-                // Replacing the last edited shorthand does not change its position or neighboring declarations.
-                if ((spacingSides[k] || gridSets[k]) && v && (!priority || priority === 'important') && !deferredSpacing.test(v)) {
+                const color = colorLonghands.has(k);
+                // Replacing the last edited declaration does not change its position or neighboring declarations.
+                if ((spacingSides[k] || gridSets[k] || color) && v && (!priority || priority === 'important') && !deferredSpacing.test(v)) {
                     const text = element.getAttribute('style') || '';
                     if (!text || (packed === k && text === cachedText)) {
                         if (gridSets[k] && !host.supportsStyleValue(k, v)) return;
                         const parts = spacingSides[k] && host.spacingComponents(k, v);
-                        const normalized = gridSets[k] ? host.normalizeGrid(k, v) : parts && compressSpacing(parts);
+                        const normalized = gridSets[k] ? host.normalizeGrid(k, v) : parts ? compressSpacing(parts) : color && specifiedColor(v);
                         if (!normalized) return;
                         const decl = `${k}: ${normalized}${priority ? ' !important' : ''};`;
                         const start = text ? packedStart : 0;
@@ -1968,7 +1985,7 @@
                     if (/[;:]/.test(k) || (/[;!]/.test(v) && !host.cssSupports(k, v))) return;
                     if (!(spacingSides[k] || spacingOwner[k] ? setSpacing : setDeclaration)(map, k, v, priority, false)) return;
                 }
-                writeMap(map, (spacingSides[k] || (gridSets[k] && !map.hasPendingGrid)) && k);
+                writeMap(map, (spacingSides[k] || color || (gridSets[k] && !map.hasPendingGrid)) && k);
             },
             removeProperty(k) {
                 const map = readMap();

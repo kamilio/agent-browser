@@ -1468,6 +1468,9 @@ fn parse_declaration_list(decl_text: &str, expand_shorthands: bool) -> Vec<(Stri
                 else if crate::grid_template::wide(raw) {raw.to_ascii_lowercase()}
                 else if raw.contains('(') && crate::supports_css_value(&prop,raw) {raw.to_owned()}
                 else {return;}
+            } else if matches!(prop.as_str(), "color" | "background-color" | "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color" | "stop-color") {
+                let Some(value) = specified_color(raw) else { return; };
+                value
             } else if prop == "grid-auto-flow" {
                 if let Some(flow) = crate::grid_template::flow_value(raw) { flow.into() }
                 else if crate::supports_css_value(&prop, raw) { if raw.contains('(') { raw.into() } else { raw.to_ascii_lowercase() } }
@@ -2876,6 +2879,94 @@ pub fn parse_grid_columns_count(raw: &str) -> usize {
     count.max(1)
 }
 
+fn serialize_hex_color(hex: &[u8]) -> Option<String> {
+    let (r, g, b, a) = cssparser::color::parse_hash_color(hex).ok()?;
+    if a == 1. {
+        return Some(format!("rgb({r}, {g}, {b})"));
+    }
+    let mut result = format!("rgba({r}, {g}, {b}");
+    cssparser::color::serialize_color_alpha(&mut result, Some(a), true).ok()?;
+    result.push(')');
+    Some(result)
+}
+
+/// Preserve color keywords and element-dependent expressions in CSSOM.
+pub fn specified_color(raw: &str) -> Option<String> {
+    use cssparser::{Parser, Token};
+    // Hex literals without escapes need no tokenizer or temporary color object.
+    if let Some(hex) = raw.strip_prefix('#')
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return serialize_hex_color(hex.as_bytes());
+    }
+    let raw = strip_css_comments(raw);
+    let raw = raw.trim();
+    let mut input = Parser::new(raw);
+    let token = input.next().ok()?.clone();
+    if !input.is_exhausted() {
+        // Substitution can turn several tokens into one color at computed-value time.
+        return crate::supports_css_value("color", raw).then(|| raw.into());
+    }
+    match token {
+        Token::Ident(ident) => {
+            let lower = ascii_lowercase(&ident);
+            (matches!(
+                lower.as_ref(),
+                "transparent"
+                    | "currentcolor"
+                    | "initial"
+                    | "inherit"
+                    | "unset"
+                    | "revert"
+                    | "revert-layer"
+            ) || cssparser::color::parse_named_color(&lower).is_ok()
+                || agent_browser_dom::system_color(&lower).is_some())
+            .then(|| lower.into_owned())
+        }
+        Token::Hash(hex) | Token::IDHash(hex) => serialize_hex_color(hex.as_bytes()),
+        Token::Function(name) => {
+            let (_, args) = raw.split_once('(')?;
+            match ascii_lowercase(&name).as_ref() {
+                "rgb" | "rgba" | "hsl" | "hsla" | "hwb" | "lab" | "oklab" | "lch" | "oklch"
+                | "color" => {
+                    if crate::relative_color::after_from(args).is_some() || args.contains('(') {
+                        return Some(raw.into());
+                    }
+                    if name.eq_ignore_ascii_case("color")
+                        && let Some(channels) = linear_p3_channels(args)
+                    {
+                        return serialize_linear_p3(channels);
+                    }
+                    Some(serialize_css_color(parse_absolute_color(raw)?, raw))
+                }
+                "var" => crate::supports_css_value("color", raw).then(|| raw.into()),
+                "env" | "attr" | "if" | "light-dark" | "color-mix" | "color-layers"
+                | "contrast-color" | "alpha" => Some(raw.into()),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+// The color crate has no linear Display P3 tag. The coordinates use the
+// Display P3 grammar but need its transfer function only when converting for paint.
+fn linear_p3_channels(args: &str) -> Option<&str> {
+    let (space, channels) = args.trim_start().split_once(char::is_whitespace)?;
+    space
+        .eq_ignore_ascii_case("display-p3-linear")
+        .then(|| channels.strip_suffix(')').unwrap_or(channels))
+}
+
+fn serialize_linear_p3(channels: &str) -> Option<String> {
+    Some(
+        color::parse_color(&format!("color(display-p3 {channels})"))
+            .ok()?
+            .to_string()
+            .replacen("display-p3", "display-p3-linear", 1),
+    )
+}
+
 pub fn parse_absolute_color(raw: &str) -> Option<color::DynamicColor> {
     parse_color(raw, None)
 }
@@ -2899,6 +2990,15 @@ pub(super) fn color_value(
     }
     let normalized;
     if let Some((name, args)) = raw.split_once('(') {
+        if name.eq_ignore_ascii_case("color")
+            && let Some(channels) = linear_p3_channels(args)
+        {
+            let mut c = color::parse_color(&format!("color(display-p3 {channels})")).ok()?;
+            use color::ColorSpace;
+            let [r, g, b, _] = c.components;
+            c.components[..3].copy_from_slice(&color::Srgb::from_linear_srgb([r, g, b]));
+            return Some(c);
+        }
         let args = args.strip_suffix(')').unwrap_or(args);
         if let Some(rest) = crate::relative_color::after_from(args) {
             return if depth < 32 { crate::relative_color::parse(name, rest, current, depth + 1) } else { None };
@@ -2952,7 +3052,7 @@ pub(super) fn color_value(
         if name.contains("grey") {
             color::parse_color_prefix(&name.replace("grey", "gray")).ok()
         } else {
-            None
+            agent_browser_dom::system_color(&name).map(|c| (raw.len(), c.into()))
         }
     })?;
     if end != raw.len() {
@@ -3013,6 +3113,28 @@ pub fn normalize_css_color(raw: &str) -> String {
 }
 
 fn normalize_color(raw: &str, current: Option<&str>) -> String {
+    if let Some((name, args)) = raw.split_once('(')
+        && name.eq_ignore_ascii_case("color")
+        && let Some(channels) = linear_p3_channels(args)
+        && let Some(value) = serialize_linear_p3(channels)
+    {
+        return value;
+    }
+    // Already serialized legacy sRGB needs no conversion for computed style.
+    if let Some(channels) = raw.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
+        let mut fields = channels.split(", ");
+        let byte = |s: &str| {
+            s.len() <= 3
+                && (s == "0"
+                    || s.as_bytes()
+                        .first()
+                        .is_some_and(|b| matches!(b, b'1'..=b'9')))
+                && s.parse::<u8>().is_ok()
+        };
+        if (0..3).all(|_| fields.next().is_some_and(byte)) && fields.next().is_none() {
+            return raw.into();
+        }
+    }
     match raw {
         "white" => return "rgb(255, 255, 255)".into(),
         "black" => return "rgb(0, 0, 0)".into(),
@@ -3032,7 +3154,11 @@ pub fn serialize_css_color(mut color: color::DynamicColor, raw: &str) -> String 
         if matches!(color.cs, Hsl | Hwb) && missing.is_empty() {
             return color.convert(Srgb).to_string();
         }
-        if !matches!(color.cs, Hsl | Hwb) {
+        if !matches!(color.cs, Hsl | Hwb)
+            && !(color.cs == Srgb
+                && !raw.contains('(')
+                && agent_browser_dom::system_color(&ascii_lowercase(raw)).is_some())
+        {
             return color.to_string();
         }
     } else if !matches!(color.cs, Srgb | Hsl | Hwb) {

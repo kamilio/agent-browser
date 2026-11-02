@@ -6,6 +6,7 @@ pub mod entities;
 pub mod events;
 pub mod html;
 mod input_color;
+pub use input_color::system_color;
 pub mod node_iterator;
 pub mod selectors;
 pub mod tree;
