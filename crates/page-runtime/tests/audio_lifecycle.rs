@@ -420,6 +420,8 @@ fn audio_rate_offset_sums_connected_inputs_only_while_the_source_plays() {
             b.getChannelData(0)[i] = i;
             b.getChannelData(1)[i] = -2*i;
         }
+        b.getChannelData(0)[129] = NaN;
+        b.getChannelData(1)[130] = Infinity;
         const m = new AudioBufferSourceNode(c,{buffer:b}), extra = c.createConstantSource();
         if (m.connect(dc.offset) !== undefined) throw Error('AudioParam connection result');
         m.connect(dc.offset);
@@ -432,7 +434,8 @@ fn audio_rate_offset_sums_connected_inputs_only_while_the_source_plays() {
         c.startRendering().then(b => {
             const actual=b.getChannelData(0);
             for(let i=0;i<actual.length;i++) {
-                const expected=i<2 || i>=258 ? 0 : 0.5-i/2+(i>=128 ? 1:0);
+                const expected=i<2 || i>=258 ? 0 : i===129 ? dc.offset.defaultValue :
+                    i===130 ? dc.offset.maxValue : 0.5-i/2+(i>=128 ? 1:0);
                 if(actual[i]!==expected) throw Error([i,actual[i],expected]);
             }
         }).then(() => globalThis.outcome='ok',e => globalThis.outcome=String(e));

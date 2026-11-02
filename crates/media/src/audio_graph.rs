@@ -907,7 +907,13 @@ impl NativeAudioGraph {
                     for (i, sample) in ch0.iter_mut().enumerate() {
                         let time = (start_frame + i) as f64 / sr;
                         if time >= start && time < node.stopped {
-                            *sample += offset.at(time) as f32;
+                            let value = *sample + offset.at(time) as f32;
+                            // AudioParam substitutes its default for a NaN computed value.
+                            *sample = if value.is_nan() {
+                                1.
+                            } else {
+                                value.clamp(f32::MIN, f32::MAX)
+                            };
                         } else {
                             *sample = 0.;
                         }
