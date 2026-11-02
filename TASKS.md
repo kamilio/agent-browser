@@ -471,20 +471,20 @@
   clock. Three offline Zoom page tests and 66 media checks passed. Reference
   Chrome still aborts on about:blank (no usable sandbox). Dedicated workers share
   the page's QuickJS context.
-  At WPT `b05966edb`, buffer acquisition and native offline rendering through
-  `4b8bb84d` bring six AudioBuffer pages from 133/138 to 141/142; ConvolverNode
-  is missing. Across 28 source-node pages, 10 now pass in full (previously zero);
-  220/277 assertions pass, up from 46/120 as more checks execute. One loop test
-  times out, and the separate HTTPS page needs a secure server. Looping, rate
-  automation, wider channel layouts and dynamic graphs remain open.
-  With `5acf4664`, 382 offline CSS Grid reports matched baseline. In 25 pinned
-  groups of four release runs, stereo PCM writes fell from 63 to 56 ms and 8,000
-  source playbacks from 85 to 71 ms. For 4,000 gallery resizes, medians were
-  75→76 ms initially and 75→75 ms in a 41-group repeat; fresh PCM playback
-  was 51→51 and 51→50 ms. The offline Zoom page and 66 media checks passed.
-  The two failing page-runtime suites (24/25) also failed on baseline. Reference
-  Chrome still aborts on about:blank (“No usable sandbox”); no live Zoom or
-  full-WPT pass, and broader performance remains unverified.
+  At WPT `b05966edb`, native buffer playback with forward/reverse loops, detune,
+  and stepped rate automation (`f5dd6e00`) passes 20/28 offline source-node
+  pages, up from 10/28 at `5acf4664`. Assertions rose from 220/277 to 261/280
+  with no harness timeouts. The HTTPS page still needs a secure server. Six
+  AudioBuffer pages remain at 141/142: ConvolverNode is missing. Multichannel
+  routing, oscillator construction, and null-source completion timing also remain open.
+  With `c9cebeb7`, 382 offline CSS Grid reports matched baseline. In 25 pinned
+  groups of four release runs, medians (ms) were offline stereo render 11→7,
+  fresh streaming playback 50→49, stereo PCM writes 57→56, array reads 38→36,
+  and gallery resizes 77→76. Offline Zoom page tests passed. All 66 media checks
+  passed in isolation; one worker-clock gap exceeded 150 ms under concurrent load.
+  The two known page-runtime failures (suites 24/25) remain. Reference Chrome's
+  sandbox blocked the last live attempt; full WPT, broader performance and live
+  Zoom remain unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
