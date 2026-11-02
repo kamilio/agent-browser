@@ -616,6 +616,14 @@
   15,000 rectangle clones from 57 to 37 ms, and 100 frames reading DOMRect from
   32 to 31 ms. Offline Zoom video, mirror, badge and panel timings held or improved;
   66 offline Zoom checks passed. Worker geometry conformance remains unverified.
+  At `16fbc58d`, Window DOMMatrix CSS transform lists raised geometry to 19/20
+  pages (651/707 assertions); all 56 remaining failures need Path2D.addPath.
+  All 44 canvas transform pages and five adjacent geometry pages passed.
+  Numeric matrices round-trip between Window and Worker with the receiving
+  prototype; the full worker WPT harness remains unverified. Across 20 paired
+  release runs, 20,000 matrix strings took 128→77.5 ms; worker startup, numeric
+  matrices, and the four Zoom drawing workloads had zero median paired difference.
+  All 66 offline Zoom checks passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
