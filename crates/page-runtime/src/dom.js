@@ -1954,10 +1954,98 @@
     }
     // Expand the pen in its current coordinate system. The centerline is
     // already in device coordinates, even if it was built under a different CTM.
+    // Split contours at dash boundaries in pen coordinates. Only gaps lift the pen;
+    // vertices inside a dash keep their original joins, including the closing seam.
+    function dashedContours(paths,matrix,dash,offset,bounds) {
+        const period=dash.reduce((a,b)=>a+b,0);
+        if (!period) return paths;
+        const [a,b,c,d]=matrix ?? identityMatrix, det=a*d-b*c, out=[];
+        if (!det || !Number.isFinite(det)) return out;
+        let initial=0, phase=offset%period;
+        // Walking backward for negative offsets avoids losing a small offset
+        // when the sum of the dash lengths is much greater than its magnitude.
+        if (phase<0) {
+            do {initial=(initial || dash.length)-1; phase+=dash[initial];} while (phase<0);
+        } else {
+            while (phase>0 && phase>=dash[initial]) {
+                phase-=dash[initial]; initial=(initial+1)%dash.length;
+            }
+        }
+        for (const path of paths) {
+            let run=null, index=initial, left=dash[index]-phase, lastTangent=null;
+            const first=out.length;
+            const advance=()=>{index=(index+1)%dash.length;left=dash[index];run=null;};
+            const skip=distance=>{
+                run=null;
+                if (distance<left) {left-=distance;return;}
+                distance=(distance-left)%period;
+                advance();
+                while (distance>0 && distance>=left) {distance-=left;advance();}
+                left-=distance;
+            };
+            const zeros=(x,y,u,v)=>{
+                while (!left) {
+                    if (!(index%2)) {
+                        const dot=[x,y]; dot.tangent=[u,v]; out.push(dot);
+                    }
+                    advance();
+                }
+            };
+            const end=path.length+(path.closed && path.length ? 2 : 0);
+            for(let i=2;i<end;i+=2) {
+                const x=path[i-2], y=path[i-1], X=path[i%path.length], Y=path[(i+1)%path.length];
+                const dx=X-x,dy=Y-y, u=(d*dx-c*dy)/det,v=(a*dy-b*dx)/det,len=Math.hypot(u,v);
+                if (!len || !Number.isFinite(len)) continue;
+                lastTangent=[u/len,v/len];
+                let pos=0, stop=len;
+                // Cull the centerline against bounds expanded by the pen and joins.
+                // Advance the pattern across invisible lengths without allocating dashes.
+                if (bounds) {
+                    for (let k=0;k<2;k++) {
+                        const start=k ? y : x,delta=k ? dy : dx,low=bounds[k],high=bounds[k+2];
+                        if (!delta) {if (start<low || start>high) stop=0;continue;}
+                        const t0=(low-start)/delta*len, t1=(high-start)/delta*len;
+                        pos=Math.max(pos,Math.min(t0,t1));stop=Math.min(stop,Math.max(t0,t1));
+                    }
+                    if (pos>=stop) {skip(len);lastTangent=null;continue;}
+                    if (pos) skip(pos);
+                }
+                let px=x+dx*(pos/len), py=y+dy*(pos/len);
+                while (pos<stop) {
+                    zeros(px,py,...lastTangent);
+                    const n=Math.min(left,stop-pos), next=pos+n;
+                    // Stop if a positive step cannot advance in double precision.
+                    if (next===pos) break;
+                    const ex=next>=len ? X : x+dx*(next/len), ey=next>=len ? Y : y+dy*(next/len);
+                    if (!(index%2)) {
+                        if (!run) {run=[px,py];out.push(run);}
+                        run.push(ex,ey);
+                    }
+                    left-=n;
+                    if (!left) advance();
+                    pos=next;px=ex;py=ey;
+                }
+                if (stop<len) {skip(len-stop);lastTangent=null;}
+            }
+            if (lastTangent && !left) zeros(path[path.closed ? 0 : path.length-2],path[path.closed ? 1 : path.length-1],...lastTangent);
+            if (path.closed && out.length>first) {
+                const head=out[first],tail=out[out.length-1],n=tail.length;
+                if (!head.tangent && !tail.tangent && head[0]===path[0] && head[1]===path[1] &&
+                    tail[n-2]===path[0] && tail[n-1]===path[1]) {
+                    if (head===tail) head.closed=true;
+                    else {
+                        for(let i=2;i<head.length;i++) tail.push(head[i]);
+                        out[first]=tail;out.pop();
+                    }
+                }
+            }
+        }
+        return out;
+    }
     function strokeContours(paths,matrix,width,cap,join,limit) {
         const [a,b,c,d]=matrix ?? identityMatrix, det=a*d-b*c, half=width/2, result=[];
         if (!det || !Number.isFinite(det)) return result;
-        const offset=(x,y,u,v)=>[x+a*u+c*v,y+b*u+d*v];
+        const offset=matrix ? (x,y,u,v)=>[x+a*u+c*v,y+b*u+d*v] : (x,y,u,v)=>[x+u,y+v];
         // One nonzero fill of consistently oriented polygons composites overlaps once.
         const polygon=(...points)=>{
             let area=0;
@@ -1978,6 +2066,13 @@
             result.push(p);
         };
         for(const p of paths) {
+            if (p.length===2 && p.tangent) {
+                const [x,y]=p,[u,v]=p.tangent;
+                if (cap==='round') arcFan(x,y,0,2*Math.PI);
+                if (cap==='square') polygon(...[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>
+                    offset(x,y,half*(i*u-j*v),half*(i*v+j*u))));
+                continue;
+            }
             const segments=[];
             for(let i=2;i<p.length+(p.closed ? 2 : 0);i+=2) {
                 const x=p[i-2], y=p[i-1], X=p[i%p.length], Y=p[(i+1)%p.length];
@@ -3707,7 +3802,7 @@
             canvas._pixelColorSpace = space;
             const black = ['#000000',0xff000000,0xff000000];
             let fill = black, stroke = black, alpha = 1, operation = 0, clip = null, bitmapPaint = false;
-            let lineWidth=1, lineCap="butt", lineJoin="miter", miterLimit=10;
+            let lineWidth=1, lineCap="butt", lineJoin="miter", miterLimit=10, dash=[], dashOffset=0, font='10px sans-serif';
             let wordPixels, words, matrix=null, clipMask=null, paths=[], rectOnly=null, ellipseOnly=null, roundOnly=null;
             const point=(x,y)=>matrix ? [matrix[0]*x+matrix[2]*y+matrix[4], matrix[1]*x+matrix[3]*y+matrix[5]] : [x,y];
             const setMatrix=(m)=>{
@@ -3805,14 +3900,16 @@
                 if (dirty) host.canvasBitmap(canvas[ID],w,h,byteView(pixels),dirty);
                 else host.canvasBitmap(canvas[ID],w,h,byteView(pixels));
             };
-            canvasResets.set(canvas,() => {
+            const reset=() => {
                 canvas._pixels=null; wordPixels=words=null;
-                lineWidth=1; lineCap='butt'; lineJoin='miter'; miterLimit=10;
+                lineWidth=1; lineCap='butt'; lineJoin='miter'; miterLimit=10; dash=[]; dashOffset=0;
                 fill=stroke=black; alpha=1; operation=0; clip=null; states.length=0;
                 matrix=clipMask=rectOnly=ellipseOnly=roundOnly=null; paths=[];
                 if (bitmapPaint) {host.canvasBitmap(canvas[ID],0,0,new Uint8Array(0)); bitmapPaint=false;}
                 canvas.removeAttribute('data-canvas-ops');
-            });
+                font='10px sans-serif';
+            };
+            canvasResets.set(canvas,reset);
             const clipBounds = (w,h) => clip ?
                 [Math.max(0,Math.min(w,clip[0])),Math.max(0,Math.min(h,clip[1])),
                  Math.max(0,Math.min(w,clip[2])),Math.max(0,Math.min(h,clip[3]))] : [0,0,w,h];
@@ -3931,7 +4028,21 @@
                     appendPoint(cx+x*cos-y*sin,cy+x*sin+y*cos,false);
                 }
             };
-            const outline=paths=>strokeContours(paths,matrix,lineWidth,lineCap,lineJoin,miterLimit);
+            const outline=(paths,x,y)=>{
+                if (dash.length) {
+                    const [a,b,c,d]=matrix ?? identityMatrix;
+                    const tip=lineWidth/2*Math.max(Math.SQRT2,lineJoin==='miter' ? miterLimit : 1);
+                    const mx=tip*Math.hypot(a,c)+1, my=tip*Math.hypot(b,d)+1;
+                    let bounds=null;
+                    if (x!==undefined) bounds=[x-mx,y-my,x+mx,y+my];
+                    else if (!operation) {
+                        const [w,h]=host.canvasSize(canvas[ID]);
+                        bounds=[-mx,-my,w+mx,h+my];
+                    }
+                    paths=dashedContours(paths,matrix,dash,dashOffset,bounds);
+                }
+                return strokeContours(paths,matrix,lineWidth,lineCap,lineJoin,miterLimit);
+            };
             const rounded=(x,y,w,h,corners)=>{
                 const [tl,tr=tl,br=tl,bl=tr]=corners, W=Math.abs(w), H=Math.abs(h);
                 const maxW=Math.max(tl[0]+tr[0],bl[0]+br[0]), maxH=Math.max(tl[1]+bl[1],tr[1]+br[1]);
@@ -3973,7 +4084,6 @@
             };
             const methods={
                 canvas,
-                font: '10px sans-serif',
                 fillRect(x,y,w,h) { paintRect(x,y,w,h,false); },
                 clearRect(x,y,w,h) { paintRect(x,y,w,h,true); },
                 strokeRect(x,y,w,h) {
@@ -4100,7 +4210,7 @@
                     if (arguments.length<2) throw new TypeError('Expected two coordinates');
                     x=+x;y=+y;
                     return Number.isFinite(x) && Number.isFinite(y) &&
-                        containsPoint(outline(currentContours()),x,y,'nonzero');
+                        containsPoint(outline(currentContours(),x,y),x,y,'nonzero');
                 },
                 fill(rule='nonzero') {
                     if (arguments.length && commandsOf(rule))
@@ -4144,8 +4254,23 @@
                         clipMask=next;
                     }
                 },
-                save() { states.push([fill,stroke,alpha,operation,clip,clipMask,matrix,lineWidth,lineCap,lineJoin,miterLimit]); },
-                restore() { if (states.length) [fill,stroke,alpha,operation,clip,clipMask,matrix,lineWidth,lineCap,lineJoin,miterLimit]=states.pop(); },
+                reset,
+                setLineDash(segments) {
+                    if (segments===null || (typeof segments!=='object' && typeof segments!=='function'))
+                        throw new TypeError('Expected a sequence');
+                    const values=[];
+                    for (const n of segments) values.push(+n);
+                    if (values.every(x=>Number.isFinite(x) && x>=0))
+                        dash=values.length%2 ? values.concat(values) : values;
+                },
+                getLineDash() {return dash.slice();},
+                save() { states.push([fill,stroke,alpha,operation,clip,clipMask,matrix,lineWidth,lineCap,lineJoin,miterLimit,dash,dashOffset,font]); },
+                restore() {
+                    const s=states.pop();
+                    if (!s) return;
+                    fill=s[0];stroke=s[1];alpha=s[2];operation=s[3];clip=s[4];clipMask=s[5];matrix=s[6];
+                    lineWidth=s[7];lineCap=s[8];lineJoin=s[9];miterLimit=s[10];dash=s[11];dashOffset=s[12];font=s[13];
+                },
                 scale(x,y) { if (arguments.length<2) throw new TypeError('Expected two factors'); multiply(+x,0,0,+y,0,0); },
                 rotate(angle) {
                     if (!arguments.length) throw new TypeError('Expected an angle');
@@ -4319,7 +4444,9 @@
             this._ctx2d=Object.assign(new PageContext2D(host,space),methods);
             Object.defineProperties(this._ctx2d,{
                 fillStyle: {get:()=>fill[0],set:v=>{fill=parseStyle(v,fill);}},
+                font: {get:()=>font,set:v=>{font=`${v}`;}},
                 lineWidth: {get:()=>lineWidth,set:v=>{v=+v;if (Number.isFinite(v)&&v>0) lineWidth=v;}},
+                lineDashOffset: {get:()=>dashOffset,set:v=>{v=+v;if(Number.isFinite(v)) dashOffset=v;}},
                 miterLimit: {get:()=>miterLimit,set:v=>{v=+v;if (Number.isFinite(v)&&v>0) miterLimit=v;}},
                 lineCap: {get:()=>lineCap,set:v=>{v=String(v);if (v==='butt'||v==='round'||v==='square') lineCap=v;}},
                 lineJoin: {get:()=>lineJoin,set:v=>{v=String(v);if (v==='bevel'||v==='miter'||v==='round') lineJoin=v;}},

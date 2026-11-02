@@ -626,3 +626,41 @@ fn reusable_paths_draw_under_the_current_transform_without_changing_the_default_
            String(c.getImageData(10,10,1,1).data)!=='255,0,0,255') throw Error('curve clip');
     "#,"reusable-path.js",Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn dashed_strokes_preserve_closed_joins_caps_and_subpath_phase() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "", "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const c=new OffscreenCanvas(40,30).getContext('2d'), ring=new Path2D();
+        ring.rect(6,6,8,8); c.setLineDash([7,3]); c.lineWidth=4;
+        c.stroke(ring);
+        const alpha=(x,y)=>c.getImageData(x,y,1,1).data[3];
+        // Both sides of the seam are painted; butt caps would miss the outer corner.
+        if(!alpha(4,4) || !c.isPointInStroke(ring,4.5,4.5) || alpha(13,5)) throw Error('closed seam');
+        c.save(); c.resetTransform(); c.setLineDash([0,4]); c.lineCap='round'; c.lineWidth=2;
+        const p=new Path2D(); p.moveTo(19,2); p.lineTo(19,14); p.moveTo(23,3); p.lineTo(23,15);
+        c.stroke(p);
+        for(const [x,y,drawn] of [[19,2,true],[19,4,false],[19,14,true],[23,3,true],[23,5,false]]) {
+            if(!!alpha(x,y)!==drawn || c.isPointInStroke(p,x+.5,y+.5)!==drawn) throw Error('dot at '+[x,y]);
+        }
+        c.restore();
+        if(String(c.getLineDash())!=='7,3' || c.lineCap!=='butt') throw Error('saved dash');
+        const copy=c.getLineDash();copy[0]=100;
+        try {c.setLineDash([NaN,Symbol()]);throw Error('did not finish conversions');} catch(e){if(!(e instanceof TypeError)) throw e;}
+        if(c.getLineDash()[0]!==7) throw Error('mutated stored dash');
+        c.setLineDash([2,3]); c.lineDashOffset=1; c.scale(2,1);
+        const line=new Path2D('M8 22h10'); c.stroke(line);
+        if(!alpha(16,22) || alpha(20,22) || !alpha(25,22)) throw Error('user-space dash length');
+        c.save(); c.reset(); c.restore();
+        if(alpha(4,4) || c.lineDashOffset!==0 || c.getLineDash().length || !c.getTransform().isIdentity)
+            throw Error('reset retained pixels or saved state');
+        c.setLineDash([4,4]); c.lineWidth=2;
+        c.moveTo(-1e9,5); c.lineTo(1e9,5); c.stroke();
+        for(let x=0;x<40;x++) if(alpha(x,5)!==(x%8<4 ? 255 : 0)) throw Error('culled phase at '+x);
+        if (!c.isPointInStroke(999999993,5) || c.isPointInStroke(999999997,5))
+            throw Error('hit test outside the canvas');
+    "#,"dashed-path.js", Duration::from_secs(2)).unwrap();
+}
