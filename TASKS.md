@@ -523,6 +523,14 @@
   checks passed. In 12 pinned groups of four release runs, median ms were:
   500 scheduled PCM buffers 54.0→37.6, overlapping buffers 24.0→24.2,
   three-tone capture 76.2→76.7 and gallery canvas writes 29.0→28.8.
+  At `6b5b1c0`, the same set plus two PeriodicWave pages passes 67/84 at
+  WPT `b05966edb` (64/84 before; 1222/1295 assertions, previously 1177/1270).
+  Custom, square, sawtooth and triangle waves render offline; coefficients
+  are copied, harmonic filtering preserves gain, and oversized tables are
+  rejected. Oscillator ramps and connected frequency controls remain open.
+  All 66 isolated Zoom media checks and 27 page audio lifecycle checks passed.
+  In 15 pinned groups of four release runs, median ms were sine rendering
+  28.4→20.9, scheduled PCM 30.8→31.1, capture 76.1→74.4 and gallery 27.5→27.4.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
