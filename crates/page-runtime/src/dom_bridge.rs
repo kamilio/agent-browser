@@ -2161,7 +2161,7 @@ fn child_mutation_work(
             {
                 scripts.push(node.id.0);
             }
-            stack.extend(node.children.iter().rev().copied());
+            dom.tree.push_shadow_including_children(node, &mut stack);
             next = stack.pop().map(|id| dom.tree.get(id)).transpose()?;
         }
         if pending_scripts && dom.unstarted_scripts.contains(&pid) {
@@ -2609,10 +2609,58 @@ pub fn install_dom_bindings<'js>(
     host.set("validCustomName", Function::new(ctx.clone(), |name: String| {
         agent_browser_dom::tree::valid_custom_element_name(&name)
     })?)?;
+    host.set(
+        "isConstructor",
+        Function::new(ctx.clone(), |value: rquickjs::Value<'js>| {
+            value.is_constructor()
+        })?,
+    )?;
     let st = state.clone();
     host.set("registerUpgradeTag", Function::new(ctx.clone(), move |tag: String| {
         st.borrow_mut().upgrade_tags.insert(tag);
     })?)?;
+    let st = state.clone();
+    host.set(
+        "customElementCandidates",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, root: u64, shadow: bool, tag: Option<String>| {
+                let dom = st.borrow();
+                let mut result = Vec::new();
+                if tag.as_ref().map_or_else(|| dom.tree.custom_element_count() != 0,
+                    |tag| dom.tree.has_custom_element_tag(tag)) {
+                    let root = NodeId(root);
+                    let mut stack = if shadow {
+                        dom.tree
+                            .children_of(root)
+                            .map_err(|e| throw_dom_err(&ctx, e))?
+                            .iter()
+                            .rev()
+                            .copied()
+                            .filter(|id| dom.tree.is_shadow_child(*id))
+                            .collect()
+                    } else {
+                        vec![root]
+                    };
+                    while let Some(id) = stack.pop() {
+                        let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                        if id != root && node.kind == agent_browser_dom::NodeKind::Document {
+                            continue;
+                        }
+                        if tag.as_ref().map_or_else(
+                            || dom.upgrade_tags.contains(&node.tag_name),
+                            |tag| tag == &node.tag_name,
+                        ) && !dom.tree.is_defined(id)
+                        {
+                            result.push(id.0);
+                        }
+                        dom.tree.push_shadow_including_children(node, &mut stack);
+                    }
+                }
+                Ok::<_, JsError>(result)
+            },
+        )?,
+    )?;
     let st = state.clone();
     host.set("setIsValue", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, name: rquickjs::String<'js>| {
         st.borrow_mut().tree.initialize_is_value(NodeId(id), string_units(&ctx, &name)?).map_err(|e| throw_dom_err(&ctx, e))
@@ -3728,6 +3776,26 @@ pub fn install_dom_bindings<'js>(
                             .iter()
                             .map(|n| n.0 as i64)
                             .collect()),
+                        "lightElements" => {
+                            let mut result = Vec::new();
+                            let mut stack = vec![nid];
+                            while let Some(id) = stack.pop() {
+                                let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                                if id != nid && node.kind == agent_browser_dom::NodeKind::Document {
+                                    continue;
+                                }
+                                if node.kind == agent_browser_dom::NodeKind::Element {
+                                    result.push(id.0 as i64);
+                                }
+                                stack.extend(
+                                    node.children
+                                        .iter()
+                                        .rev()
+                                        .filter(|id| !dom.tree.is_shadow_child(**id)),
+                                );
+                            }
+                            Ok(result)
+                        }
                         "lightSubtree" => {
                             let mut ids = vec![nid.0 as i64];
                             let mut index = 0;

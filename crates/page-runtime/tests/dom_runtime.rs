@@ -4134,3 +4134,40 @@ fn attribute_callbacks_keep_the_registered_method_and_the_attribute_namespace() 
         if (JSON.stringify(calls)!==JSON.stringify(expected)) throw Error(JSON.stringify(calls));
     "#).unwrap();
 }
+
+#[test]
+fn scoped_definitions_upgrade_a_snapshot_in_document_association_order() {
+    let mut page = PageRuntime::from_html(default_limits(), "<body></body>", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const registry = new CustomElementRegistry();
+        const other = document.implementation.createHTMLDocument('');
+        const make = (doc, id) => {
+            const el = doc.createElement('x-order', {customElementRegistry:registry});
+            el.id = id;
+            doc.body.appendChild(el);
+            return el;
+        };
+        make(other, 'first');
+        const last = make(document, 'last');
+        const log = [];
+        class Item extends HTMLElement {
+            constructor() { super(); log.push(this.id); if (this.id === 'first') last.remove(); }
+        }
+        const waiter = registry.whenDefined('x-order');
+        if (waiter !== registry.whenDefined('x-order')) throw Error('lost pending promise identity');
+        class Broken extends HTMLElement {
+            static get disabledFeatures() {
+                registry.define('x-nested', Item);
+            }
+        }
+        try { registry.define('x-order', Broken); throw Error('accepted recursive definition'); }
+        catch (e) { if (e.name !== 'NotSupportedError') throw e; }
+        customElements.define('x-order', class extends HTMLElement {});
+        registry.define('x-order', Item);
+        if (log.join() !== 'first,last' || !(last instanceof Item)) throw Error('upgrade order: ' + log);
+        const root = document.createElement('div', {customElementRegistry:null});
+        root.innerHTML = '<x-order></x-order>';
+        registry.initialize(root);
+        if (!(root.firstChild instanceof Item)) throw Error('failed to initialize null registry');
+    "#).unwrap();
+}

@@ -1006,7 +1006,7 @@
                 return copy;
             }
             const copy = wrapNode(id);
-            if (customSelector) upgradeSubtree(copy);
+            if (registeredTags.size) upgradeSubtree(copy);
             return copy;
         }
         compareDocumentPosition(other) {
@@ -1299,6 +1299,11 @@
                 this.appendChild(child);
             }
         }
+    }
+
+    class ShadowRoot extends DocumentFragment {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        get customElementRegistry() { return elementRegistry(this); }
     }
 
     const tokenLists = new WeakMap();
@@ -2617,6 +2622,7 @@
     }
     const writeAttribute = host.setAttr;
     class Element extends Node {
+        get customElementRegistry() { return elementRegistry(this); }
         get tagName() { return this.nodeName; }
         get prefix() { return host.getContent(this[ID], 'prefix') || null; }
         get localName() {
@@ -2645,7 +2651,11 @@
             if (this._attachedShadow) {
                 throw new Error("InvalidStateError: Shadow root cannot be created on a host which already hosts a shadow tree");
             }
-            const frag = document.createDocumentFragment();
+            const doc = this.ownerDocument;
+            const registry = creationRegistry(init.customElementRegistry, doc);
+            const frag = doc.createDocumentFragment();
+            Object.setPrototypeOf(frag, ShadowRoot.prototype);
+            associateRegistry(frag, registry, doc);
             const hostEl = this;
             host.attachShadowRoot(this[ID]);
             (shadowHosts ??= new WeakMap()).set(frag, hostEl);
@@ -2697,6 +2707,8 @@
                     }
                     const parsed = host.parseHtmlToFragment(String(html ?? ''));
                     const wrapped = globalThis.__agentBrowserWrapNode(parsed);
+                    const registry = elementRegistry(frag);
+                    if (registry !== globalRegistry) setParsedRegistry(wrapped, registry);
                     const head = wrapped.querySelector('head');
                     if (head) {
                         for (const child of Array.from(head.childNodes)) {
@@ -2773,8 +2785,9 @@
             const removedNodes = target?.childNodes;
             const flags = host.setContent(this[ID], 'setInnerHTML', markup, '');
             if (flags & 2) host.pruneFrameTimers?.();
-            if ((flags & 4) && customSelector && !(this instanceof HTMLTemplateElement))
-                for (const el of this.querySelectorAll(customSelector)) upgradeElement(el);
+            if (nodeRegistries.has(this)) setParsedRegistry(this, elementRegistry(this));
+            if ((flags & 4) && registeredTags.size && !(this instanceof HTMLTemplateElement))
+                upgradeSubtree(this);
             if (target) {
                 globalThis.__notifyMutation('childList', target, {
                     addedNodes: target.childNodes,
@@ -2785,7 +2798,7 @@
         get outerHTML() { return host.serializeHTML(this[ID], true); }
         set outerHTML(v) {
             const markup = typeof v === 'string' ? v : v === null ? '' : `${v}`;
-            const parent = customSelector && (markup.includes('-') || (builtinTags.size && markup.includes('&'))) && this.parentNode;
+            const parent = registeredTags.size && (markup.includes('-') || (builtinTags.size && markup.includes('&'))) && this.parentNode;
             const prev = parent && this.previousSibling, next = parent && this.nextSibling;
             const flags = host.setContent(this[ID], 'setOuterHTML', markup, '');
             if (flags & 2) host.pruneFrameTimers?.();
@@ -2795,7 +2808,7 @@
             pos = String(pos).toLowerCase();
             const markup = String(html ?? '');
             let parent, prev, next;
-            if (customSelector && (markup.includes('-') || (builtinTags.size && markup.includes('&')))) {
+            if (registeredTags.size && (markup.includes('-') || (builtinTags.size && markup.includes('&')))) {
                 parent = pos === 'beforebegin' || pos === 'afterend' ? this.parentNode : this;
                 prev = pos === 'beforebegin' ? this.previousSibling : pos === 'afterend' ? this :
                     pos === 'beforeend' ? this.lastChild : null;
@@ -5087,6 +5100,7 @@
     globalThis.TreeWalker = TreeWalker;
 
     class Document extends Node {
+        get customElementRegistry() { return documentRegistry(this); }
         constructor() { super(); initDocument(this, 'application/xml'); }
         append(...nodes) {
             if (this !== docObj && !secondaryTypes.has(this)) throw new TypeError('Expected a Document');
@@ -5262,41 +5276,49 @@
         createElement(tag, options = undefined) {
             if (!arguments.length) throw new TypeError('Missing local name');
             tag = typeof tag === 'string' ? tag : `${tag}`;
-            if (this === docObj && options === undefined && (!customSelector || htmlInterfaces[tag]))
+            if (this === docObj && options === undefined && (!globalDefinitions || htmlInterfaces[tag]))
                 return wrapNode(host.createElement(tag), tag);
-            const is = typeof options === 'string' ? undefined : options?.is;
+            const selected = options?.customElementRegistry;
+            const is = options?.is;
+            const registry = creationRegistry(selected, this, is);
             const name = is === undefined ? null : `${is}`;
             if (this === docObj) {
-                const def = customSelector && tag.includes('-') && _ceDefs.get(asciiLowerName(tag));
+                const def = tag.includes('-') && (registry === globalRegistry ? globalDefinitions : registryData.get(registry)?.defs)?.get(asciiLowerName(tag));
                 if (def && !def.extends) return createAutonomous(def, null);
                 const el = wrapNode(host.createElement(tag), tag);
+                associateRegistry(el, registry, this);
                 if (name !== null) {
                     host.setIsValue(el[ID], name);
-                    if (customSelector) upgradeElement(el);
+                    if (registeredTags.size) upgradeElement(el);
                 }
                 return el;
             }
             const type = secondaryTypes.get(this) ?? host.getContent(this[ID], 'documentType');
             const el = owned(this, wrapNode(type === 'text/html' ? host.createElement(tag) :
                 host.createNode('xmlElement', type === 'application/xhtml+xml' ? htmlNS : '', tag)));
+            if (selected !== undefined || registry !== null) associateRegistry(el, registry, this);
             if (name !== null && el instanceof HTMLElement) host.setIsValue(el[ID], name);
+            if (registry && registeredTags.size && el instanceof HTMLElement) upgradeElement(el);
             return el;
         }
         createElementNS(ns, tag, options = undefined) {
             if (arguments.length < 2) throw new TypeError('Expected namespace and qualified name');
             ns = ns == null ? '' : `${ns}`; tag = `${tag}`;
-            const is = typeof options === 'string' ? undefined : options?.is, name = is === undefined ? null : `${is}`;
-            if (this === docObj && ns === htmlNS && customSelector && tag.includes('-')) {
+            const selected = options?.customElementRegistry;
+            const is = options?.is;
+            const registry = creationRegistry(selected, this, is), name = is === undefined ? null : `${is}`;
+            if (ns === htmlNS && this === docObj && registeredTags.size && tag.includes('-')) {
                 const colon = tag.indexOf(':');
-                const def = _ceDefs.get(tag.slice(colon + 1));
+                const def = registryData.get(registry)?.defs.get(tag.slice(colon + 1));
                 if (def && !def.extends) {
                     if (colon >= 0) host.validateHtmlQName(tag);
                     return createAutonomous(def, colon < 0 ? null : tag.slice(0, colon));
                 }
             }
             const el = owned(this, wrapNode(host.createNode('elementNS', ns, tag)));
+            if (selected !== undefined || registry !== null) associateRegistry(el, registry, this);
             if (name !== null && el instanceof HTMLElement) host.setIsValue(el[ID], name);
-            if (this === docObj && customSelector && el instanceof HTMLElement) upgradeElement(el);
+            if (registry && registeredTags.size && el instanceof HTMLElement) upgradeElement(el);
             return el;
         }
         createCDATASection(data) {
@@ -5355,7 +5377,7 @@
             if (attrData.has(copy)) attrData.get(copy).doc = this;
             else {
                 host.setNodeDocument(copy[ID], this[ID]);
-                if (this === docObj && customSelector) upgradeSubtree(copy);
+                if (this === docObj && registeredTags.size) upgradeSubtree(copy);
             }
             return copy;
         }
@@ -6044,9 +6066,48 @@
         }});
     }
     // CustomElements Registry (window.customElements)
-    const _ceDefs = new Map();
-    const _ceConstructors = new Map();
-    const _ceWaiters = new Map();
+    const registryData = new WeakMap(), nodeRegistries = new WeakMap();
+    let activeDefinition, globalDefinitions;
+    function documentRegistry(doc) {
+        return doc === docObj ? globalRegistry : nodeRegistries.get(doc) ?? null;
+    }
+    host.installFrameRegistry = (win, doc) => {
+        const registry = new CustomElementRegistry();
+        registryData.get(registry).globalDocument = doc;
+        registryData.get(registry).documents.add(doc);
+        nodeRegistries.set(doc, registry);
+        Object.defineProperty(win, 'customElements', {get:() => registry, enumerable:true, configurable:true});
+    };
+    function elementRegistry(el) {
+        if (nodeRegistries.has(el)) return nodeRegistries.get(el);
+        const doc = host.navOne(el[ID], 'ownerDocument');
+        return doc === docObj[ID] ? globalRegistry : documentRegistry(wrapNode(doc));
+    }
+    function associateRegistry(node, registry, doc) {
+        if (registry === null || registryData.get(registry).globalDocument !== doc) {
+            nodeRegistries.set(node, registry);
+            if (registry) registryData.get(registry).documents.add(doc);
+        }
+    }
+    function setParsedRegistry(root, registry) {
+        // Only newly parsed light descendants take their parsing context's registry.
+        for (const id of host.navList(root[ID], 'lightElements')) {
+            if (id !== root[ID]) nodeRegistries.set(mutationNode(id), registry);
+        }
+    }
+    function creationRegistry(value, doc, is) {
+        if (value === undefined) return documentRegistry(doc);
+        if (value !== null && !registryData.has(value)) throw new TypeError('Expected a custom element registry');
+        if (is !== undefined) throw new DOMException('Cannot specify both is and customElementRegistry', 'NotSupportedError');
+        return value;
+    }
+    function constructDefinition(def) {
+        if (def.registry === globalRegistry && !activeDefinition) return Reflect.construct(def.ctor, []);
+        const prior = activeDefinition;
+        activeDefinition = def;
+        try { return Reflect.construct(def.ctor, []); }
+        finally { activeDefinition = prior; }
+    }
     const customStates = new WeakMap(), internalsTargets = new WeakMap();
     class ElementInternals {
         constructor() { throw new TypeError('Illegal constructor'); }
@@ -6074,7 +6135,7 @@
         return internals;
     }});
     function constructCustom(ctor, active) {
-        const def = _ceConstructors.get(ctor);
+        const def = activeDefinition?.ctor === ctor ? activeDefinition : globalData.ctors.get(ctor);
         if (!def || ctor === active || def.iface !== active) throw new TypeError('Invalid HTML constructor');
         const proposed = ctor.prototype;
         const proto = proposed !== null && (typeof proposed === 'object' || typeof proposed === 'function') ? proposed : active.prototype;
@@ -6086,9 +6147,17 @@
             return el;
         }
         const tag = def.extends ?? def.name;
-        const el = wrapNode(host.createElement(tag), tag);
-        if (def.extends) host.setIsValue(el[ID], def.name);
-        Object.setPrototypeOf(el, proto);
+        const id = host.createElement(tag);
+        let el;
+        if (def.extends) {
+            el = wrapNode(id, tag);
+            host.setIsValue(id, def.name);
+            Object.setPrototypeOf(el, proto);
+        } else {
+            el = Object.create(proto);
+            registerNode(el, id);
+        }
+        if (def.registry !== globalRegistry) nodeRegistries.set(el, def.registry);
         customStates.set(el, {def});
         host.finishCustomElement(el[ID], def.formAssociated);
         return el;
@@ -6099,7 +6168,7 @@
             try {
                 // Fresh creation calls the constructor without pushing an existing node
                 // onto the upgrade stack. The returned node may be a different instance.
-                const result = new def.ctor();
+                const result = constructDefinition(def);
                 const id = customStates.has(result) ? result[ID] :
                     result && typeof result === 'object' && host.cloneClass(result) !== 'Proxy'
                         ? ownDescriptor(result, ID)?.value : undefined;
@@ -6113,6 +6182,7 @@
         const id = prefix === null ? host.createElement(def.name) :
             host.createNode('elementNS', htmlNS, prefix + ':' + def.name);
         const el = wrapNode(id, def.name);
+        if (def.registry !== globalRegistry) nodeRegistries.set(el, def.registry);
         if (def.legacy) upgradeCustomElement(el, def);
         else {
             Object.setPrototypeOf(el, HTMLUnknownElement.prototype);
@@ -6121,7 +6191,7 @@
         return el;
     }
     const upgradeCustomElement = (el, def) => {
-        if (customStates.has(el) || !(el instanceof HTMLElement) || host.navOne(el[ID], 'ownerDocument') !== docObj[ID]) return;
+        if (customStates.has(el) || !(el instanceof HTMLElement)) return;
         const state = {def, upgrading:true};
         const initialAttributes = def.observedAttributes.length
             ? Array.from(attributeMap(el), attr => [attr.localName, attr.value, attr.namespaceURI]) : [];
@@ -6130,7 +6200,7 @@
         if (def.extends || !def.legacy) {
             def.stack.push(el);
             try {
-                if (Reflect.construct(def.ctor, []) !== el) throw new TypeError('Constructor did not return its element');
+                if (constructDefinition(def) !== el) throw new TypeError('Constructor did not return its element');
             } catch (error) {
                 state.def = null;
                 reportListenerError(error);
@@ -6157,98 +6227,158 @@
     function upgradeElement(el) {
         if (customStates.has(el)) return;
         const tag = host.nodeInfo(el[ID]);
-        let def = _ceDefs.get(tag);
+        const registry = elementRegistry(el);
+        if (!registry) return;
+        const defs = registryData.get(registry).defs;
+        let def = defs.get(tag);
         if (def?.extends || !def) {
             if (!builtinTags.has(tag)) return;
-            def = _ceDefs.get(host.isValue(el[ID]));
+            def = defs.get(host.isValue(el[ID]));
             if (def?.extends !== tag) return;
         }
         upgradeCustomElement(el, def);
     }
-    function upgradeSubtree(root) {
-        const descendants = root.querySelectorAll?.(customSelector) ?? [];
-        if (root instanceof HTMLElement) upgradeElement(root);
-        for (const el of descendants) upgradeElement(el);
+    function upgradeSubtree(root, registry) {
+        const backing = shadowHosts?.get(root);
+        for (const id of host.customElementCandidates((backing ?? root)[ID], !!backing, null)) {
+            const el = mutationNode(id);
+            if (!registry || elementRegistry(el) === registry) upgradeElement(el);
+        }
     }
     function upgradeInserted(parent, prev, next) {
         const candidates = [];
         for (let el = prev ? prev.nextSibling : parent.firstChild; el && el !== next; el = el.nextSibling) {
             if (el instanceof Element) {
-                candidates.push(el);
-                for (const descendant of el.querySelectorAll(customSelector)) candidates.push(descendant);
+                for (const id of host.customElementCandidates(el[ID], false, null)) candidates.push(mutationNode(id));
             }
         }
         for (const el of candidates) upgradeElement(el);
     }
-    const builtinTags = new Set();
-    let customSelector = '';
-    globalThis.customElements = {
+    const builtinTags = new Set(), registeredTags = new Set();
+    function stringSequence(value) {
+        if (value === undefined) return [];
+        if (value === null || (typeof value !== 'object' && typeof value !== 'function'))
+            throw new TypeError('Expected a sequence of strings');
+        const result = [];
+        for (const item of value) result.push(`${item}`);
+        return result;
+    }
+    class CustomElementRegistry {
+        constructor() {
+            registryData.set(this, {defs:new Map(), ctors:new Map(), waiters:new Map(), defining:false, documents:new Set()});
+        }
         define(name, constructor, _options = {}) {
+            const data = registryData.get(this);
             const tag = `${name}`;
-            if (!host.validCustomName(tag)) throw new DOMException('Invalid custom element name', 'SyntaxError');
-            if (_ceDefs.has(tag)) throw new DOMException('Name already registered', 'NotSupportedError');
-            if (_ceConstructors.has(constructor)) throw new DOMException('Constructor already registered', 'NotSupportedError');
+            if (!host.isConstructor(constructor)) throw new TypeError('Expected a constructor');
             const ext = _options?.extends;
             const local = ext === undefined ? null : `${ext}`;
-            if (local !== null && !htmlInterfaces[local]) throw new DOMException('Unknown built-in element', 'NotSupportedError');
-            const proto = constructor.prototype;
-            if (!proto || (typeof proto !== "object" && typeof proto !== "function")) throw new TypeError("Expected a constructor prototype");
-            const callbacks = [];
-            for (const key of ['connectedCallback', 'disconnectedCallback', 'connectedMoveCallback', 'attributeChangedCallback']) {
-                const cb = proto[key];
-                if (cb !== undefined && typeof cb !== 'function') throw new TypeError('Expected a custom element lifecycle callback');
-                callbacks.push(cb);
-            }
-            const [connectedCallback, disconnectedCallback, connectedMoveCallback, attributeChangedCallback] = callbacks;
-            const observed = attributeChangedCallback ? constructor.observedAttributes : undefined;
-            if (observed !== undefined && (observed === null || !['object', 'function'].includes(typeof observed)))
-                throw new TypeError('Expected observedAttributes to be a sequence');
-            const observedAttributes = [];
-            if (observed !== undefined) for (const key of observed) observedAttributes.push(`${key}`);
-            const legacy = !(proto instanceof HTMLElement) && (connectedCallback || attributeChangedCallback) ? proto : null;
-            const moveCallbacks = connectedMoveCallback ? [connectedMoveCallback] : [disconnectedCallback, connectedCallback].filter(Boolean);
-            const def = { name: tag, legacy, moveCallbacks, connectedCallback, ctor: constructor, attributeChangedCallback, observedAttributes, formAssociated: local === null && !!constructor.formAssociated,
-                noInternals: Array.from(constructor.disabledFeatures ?? [], String).includes('internals'),
-                extends: local, iface: local === null ? HTMLElement : htmlInterfaces[local], stack:[] };
-            if (observedAttributes.length) hasAttributeReactions = true;
-            _ceDefs.set(tag, def);
-            _ceConstructors.set(constructor, def);
+            if (!host.validCustomName(tag)) throw new DOMException('Invalid custom element name', 'SyntaxError');
+            if (data.defs.has(tag)) throw new DOMException('Name already registered', 'NotSupportedError');
+            if (data.ctors.has(constructor)) throw new DOMException('Constructor already registered', 'NotSupportedError');
+            if (local !== null && !Object.hasOwn(htmlInterfaces, local)) throw new DOMException('Unknown built-in element', 'NotSupportedError');
+            if (data.defining) throw new DOMException('Definition already in progress', 'NotSupportedError');
+            let def;
+            data.defining = true;
+            try {
+                const proto = constructor.prototype;
+                if (!proto || (typeof proto !== "object" && typeof proto !== "function")) throw new TypeError("Expected a constructor prototype");
+                const callback = key => {
+                    const cb = proto[key];
+                    if (cb !== undefined && typeof cb !== 'function') throw new TypeError('Expected a custom element lifecycle callback');
+                    return cb;
+                };
+                const connectedCallback = callback('connectedCallback'), disconnected = callback('disconnectedCallback');
+                const moved = callback('connectedMoveCallback'), adoptedCallback = callback('adoptedCallback');
+                const attributeChangedCallback = callback('attributeChangedCallback');
+                const observedAttributes = attributeChangedCallback ? stringSequence(constructor.observedAttributes) : [];
+                const disabled = stringSequence(constructor.disabledFeatures);
+                const formAssociated = Boolean(constructor.formAssociated);
+                const formCallbacks = formAssociated ? ['formAssociatedCallback', 'formResetCallback', 'formDisabledCallback', 'formStateRestoreCallback'].map(callback) : null;
+                const legacy = !(proto instanceof HTMLElement) && (connectedCallback || attributeChangedCallback) ? proto : null;
+                def = {registry:this, name:tag, legacy, connectedCallback, adoptedCallback, attributeChangedCallback, observedAttributes, formCallbacks,
+                    moveCallbacks:moved ? [moved] : [disconnected, connectedCallback].filter(Boolean),
+                    ctor:constructor, formAssociated:local === null && formAssociated, noInternals:disabled.includes('internals'),
+                    extends:local, iface:local === null ? HTMLElement : htmlInterfaces[local], stack:[]};
+            } finally { data.defining = false; }
+            if (def.observedAttributes.length) hasAttributeReactions = true;
+            data.defs.set(tag, def);
+            if (this === globalRegistry) globalDefinitions = data.defs;
+            data.ctors.set(constructor, def);
             const candidateTag = local ?? tag;
-            if (customSelector !== '*' && !builtinTags.has(candidateTag)) {
-                customSelector = /^[a-z][a-z0-9_-]*$/.test(candidateTag) ? (customSelector ? customSelector + ',' : '') + candidateTag : '*';
+            if (!registeredTags.has(candidateTag)) {
+                registeredTags.add(candidateTag);
+                host.registerUpgradeTag(candidateTag);
             }
-            host.registerUpgradeTag(candidateTag);
             if (local !== null) builtinTags.add(local);
-            for (const el of document.getElementsByTagName(candidateTag)) {
-                if (!local || host.isValue(el[ID]) === tag) upgradeCustomElement(el, def);
+            const candidates = [];
+            for (const doc of data.documents) {
+                for (const id of host.customElementCandidates(doc[ID], false, candidateTag)) {
+                    const el = mutationNode(id);
+                    const registry = nodeRegistries.has(el) ? nodeRegistries.get(el) : documentRegistry(doc);
+                    if (registry === this && (local === null || host.isValue(id) === tag)) candidates.push(el);
+                }
             }
-            const waiters = _ceWaiters.get(tag) || [];
-            _ceWaiters.delete(tag);
-            for (const resolve of waiters) resolve(constructor);
-        },
+            for (const el of candidates) upgradeCustomElement(el, def);
+            const waiter = data.waiters.get(tag);
+            if (waiter) {
+                data.waiters.delete(tag);
+                waiter.resolve(constructor);
+            }
+        }
         get(name) {
-            const def = _ceDefs.get(`${name}`);
+            if (!arguments.length) throw new TypeError('Missing name');
+            const def = registryData.get(this).defs.get(`${name}`);
             return def ? def.ctor : undefined;
-        },
+        }
         getName(constructor) {
-            return _ceConstructors.get(constructor)?.name ?? null;
-        },
+            if (typeof constructor !== 'function') throw new TypeError('Expected a function');
+            return registryData.get(this).ctors.get(constructor)?.name ?? null;
+        }
         whenDefined(name) {
-            const tag = `${name}`;
+            if (!arguments.length) return Promise.reject(new TypeError('Missing name'));
+            const data = registryData.get(this);
+            let tag;
+            try { tag = `${name}`; } catch (error) { return Promise.reject(error); }
             if (!host.validCustomName(tag)) return Promise.reject(new DOMException("Invalid custom element name", "SyntaxError"));
-            const existing = _ceDefs.get(tag);
+            const existing = data.defs.get(tag);
             if (existing) return Promise.resolve(existing.ctor);
-            return new Promise((resolve) => {
-                const list = _ceWaiters.get(tag) || [];
-                list.push(resolve);
-                _ceWaiters.set(tag, list);
-            });
-        },
+            let waiter = data.waiters.get(tag);
+            if (!waiter) {
+                waiter = Promise.withResolvers();
+                data.waiters.set(tag, waiter);
+            }
+            return waiter.promise;
+        }
+        initialize(root) {
+            if (!(root instanceof Node)) throw new TypeError('Expected a node');
+            const doc = root instanceof Document ? root : root.ownerDocument;
+            if (root instanceof Document && registryData.get(this).globalDocument && root !== registryData.get(this).globalDocument)
+                throw new DOMException('Document belongs to a different global registry', 'NotSupportedError');
+            if (root instanceof Document && !root.customElementRegistry) nodeRegistries.set(root, this);
+            const backing = shadowHosts?.get(root);
+            if (backing && elementRegistry(root) === null) associateRegistry(root, this, doc);
+            const roots = backing ? host.navList(backing[ID], 'shadowChildren') : [root[ID]];
+            const candidates = [];
+            for (const id of roots) {
+                for (const child of host.navList(id, 'lightElements')) {
+                    const el = mutationNode(child);
+                    if (elementRegistry(el) === null) nodeRegistries.set(el, this);
+                    if (elementRegistry(el) === this && registeredTags.size) candidates.push(el);
+                }
+            }
+            registryData.get(this).documents.add(doc);
+            for (const el of candidates) upgradeElement(el);
+        }
         upgrade(root) {
-            if (!root || typeof root.querySelectorAll !== 'function') return;
-            if (customSelector) upgradeSubtree(root);
-        },
-    };
+            if (!(root instanceof Node)) throw new TypeError('Expected a node');
+            if (registeredTags.size) upgradeSubtree(root, this);
+        }
+    }
+    const globalRegistry = new CustomElementRegistry(), globalData = registryData.get(globalRegistry);
+    globalThis.CustomElementRegistry = CustomElementRegistry;
+    Object.defineProperty(globalThis, 'customElements', {get:() => globalRegistry, enumerable:true, configurable:true});
+    Object.defineProperty(CustomElementRegistry.prototype, Symbol.toStringTag, {value:'CustomElementRegistry', configurable:true});
 
     class HTMLFieldSetElement extends HTMLElement {
         constructor() { return constructCustom(new.target, HTMLFieldSetElement); }
@@ -6750,7 +6880,7 @@
             } else if (ns !== 'http://www.w3.org/1999/xhtml') {
                 proto = Element.prototype;
             } else {
-                const iface = known || htmlInterfaces[local] || (local.includes('-') && (_ceDefs.has(local) || host.validCustomName(local)) ? HTMLElement : HTMLUnknownElement);
+                const iface = known || htmlInterfaces[local] || (local.includes('-') && (registeredTags.has(local) || host.validCustomName(local)) ? HTMLElement : HTMLUnknownElement);
                 proto = iface.prototype;
             }
         }
@@ -6803,7 +6933,7 @@
     };
     host.rangeFragment = (start, markup) => {
         const frag = wrapNode(host.parseRangeFragment(start[ID], markup));
-        if (customSelector && (markup.includes('-') || (builtinTags.size && markup.includes('&')))) upgradeSubtree(frag);
+        if (registeredTags.size && (markup.includes('-') || (builtinTags.size && markup.includes('&')))) upgradeSubtree(frag);
         return frag;
     };
     globalThis.__ab_getNodeById = id => wrapNode(id);
@@ -6874,6 +7004,7 @@
     globalThis.Comment = Comment;
     globalThis.DocumentType = DocumentType;
     globalThis.DocumentFragment = DocumentFragment;
+    globalThis.ShadowRoot = ShadowRoot;
     globalThis.Element = Element;
     for (const iface of new Set([...Object.values(htmlInterfaces), HTMLUnknownElement, mediaInterface])) {
         Object.defineProperty(globalThis, iface.name, {value:iface, writable:true, configurable:true});
@@ -6935,6 +7066,8 @@
         Object.defineProperty(NodeFilter, name, {writable:false, configurable:false});
 
     const docObj = wrapNode(host.docNode('root'));
+    globalData.globalDocument = docObj;
+    globalData.documents.add(docObj);
     const setWindowPrototype = Object.setPrototypeOf;
     function windowInterface(doc, proto, Window) {
         const id = requireNodeId(doc);

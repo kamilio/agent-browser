@@ -6805,6 +6805,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const win = state.window;
             const frame = {__proto__: null, window: win, document: state.document, html: !xmlType, url: responseUrl, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
             registerWindow(win, frame);
+            host.installFrameRegistry(win, state.document);
             frame.documentId = rangeNodeId(state.document);
             host.setFrameDocument(rangeNodeId(iframeEl), frame.documentId);
             host.registerFrameTarget(win, frame);

@@ -536,6 +536,7 @@ pub struct DocumentTree {
     active_radios: BTreeSet<NodeId>,
     custom_controls: HashSet<NodeId>,
     custom_elements: HashMap<NodeId, CustomElement>,
+    custom_element_tags: HashSet<String>,
     explicit_form_controls: HashSet<NodeId>,
     pub(crate) parser_form_owners: HashMap<NodeId, NodeId>,
     // Shadow children have a native parent edge to their host but their own form tree.
@@ -714,6 +715,7 @@ impl DocumentTree {
             active_radios: Default::default(),
             custom_controls: Default::default(),
             custom_elements: Default::default(),
+            custom_element_tags: Default::default(),
             parser_form_owners: Default::default(),
             explicit_form_controls: Default::default(),
             shadow_edges: Default::default(),
@@ -1222,6 +1224,7 @@ impl DocumentTree {
         self.active_radios.clear();
         self.custom_controls.clear();
         self.custom_elements.clear();
+        self.custom_element_tags.clear();
         self.parser_form_owners.clear();
         self.explicit_form_controls.clear();
         self.shadow_edges.clear();
@@ -1793,6 +1796,7 @@ impl DocumentTree {
         self.explicit_form_controls.extend(parsed.explicit_form_controls);
         self.custom_controls.extend(parsed.custom_controls);
         self.custom_elements.extend(parsed.custom_elements);
+        self.custom_element_tags.extend(parsed.custom_element_tags);
         if self.parser_form_owners.is_empty() {
             self.parser_form_owners = parsed.parser_form_owners;
         } else {
@@ -1893,6 +1897,10 @@ impl DocumentTree {
         self.custom_elements.len()
     }
 
+    pub fn has_custom_element_tag(&self, tag: &str) -> bool {
+        self.custom_element_tags.contains(tag)
+    }
+
     pub fn is_defined(&self, id: NodeId) -> bool {
         self.custom_elements.get(&id).is_none_or(|el| el.defined)
     }
@@ -1915,6 +1923,10 @@ impl DocumentTree {
                 ));
             }
             self.text_code_units += value.len();
+            let tag = &self.nodes[&id].tag_name;
+            if !self.custom_element_tags.contains(tag) {
+                self.custom_element_tags.insert(tag.clone());
+            }
             self.custom_elements.entry(id).or_default().is_value = Some(value);
         }
         Ok(())
@@ -2022,6 +2034,7 @@ impl DocumentTree {
         local: String,
     ) -> Result<NodeId, DomError> {
         let custom = namespace == Some(HTML_NAMESPACE) && valid_custom_element_name(&local);
+        let new_tag = (custom && !self.custom_element_tags.contains(&local)).then(|| local.clone());
         let id = self.allocate_node(
             doc,
             NodeKind::Element,
@@ -2031,6 +2044,9 @@ impl DocumentTree {
             None,
         )?;
         if custom {
+            if let Some(tag) = new_tag {
+                self.custom_element_tags.insert(tag);
+            }
             self.custom_elements.insert(id, CustomElement::default());
         }
         if let Some(name) = prefixed_name {
@@ -3296,6 +3312,16 @@ impl DocumentTree {
             id = host;
         }
         id
+    }
+
+    pub fn push_shadow_including_children(&self, node: &DocumentNode, stack: &mut Vec<NodeId>) {
+        let children = node.children.iter().rev().copied();
+        if !self.shadow_hosts.is_empty() && !node.children.is_empty() && self.shadow_hosts.contains(&node.id) {
+            stack.extend(children.clone().filter(|id| !self.is_shadow_child(*id)));
+            stack.extend(children.filter(|id| self.is_shadow_child(*id)));
+        } else {
+            stack.extend(children);
+        }
     }
 
     pub fn is_shadow_child(&self, id: NodeId) -> bool {
