@@ -1555,10 +1555,56 @@ pub(crate) fn compute_element_style(
             }
             banner
         });
-    let has_hidden_utility_class = is_hidden_wiki_menu
-        || is_llm_or_docusaurus_fallback_banner
-        || node.get_attribute("class").is_some_and(|cls| {
-            let has_responsive_or_open = cls.split_whitespace().any(|t| {
+    let mut is_suppressed_banner_or_popup =
+        is_hidden_wiki_menu || is_llm_or_docusaurus_fallback_banner;
+    let mut has_hidden_utility_class = is_suppressed_banner_or_popup;
+    if !is_suppressed_banner_or_popup && let Some(cls) = node.get_attribute("class") {
+        let mut conditional = false;
+        for token in cls.split_whitespace() {
+            match token {
+                "cookie-banner"
+                | "cookie-consent"
+                | "cookie-notice"
+                | "cookie-bar"
+                | "cc-banner"
+                | "cc-window"
+                | "gdpr-banner"
+                | "fs-cc-prefs"
+                | "fs-cc-banner"
+                | "fs-cc-manager"
+                | "os-mac"
+                | "os-win"
+                | "os-windows"
+                | "os-macos"
+                | "os-osx"
+                | "os-ios"
+                | "os-android"
+                | "currentMode"
+                | "vp-navbar-dropdown-title-mobile" => {
+                    is_suppressed_banner_or_popup = true;
+                    has_hidden_utility_class = true;
+                    break;
+                }
+                "hideme"
+                | "v-cloak"
+                | "vector-menu-checkbox"
+                | "vector-sticky-header"
+                | "mw-jump-link"
+                | "mw-editsection"
+                | "md-toggle"
+                | "md-option"
+                | "md-search__output"
+                | "sidebar-toggle"
+                | "toctree-checkbox"
+                | "w-form-done"
+                | "w-form-fail" => has_hidden_utility_class = true,
+                "hidden" | "md:hidden" | "lg:hidden" | "xl:hidden" | "d-none" | "u-hidden"
+                | "is-hidden" | "invisible" | "modal" => conditional = true,
+                _ => {}
+            }
+        }
+        if conditional && !has_hidden_utility_class {
+            has_hidden_utility_class = !cls.split_whitespace().any(|t| {
                 matches!(
                     t,
                     "open" | "is-open" | "show" | "active" | "visible" | "navbar-sidebar--show"
@@ -1577,56 +1623,8 @@ pub(crate) fn compute_element_style(
                         || t.starts_with("d-xl-"))
                         && !t.ends_with("-none"))
             });
-            cls.split_whitespace().any(|token| {
-                matches!(
-                    token,
-                    "hideme"
-                        | "v-cloak"
-                        | "vector-menu-checkbox"
-                        | "vector-sticky-header"
-                        | "mw-jump-link"
-                        | "mw-editsection"
-                        | "md-toggle"
-                        | "md-option"
-                        | "md-search__output"
-                        | "sidebar-toggle"
-                        | "toctree-checkbox"
-                        | "cookie-banner"
-                        | "cookie-consent"
-                        | "cookie-notice"
-                        | "cookie-bar"
-                        | "cc-banner"
-                        | "cc-window"
-                        | "gdpr-banner"
-                        | "w-form-done"
-                        | "w-form-fail"
-                        | "fs-cc-prefs"
-                        | "fs-cc-banner"
-                        | "fs-cc-manager"
-                        | "os-mac"
-                        | "os-win"
-                        | "os-windows"
-                        | "os-macos"
-                        | "os-osx"
-                        | "os-ios"
-                        | "os-android"
-                        | "currentMode"
-                        | "vp-navbar-dropdown-title-mobile"
-                ) || (!has_responsive_or_open
-                    && matches!(
-                        token,
-                        "hidden"
-                            | "md:hidden"
-                            | "lg:hidden"
-                            | "xl:hidden"
-                            | "d-none"
-                            | "u-hidden"
-                            | "is-hidden"
-                            | "invisible"
-                            | "modal"
-                    ))
-            })
-        });
+        }
+    }
     let is_css_toggle_checkbox = tag == "input"
         && node.get_attribute("type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox"))
         && {
@@ -1691,34 +1689,6 @@ pub(crate) fn compute_element_style(
         }
     }
 
-    let is_suppressed_banner_or_popup = is_hidden_wiki_menu
-        || is_llm_or_docusaurus_fallback_banner
-        || node.get_attribute("class").is_some_and(|cls| {
-            cls.split_whitespace().any(|token| {
-                matches!(
-                    token,
-                    "cookie-banner"
-                        | "cookie-consent"
-                        | "cookie-notice"
-                        | "cookie-bar"
-                        | "cc-banner"
-                        | "cc-window"
-                        | "gdpr-banner"
-                        | "fs-cc-prefs"
-                        | "fs-cc-banner"
-                        | "fs-cc-manager"
-                        | "os-mac"
-                        | "os-win"
-                        | "os-windows"
-                        | "os-macos"
-                        | "os-osx"
-                        | "os-ios"
-                        | "os-android"
-                        | "currentMode"
-                        | "vp-navbar-dropdown-title-mobile"
-                )
-            })
-        });
     if is_suppressed_banner_or_popup || parent_style.is_some_and(|p| p.display == Display::None) {
         style.display = Display::None;
         style.properties.insert("display".to_owned(), "none".to_owned());
