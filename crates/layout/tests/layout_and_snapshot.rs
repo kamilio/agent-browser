@@ -2826,3 +2826,18 @@ fn text_decoration_longhands_follow_the_cascade_and_current_color() {
         assert_eq!(prop(id, "text-decoration-color"), "rgb(255, 0, 0)");
     }
 }
+
+#[test]
+fn text_banner_detection_preserves_sibling_content_and_split_messages() {
+    use agent_browser_dom::{DocumentQueries, parse_html_document};
+    use agent_browser_layout::LayoutTree;
+    let tree = parse_html_document(
+        "<div>Intro <div><span><b>Participant</b></span></div><div><p>Your Docusaurus <span>site did not load properly.</span></p></div><div id=visible><b>More text</b></div></div>",
+        "about:blank",
+        None,
+    ).unwrap();
+    let layout = LayoutTree::compute(&tree, 200., 200.);
+    let id = |selector| DocumentQueries::query_selector(&tree, tree.root(), selector).unwrap().unwrap();
+    assert_eq!(layout.style_of(id("p")).unwrap().get_property_value("display"), "none");
+    assert!(layout.rect_of(id("#visible")).height > 0.);
+}

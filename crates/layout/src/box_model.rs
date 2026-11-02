@@ -164,6 +164,7 @@ impl LayoutTree {
             &self.stylesheet,
             self.viewport_width,
             self.viewport_height,
+            true,
             &mut self.styles,
         );
         Some(Self::from_styles(
@@ -313,7 +314,7 @@ impl LayoutTree {
         }
         let style = crate::style::compute_element_style(
             tree, node, &node.tag_name.to_ascii_lowercase(), Some(parent), &self.stylesheet,
-            self.viewport_width, self.viewport_height,
+            self.viewport_width, self.viewport_height, &mut true,
         );
         if style.has_percentage_spacing() || style.display != Display::Block || style.width_pct.is_some() || style.height_pct.is_some() {
             return None;

@@ -834,7 +834,7 @@ pub(crate) fn compute_layout_styles(
     }
     let index = StylesheetIndex::build(rules);
     let mut styles = BTreeMap::new();
-    compute_node_style_recursive::<false>(tree, root, None, &index, viewport_w, viewport_h, &mut styles);
+    compute_node_style_recursive::<false>(tree, root, None, &index, viewport_w, viewport_h, true, &mut styles);
     (styles, metadata, index)
 }
 
@@ -1401,6 +1401,7 @@ pub(crate) fn compute_node_style_recursive<const INLINE_EDIT: bool>(
     index: &StylesheetIndex,
     viewport_w: f32,
     viewport_h: f32,
+    mut check_banner_text: bool,
     out: &mut BTreeMap<NodeId, ComputedStyle>,
 ) {
     let Ok(node) = tree.get(node_id) else {
@@ -1422,20 +1423,20 @@ pub(crate) fn compute_node_style_recursive<const INLINE_EDIT: bool>(
             return;
         }
 
-        let style = compute_element_style(tree, node, &tag, parent_style, index, viewport_w, viewport_h);
+        let style = compute_element_style(tree, node, &tag, parent_style, index, viewport_w, viewport_h, &mut check_banner_text);
         // With only one inline edit, an identical cascade here gives every
         // descendant the same inheritance and the same matching selectors.
         if INLINE_EDIT && !node.children.is_empty() && out.get(&node_id) == Some(&style) {
             return;
         }
         for &child in &node.children {
-            compute_node_style_recursive::<INLINE_EDIT>(tree, child, Some(&style), index, viewport_w, viewport_h, out);
+            compute_node_style_recursive::<INLINE_EDIT>(tree, child, Some(&style), index, viewport_w, viewport_h, check_banner_text, out);
         }
         out.insert(node_id, style);
     } else if !node.children.is_empty() {
         let inherited = parent_style.cloned().unwrap_or_default();
         for &child in &node.children {
-            compute_node_style_recursive::<INLINE_EDIT>(tree, child, Some(&inherited), index, viewport_w, viewport_h, out);
+            compute_node_style_recursive::<INLINE_EDIT>(tree, child, Some(&inherited), index, viewport_w, viewport_h, check_banner_text, out);
         }
     }
 }
@@ -1448,6 +1449,7 @@ pub(crate) fn compute_element_style(
     index: &StylesheetIndex,
     viewport_w: f32,
     viewport_h: f32,
+    check_banner_text: &mut bool,
 ) -> ComputedStyle {
     let mut style = default_style_for_tag(tag, parent_style);
     if let Some(dir) = node.get_attribute("dir").filter(|v| v.eq_ignore_ascii_case("rtl") || v.eq_ignore_ascii_case("ltr")) {
@@ -1487,12 +1489,22 @@ pub(crate) fn compute_element_style(
                 | "displayMode"
         )
     });
-    let is_llm_or_docusaurus_fallback_banner = matches!(tag, "blockquote" | "div" | "p")
+    let is_llm_or_docusaurus_fallback_banner = *check_banner_text && matches!(tag, "blockquote" | "div" | "p")
         && !node.children.is_empty() && node.children.len() <= 6
         && tree.text_content(node.id).is_ok_and(|txt| {
-            let t = txt.trim_start();
-            t.starts_with("IMPORTANT: To view this page as Markdown")
-                || t.starts_with("Your Docusaurus site did not load properly.")
+            const MESSAGES: [&str; 2] = [
+                "IMPORTANT: To view this page as Markdown",
+                "Your Docusaurus site did not load properly.",
+            ];
+            let text = txt.trim_start();
+            let banner = MESSAGES.iter().any(|prefix| text.starts_with(prefix));
+            // textContent includes the entire subtree, including messages
+            // split over several text nodes. If neither message occurs here,
+            // there is no reason to collect descendant text again.
+            if !banner && node.children.iter().any(|id| tree.get(*id).is_ok_and(|n| !n.children.is_empty())) {
+                *check_banner_text = MESSAGES.iter().any(|prefix| text.contains(prefix));
+            }
+            banner
         });
     let has_hidden_utility_class = is_hidden_wiki_menu
         || is_llm_or_docusaurus_fallback_banner
