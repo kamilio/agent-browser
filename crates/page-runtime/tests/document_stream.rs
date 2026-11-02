@@ -119,11 +119,13 @@ fn writes_attach_shadow_roots_at_the_template_token_and_preserve_both_trees() {
         doc.write('<div id=h>light<template shadowroot');
         const h = doc.querySelector('#h');
         if (h.shadowRoot) throw Error('unfinished start tag attached');
-        doc.write('mode=open shadowrootserializable>one');
+        doc.write('mode=OpEn shadowrootserializable shadowrootcustomelementregistry>one');
         const r = h.shadowRoot, first = r?.firstChild;
         if (first?.data !== 'one' || first.parentNode !== r) throw Error('not visible during write');
         first.data = 'edited';
-        doc.write('two<span><template shadowrootmode=closed>secret</template></span></template>end');
+        doc.write('two<span>');
+        if (r.lastChild.customElementRegistry !== null) throw Error('lost registry between writes');
+        doc.write('<template shadowrootmode=closed>secret</template></span></template>end');
         doc.write('<template shadowrootmode=open><i></i></template></div>');
         doc.close();
         if (h.textContent !== 'lightend' || first !== r.firstChild || first.data !== 'editedtwo' ||

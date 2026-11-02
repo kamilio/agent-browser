@@ -2060,7 +2060,8 @@ impl DocumentTree {
         self.create_element_in(self.root, namespace, prefixed_name, local)
     }
 
-    pub(crate) fn create_element_in(
+    /// Allocate a parser element in its document before it has a parent.
+    pub fn create_element_in(
         &mut self,
         doc: NodeId,
         namespace: Option<&str>,

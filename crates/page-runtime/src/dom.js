@@ -5008,6 +5008,19 @@
         }
         while (doc.lastChild) doc.removeChild(doc.lastChild);
     }
+    function associateStreamElements(inserted) {
+        host.installParsedShadows();
+        for (let i = 0; i < inserted.length; i += 2) {
+            const parent = inserted[i], child = inserted[i + 1];
+            const root = parent < 0 ? mutationNode(-parent)._attachedShadow : nodeCache.get(parent)?._shadowRootOwner;
+            if (!root) continue;
+            const node = mutationNode(child);
+            node._shadowRootOwner = root;
+            if (parent < 0) (shadowChildren ??= new WeakSet()).add(node);
+            const registry = nodeRegistries.get(parent < 0 ? root[ID] : parent);
+            if (registry !== undefined) nodeRegistries.set(child, registry);
+        }
+    }
     function writeStream(doc, parts, newline) {
         const text = parts.map(v => `${v}`).join('') + (newline ? '\n' : '');
         checkStreamDocument(doc);
@@ -5018,7 +5031,10 @@
         const last = input.charCodeAt(input.length - 1);
         stream.high = last >= 0xd800 && last <= 0xdbff ? input.slice(-1) : '';
         if (stream.high) input = input.slice(0, -1);
-        try { if (stream.feed(input.toWellFormed(), false)) host.installParsedShadows(); }
+        try {
+            const inserted = stream.feed(input.toWellFormed(), false);
+            if (inserted) associateStreamElements(inserted);
+        }
         catch (e) { streams.delete(doc); throw e; }
     }
     const iteratorKey = Symbol();
@@ -5228,8 +5244,12 @@
             const stream = streams.get(this);
             if (!stream?.feed) return;
             try {
-                if (stream.high && stream.feed('\uFFFD', false)) host.installParsedShadows();
-                if (stream.feed(null, false)) host.installParsedShadows();
+                if (stream.high) {
+                    const inserted = stream.feed('\uFFFD', false);
+                    if (inserted) associateStreamElements(inserted);
+                }
+                const inserted = stream.feed(null, false);
+                if (inserted) associateStreamElements(inserted);
             } catch (e) { streams.delete(this); throw e; }
             stream.feed = null;
             const frame = streamFrames.get(this);

@@ -19,6 +19,7 @@ struct Handle {
     name: Option<Rc<QualName>>,
     integration_point: bool,
     shadow_contents: bool,
+    mixed_shadow_mode: bool,
 }
 
 impl Handle {
@@ -28,6 +29,7 @@ impl Handle {
             name: None,
             integration_point: false,
             shadow_contents: false,
+            mixed_shadow_mode: false,
         }
     }
 }
@@ -37,6 +39,7 @@ struct Sink {
     doc: NodeId,
     allow_shadow: bool,
     shadow_templates: RefCell<std::collections::HashMap<NodeId, NodeId>>,
+    inserted_elements: RefCell<Vec<i64>>,
     error: RefCell<Option<DomError>>,
     // Charge all unfinished streams on this page, including incomplete tokens.
     page_units: Rc<Cell<usize>>,
@@ -83,6 +86,18 @@ impl Sink {
                     } else {
                         tree.insert(parent, node.id, before)
                     };
+                    if result.is_ok()
+                        && self.allow_shadow
+                        && node.name.is_some()
+                        && !self.shadow_templates.borrow().is_empty()
+                    {
+                        // Record parser order so children can inherit the registry of an
+                        // element written in this chunk or an earlier one.
+                        let parent = parent.0 as i64;
+                        self.inserted_elements
+                            .borrow_mut()
+                            .extend([if shadow { -parent } else { parent }, node.id.0 as i64]);
+                    }
                     // A script can change the hierarchy between tokens.
                     match result {
                         Ok(_) | Err(DomError::HierarchyRequest(_)) => Ok(()),
@@ -91,6 +106,15 @@ impl Sink {
                 }
             }
         });
+    }
+
+    fn shadow_updates(&self) -> Option<Vec<i64>> {
+        if self.shadow_templates.borrow().is_empty() {
+            return None;
+        }
+        let inserted = self.inserted_elements.take();
+        (!inserted.is_empty() || !self.state.borrow().tree.pending_shadow_roots.is_empty())
+            .then_some(inserted)
     }
 
     fn attributes(&self, target: NodeId, attrs: Vec<Attribute>) {
@@ -117,11 +141,14 @@ impl Sink {
 
 impl TreeSink for Sink {
     type Handle = Handle;
-    type Output = Result<(), DomError>;
+    type Output = Result<Option<Vec<i64>>, DomError>;
     type ElemName<'a> = &'a QualName;
 
     fn finish(self) -> Self::Output {
-        self.error.take().map_or(Ok(()), Err)
+        match self.error.take() {
+            Some(err) => Err(err),
+            None => Ok(self.shadow_updates()),
+        }
     }
     fn parse_error(&self, _: Cow<'static, str>) {}
     fn get_document(&self) -> Handle {
@@ -153,10 +180,20 @@ impl TreeSink for Sink {
         let id = self
             .edit(|tree| {
                 tree.charge_parser_name(&name.local, Some(&name.ns), None)?;
-                tree.create_element_from_parts(Some(&name.ns), None, name.local.to_string())
+                tree.create_element_in(self.doc, Some(&name.ns), None, name.local.to_string())
             })
             .unwrap_or(NodeId(0));
-        self.attributes(id, attrs);
+        // html5ever only calls the shadow attachment hook for literal lowercase
+        // modes. Preserve the original attribute when a mixed-case template is rejected.
+        let mixed_shadow_mode = flags.template
+            && self.allow_shadow
+            && attrs.iter().any(|attr| {
+                attr.name.local == html5ever::local_name!("shadowrootmode")
+                    && attr.value.bytes().any(|b| b.is_ascii_uppercase())
+            });
+        if !attrs.is_empty() {
+            self.attributes(id, attrs);
+        }
         if name.ns == html5ever::ns!(html) {
             match name.local.as_ref() {
                 "input" => {
@@ -173,6 +210,7 @@ impl TreeSink for Sink {
             name: Some(Rc::new(name)),
             integration_point: flags.mathml_annotation_xml_integration_point,
             shadow_contents: false,
+            mixed_shadow_mode,
         }
     }
     fn is_mathml_annotation_xml_integration_point(&self, node: &Handle) -> bool {
@@ -228,6 +266,13 @@ impl TreeSink for Sink {
         )
     }
     fn append(&self, parent: &Handle, child: NodeOrText<Handle>) {
+        if !parent.shadow_contents
+            && let NodeOrText::AppendNode(ref template) = child
+            && template.mixed_shadow_mode
+            && self.attach_declarative_shadow(parent, template, &[])
+        {
+            return;
+        }
         self.insert(parent.id, None, parent.shadow_contents, child);
     }
     fn append_before_sibling(&self, sibling: &Handle, child: NodeOrText<Handle>) {
@@ -313,6 +358,7 @@ pub(super) fn install<'js>(
                     doc,
                     allow_shadow,
                     shadow_templates: Default::default(),
+                    inserted_elements: Default::default(),
                     error: RefCell::new(None),
                     page_units: page_units.clone(),
                     units: Cell::new(0),
@@ -329,15 +375,13 @@ pub(super) fn install<'js>(
                     move |ctx: Ctx<'js>, chunk: Option<String>, abort: bool| {
                         let mut slot = parser.borrow_mut();
                         let Some(mut parser) = slot.take() else {
-                            return Ok(false);
+                            return Ok(None);
                         };
                         if abort {
-                            return Ok(false);
+                            return Ok(None);
                         }
                         let Some(chunk) = chunk else {
-                            let state = parser.tokenizer.sink.sink.state.clone();
-                            parser.finish().map_err(|e| throw_dom_err(&ctx, e))?;
-                            return Ok(!state.borrow().tree.pending_shadow_roots.is_empty());
+                            return parser.finish().map_err(|e| throw_dom_err(&ctx, e));
                         };
                         let sink = &parser.tokenizer.sink.sink;
                         let units = utf16_code_units(&chunk);
@@ -361,17 +405,9 @@ pub(super) fn install<'js>(
                             }
                             remaining = &remaining[n..];
                         }
-                        let new_roots = !parser
-                            .tokenizer
-                            .sink
-                            .sink
-                            .state
-                            .borrow()
-                            .tree
-                            .pending_shadow_roots
-                            .is_empty();
+                        let updates = parser.tokenizer.sink.sink.shadow_updates();
                         *slot = Some(parser);
-                        Ok(new_roots)
+                        Ok(updates)
                     },
                 )
             },
