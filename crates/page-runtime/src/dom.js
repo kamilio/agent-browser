@@ -4983,7 +4983,7 @@
         // Release a superseded tokenizer, even if it was waiting for the rest of a token.
         const previous = streams.get(doc);
         if (previous?.feed) previous.feed(null, true);
-        const feed = host.openDocumentStream(doc[ID], doc === docObj || !!frame?.scripting);
+        const feed = host.openDocumentStream(doc[ID], doc === docObj || !!frame?.scripting, doc === docObj || !!frame);
         streams.set(doc, {feed, ready: 'loading', high: ''});
         writtenDocuments.add(doc);
         if (frame) {
@@ -5017,7 +5017,7 @@
         const last = input.charCodeAt(input.length - 1);
         stream.high = last >= 0xd800 && last <= 0xdbff ? input.slice(-1) : '';
         if (stream.high) input = input.slice(0, -1);
-        try { stream.feed(input.toWellFormed(), false); }
+        try { if (stream.feed(input.toWellFormed(), false)) host.installParsedShadows(); }
         catch (e) { streams.delete(doc); throw e; }
     }
     const iteratorKey = Symbol();
@@ -5213,8 +5213,8 @@
             const stream = streams.get(this);
             if (!stream?.feed) return;
             try {
-                if (stream.high) stream.feed('\uFFFD', false);
-                stream.feed(null, false);
+                if (stream.high && stream.feed('\uFFFD', false)) host.installParsedShadows();
+                if (stream.feed(null, false)) host.installParsedShadows();
             } catch (e) { streams.delete(this); throw e; }
             stream.feed = null;
             const frame = streamFrames.get(this);

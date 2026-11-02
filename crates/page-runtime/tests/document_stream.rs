@@ -110,3 +110,27 @@ fn replacing_a_frame_document_clears_the_old_window_load_handler() {
         if (seen.join() !== 'true') throw Error('replacement load: ' + seen);
     "#);
 }
+
+#[test]
+fn writes_attach_shadow_roots_at_the_template_token_and_preserve_both_trees() {
+    run(r#"
+        const doc = document.querySelector('iframe').contentDocument;
+        doc.open();
+        doc.write('<div id=h>light<template shadowroot');
+        const h = doc.querySelector('#h');
+        if (h.shadowRoot) throw Error('unfinished start tag attached');
+        doc.write('mode=open shadowrootserializable>one');
+        const r = h.shadowRoot, first = r?.firstChild;
+        if (first?.data !== 'one' || first.parentNode !== r) throw Error('not visible during write');
+        first.data = 'edited';
+        doc.write('two<span><template shadowrootmode=closed>secret</template></span></template>end');
+        doc.write('<template shadowrootmode=open><i></i></template></div>');
+        doc.close();
+        if (h.textContent !== 'lightend' || first !== r.firstChild || first.data !== 'editedtwo' ||
+            r.innerHTML !== 'editedtwo<span></span>' || h.lastChild.content.firstChild.localName !== 'i')
+            throw Error('mixed trees or replaced a live parser node');
+        const inert = new DOMParser().parseFromString('', 'text/html');
+        inert.open(); inert.write('<div><template shadowrootmode=open>x</template></div>'); inert.close();
+        if (inert.body.firstChild.shadowRoot || !inert.querySelector('template')) throw Error('opted inert document in');
+    "#);
+}

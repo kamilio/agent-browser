@@ -18,6 +18,7 @@ struct Handle {
     id: NodeId,
     name: Option<Rc<QualName>>,
     integration_point: bool,
+    shadow_contents: bool,
 }
 
 impl Handle {
@@ -26,6 +27,7 @@ impl Handle {
             id,
             name: None,
             integration_point: false,
+            shadow_contents: false,
         }
     }
 }
@@ -33,6 +35,8 @@ impl Handle {
 struct Sink {
     state: Rc<RefCell<DomState>>,
     doc: NodeId,
+    allow_shadow: bool,
+    shadow_templates: RefCell<std::collections::HashMap<NodeId, NodeId>>,
     error: RefCell<Option<DomError>>,
     // Charge all unfinished streams on this page, including incomplete tokens.
     page_units: Rc<Cell<usize>>,
@@ -60,15 +64,32 @@ impl Sink {
         }
     }
 
-    fn insert(&self, parent: NodeId, before: Option<NodeId>, child: NodeOrText<Handle>) {
-        self.edit(|tree| match child {
-            NodeOrText::AppendText(text) => tree.insert_parser_text(parent, before, text.as_ref()),
-            // A script can change the hierarchy between tokens (for example by
-            // supplying its own root before the parser synthesizes one at EOF).
-            NodeOrText::AppendNode(node) => match tree.insert(parent, node.id, before) {
-                Ok(_) | Err(DomError::HierarchyRequest(_)) => Ok(()),
-                Err(err) => Err(err),
-            },
+    fn insert(
+        &self,
+        parent: NodeId,
+        before: Option<NodeId>,
+        shadow: bool,
+        child: NodeOrText<Handle>,
+    ) {
+        self.edit(|tree| {
+            let shadow = shadow || before.is_some_and(|id| tree.is_shadow_child(id));
+            match child {
+                NodeOrText::AppendText(text) => {
+                    tree.insert_parser_text_in(parent, before, text.as_ref(), shadow)
+                }
+                NodeOrText::AppendNode(node) => {
+                    let result = if shadow {
+                        tree.insert_shadow_child(parent, node.id, before)
+                    } else {
+                        tree.insert(parent, node.id, before)
+                    };
+                    // A script can change the hierarchy between tokens.
+                    match result {
+                        Ok(_) | Err(DomError::HierarchyRequest(_)) => Ok(()),
+                        Err(err) => Err(err),
+                    }
+                }
+            }
         });
     }
 
@@ -151,6 +172,7 @@ impl TreeSink for Sink {
             id,
             name: Some(Rc::new(name)),
             integration_point: flags.mathml_annotation_xml_integration_point,
+            shadow_contents: false,
         }
     }
     fn is_mathml_annotation_xml_integration_point(&self, node: &Handle) -> bool {
@@ -168,7 +190,37 @@ impl TreeSink for Sink {
                 .unwrap_or(NodeId(0)),
         )
     }
+    fn allow_declarative_shadow_roots(&self, _: &Handle) -> bool {
+        self.allow_shadow
+    }
+
+    fn attach_declarative_shadow(&self, host: &Handle, template: &Handle, _: &[Attribute]) -> bool {
+        self.edit(|tree| {
+            if !tree.accepts_declarative_shadow(host.id)? {
+                return Ok(false);
+            }
+            let Some(options) = agent_browser_dom::tree::ShadowRootOptions::from_template(
+                &tree.get(template.id)?.attributes,
+            ) else {
+                return Ok(false);
+            };
+            tree.attach_shadow_root(host.id, options)?;
+            tree.pending_shadow_roots.push(host.id);
+            self.shadow_templates
+                .borrow_mut()
+                .insert(template.id, host.id);
+            Ok(true)
+        })
+        .unwrap_or(false)
+    }
+
     fn get_template_contents(&self, node: &Handle) -> Handle {
+        if let Some(&id) = self.shadow_templates.borrow().get(&node.id) {
+            return Handle {
+                shadow_contents: true,
+                ..Handle::node(id)
+            };
+        }
         Handle::node(
             self.edit(|tree| tree.template_content(node.id))
                 .flatten()
@@ -176,11 +228,11 @@ impl TreeSink for Sink {
         )
     }
     fn append(&self, parent: &Handle, child: NodeOrText<Handle>) {
-        self.insert(parent.id, None, child);
+        self.insert(parent.id, None, parent.shadow_contents, child);
     }
     fn append_before_sibling(&self, sibling: &Handle, child: NodeOrText<Handle>) {
         if let Some(parent) = self.edit(|tree| Ok(tree.get(sibling.id)?.parent)).flatten() {
-            self.insert(parent, Some(sibling.id), child);
+            self.insert(parent, Some(sibling.id), false, child);
         }
     }
     fn append_based_on_parent_node(
@@ -190,7 +242,7 @@ impl TreeSink for Sink {
         child: NodeOrText<Handle>,
     ) {
         if let Some(parent) = self.edit(|tree| Ok(tree.get(element.id)?.parent)).flatten() {
-            self.insert(parent, Some(element.id), child);
+            self.insert(parent, Some(element.id), false, child);
         } else {
             self.append(previous, child);
         }
@@ -242,7 +294,7 @@ pub(super) fn install<'js>(
         "openDocumentStream",
         Function::new(
             ctx.clone(),
-            move |ctx: Ctx<'js>, id: u64, scripting: bool| {
+            move |ctx: Ctx<'js>, id: u64, scripting: bool, allow_shadow: bool| {
                 let doc = NodeId(id);
                 let limit = source_limit.min(state.borrow().tree.limits().max_text_code_units);
                 if Rc::strong_count(&page_units)
@@ -259,6 +311,8 @@ pub(super) fn install<'js>(
                 let sink = Sink {
                     state: state.clone(),
                     doc,
+                    allow_shadow,
+                    shadow_templates: Default::default(),
                     error: RefCell::new(None),
                     page_units: page_units.clone(),
                     units: Cell::new(0),
@@ -275,13 +329,15 @@ pub(super) fn install<'js>(
                     move |ctx: Ctx<'js>, chunk: Option<String>, abort: bool| {
                         let mut slot = parser.borrow_mut();
                         let Some(mut parser) = slot.take() else {
-                            return Ok(());
+                            return Ok(false);
                         };
                         if abort {
-                            return Ok(());
+                            return Ok(false);
                         }
                         let Some(chunk) = chunk else {
-                            return parser.finish().map_err(|e| throw_dom_err(&ctx, e));
+                            let state = parser.tokenizer.sink.sink.state.clone();
+                            parser.finish().map_err(|e| throw_dom_err(&ctx, e))?;
+                            return Ok(!state.borrow().tree.pending_shadow_roots.is_empty());
                         };
                         let sink = &parser.tokenizer.sink.sink;
                         let units = utf16_code_units(&chunk);
@@ -305,8 +361,17 @@ pub(super) fn install<'js>(
                             }
                             remaining = &remaining[n..];
                         }
+                        let new_roots = !parser
+                            .tokenizer
+                            .sink
+                            .sink
+                            .state
+                            .borrow()
+                            .tree
+                            .pending_shadow_roots
+                            .is_empty();
                         *slot = Some(parser);
-                        Ok(())
+                        Ok(new_roots)
                     },
                 )
             },

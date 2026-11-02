@@ -1754,64 +1754,23 @@ fn build_tree(
                 if shadows != ShadowParsing::Disabled
                     && element_ns == ParserNamespace::Html
                     && adjusted_tag == "template"
-                    && let Some((_, mode)) = attributes.iter().find(|(k, _)| k == "shadowrootmode")
-                    && (mode.eq_ignore_ascii_case("open") || mode.eq_ignore_ascii_case("closed"))
+                    && let Some(options) = crate::tree::ShadowRootOptions::from_template(&attributes)
+                    && tree.accepts_declarative_shadow(parent_id)?
                 {
-                    let parent = tree.get(parent_id)?;
-                    if parent.is_html_element()
-                        && tree.shadow_options(parent_id).is_none()
-                        && (matches!(
-                            parent.tag_name.as_str(),
-                            "article"
-                                | "aside"
-                                | "blockquote"
-                                | "body"
-                                | "div"
-                                | "footer"
-                                | "h1"
-                                | "h2"
-                                | "h3"
-                                | "h4"
-                                | "h5"
-                                | "h6"
-                                | "header"
-                                | "main"
-                                | "nav"
-                                | "p"
-                                | "section"
-                                | "span"
-                        ) || crate::tree::valid_custom_element_name(&parent.tag_name))
+                    if shadows == ShadowParsing::DeferToLoader
+                        && tree.node_document(parent_id) == doc
                     {
-                        if shadows == ShadowParsing::DeferToLoader
-                            && tree.node_document(parent_id) == doc
-                        {
-                            // The main loader interleaves these template tokens with scripts.
-                            // A preceding script may have defined the host or attached a root.
-                            deferred_shadow = true;
-                        } else {
-                            let has = |name| attributes.iter().any(|(k, _)| k == name);
-                            tree.attach_shadow_root(
-                                parent_id,
-                                crate::tree::ShadowRootOptions {
-                                    closed: mode.eq_ignore_ascii_case("closed"),
-                                    delegates_focus: has("shadowrootdelegatesfocus"),
-                                    serializable: has("shadowrootserializable"),
-                                    clonable: has("shadowrootclonable"),
-                                    scoped_registry: has("shadowrootcustomelementregistry"),
-                                    manual_slots: attributes.iter().any(|(k, v)| {
-                                        k == "shadowrootslotassignment"
-                                            && v.eq_ignore_ascii_case("manual")
-                                    }),
-                                },
-                            )?;
-                            tree.pending_shadow_roots.push(parent_id);
-                            stack.push(StackEntry {
-                                id: parent_id,
-                                tag_index: tag_index.unwrap(),
-                                namespace: ParserNamespace::Html,
-                            });
-                            continue;
-                        }
+                        // A preceding script may have defined the host or attached a root.
+                        deferred_shadow = true;
+                    } else {
+                        tree.attach_shadow_root(parent_id, options)?;
+                        tree.pending_shadow_roots.push(parent_id);
+                        stack.push(StackEntry {
+                            id: parent_id,
+                            tag_index: tag_index.unwrap(),
+                            namespace: ParserNamespace::Html,
+                        });
+                        continue;
                     }
                 }
                 let is_input = element_ns == ParserNamespace::Html && adjusted_tag == "input";

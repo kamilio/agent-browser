@@ -531,6 +531,25 @@ pub struct ShadowRootOptions {
     pub scoped_registry: bool,
 }
 
+impl ShadowRootOptions {
+    pub fn from_template(attrs: &[(String, String)]) -> Option<Self> {
+        let attr = |name| attrs.iter().find(|(k, _)| k == name).map(|(_, value)| value.as_str());
+        let mode = attr("shadowrootmode")?;
+        let closed = mode.eq_ignore_ascii_case("closed");
+        if !closed && !mode.eq_ignore_ascii_case("open") {
+            return None;
+        }
+        Some(Self {
+            closed,
+            delegates_focus: attr("shadowrootdelegatesfocus").is_some(),
+            serializable: attr("shadowrootserializable").is_some(),
+            manual_slots: attr("shadowrootslotassignment").is_some_and(|v| v.eq_ignore_ascii_case("manual")),
+            clonable: attr("shadowrootclonable").is_some(),
+            scoped_registry: attr("shadowrootcustomelementregistry").is_some(),
+        })
+    }
+}
+
 pub struct DocumentTree {
     pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
     pub(crate) iterators: Vec<std::rc::Weak<crate::node_iterator::NodeIterator>>,
@@ -3008,7 +3027,7 @@ impl DocumentTree {
         self.insert_parser_text_in(parent, before, data, false)
     }
 
-    pub(crate) fn insert_parser_text_in<'a>(
+    pub fn insert_parser_text_in<'a>(
         &mut self,
         parent: NodeId,
         before: Option<NodeId>,
@@ -3021,6 +3040,16 @@ impl DocumentTree {
         }
         let data = data.into();
         let previous = match before {
+            Some(id) if self.shadow_options(parent).is_some() => {
+                let mut prev = self.previous_sibling(id)?;
+                while let Some(sibling) = prev {
+                    if self.is_shadow_child(sibling) == shadow {
+                        break;
+                    }
+                    prev = self.previous_sibling(sibling)?;
+                }
+                prev
+            }
             Some(id) => self.previous_sibling(id)?,
             None if self.shadow_options(parent).is_some() => target
                 .children
@@ -3406,6 +3435,15 @@ impl DocumentTree {
 
     pub fn shadow_options(&self, host: NodeId) -> Option<ShadowRootOptions> {
         self.shadow_hosts.get(&host).copied()
+    }
+
+    pub fn accepts_declarative_shadow(&self, id: NodeId) -> Result<bool, DomError> {
+        let host = self.get(id)?;
+        Ok(host.is_html_element() && self.shadow_options(id).is_none()
+            && (matches!(host.tag_name.as_str(),
+                "article" | "aside" | "blockquote" | "body" | "div" | "footer" | "h1" | "h2" |
+                "h3" | "h4" | "h5" | "h6" | "header" | "main" | "nav" | "p" | "section" | "span")
+                || valid_custom_element_name(&host.tag_name)))
     }
 
     pub fn attach_shadow_root(
