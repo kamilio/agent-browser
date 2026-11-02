@@ -598,6 +598,15 @@
   inverse mapping; 2,000 avatar badges took 22 vs 23 ms on the previous release.
   Paired median ms for video/canvas/bitmap draws were 26→25, 41→39, 42→40.5;
   scaled video 22→21, tiles 10→9, opaque fills 43→43.5 (44→44 in another run).
+  At `bc886ae`, solid strokes, arcTo and rounded rectangles raised both line-style
+  suites from 9/33 to 33/33 and path suites from 97 to 183 passes (203 HTML,
+  204 offscreen). Across 580 path, line, rectangle and state pages: 282→524,
+  no lost passes; all 240 transformation and compositing pages held. Dashes,
+  Path2D, DOMPoint radii, shadows and antialiasing still need work.
+  The rounded panel and overlapping translucent strokes matched page paint;
+  66 offline Zoom checks passed. In 20 paired runs, median ms for 12,000 small
+  video draws, 3,000 mirrored draws, 2,000 badges and 300 panels were 27→25,
+  27→26, 21→21 and 15→6 respectively.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
