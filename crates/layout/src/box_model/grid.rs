@@ -172,7 +172,19 @@ pub(super) fn justify_offset(
 
 // A grid template can be shared by many elements in one page. Viewport units
 // are constant for the pass; available width, gap and font size can vary.
-pub(super) type TrackCache = BTreeMap<String, ([u32; 3], std::sync::Arc<Columns>)>;
+pub(super) type TrackCache = BTreeMap<String, ([u32; 3], CachedTemplate)>;
+
+type ParsedTemplate = (
+    Vec<Track>,
+    Vec<(usize, std::sync::Arc<str>)>,
+    std::ops::Range<usize>,
+);
+
+pub(super) enum CachedTemplate {
+    Resolved(std::sync::Arc<Columns>),
+    // Different items may size identical definitions differently.
+    Parsed(ParsedTemplate),
+}
 
 fn simple_track_sizes(tracks: &[Track], width: f32, gap: f32) -> Option<Vec<GridResolvedTrack>> {
     let definitions: Vec<_> = tracks
@@ -222,11 +234,7 @@ pub(super) fn template_tracks(
     gap: f32,
     font: f32,
     viewport: (f32, f32),
-) -> Option<(
-    Vec<Track>,
-    Vec<(usize, std::sync::Arc<str>)>,
-    std::ops::Range<usize>,
-)> {
+) -> Option<ParsedTemplate> {
     template_tracks_with_repeat(template, space, gap, font, viewport, None)
 }
 
@@ -243,11 +251,7 @@ pub(super) fn template_tracks_with_repeat(
             &[(usize, std::sync::Arc<str>)],
         ) -> Vec<f32>,
     >,
-) -> Option<(
-    Vec<Track>,
-    Vec<(usize, std::sync::Arc<str>)>,
-    std::ops::Range<usize>,
-)> {
+) -> Option<ParsedTemplate> {
     let width = space.unwrap_or(0.);
     let mut tracks = Vec::new();
     let mut lines = Vec::new();
@@ -1036,27 +1040,36 @@ fn item_columns(
             s.column_gap.to_bits(),
             s.font_size.to_bits(),
         ];
-        if plan.is_none()
-            && let Some((prior, columns)) = cache.get(v)
-            && inputs == *prior
+        if let Some((_, cached)) = cache
+            .get(v)
+            .filter(|(prior, _)| plan.is_none() && inputs == *prior)
         {
-            return Some(columns.clone());
+            match cached {
+                CachedTemplate::Resolved(columns) => return Some(columns.clone()),
+                CachedTemplate::Parsed(template) => template.clone(),
+            }
+        } else {
+            let parsed = template_tracks(v, Some(width), s.column_gap, s.font_size, viewport)?;
+            if plan.is_none() {
+                let (defs, _, fit) = &parsed;
+                if fit.is_empty()
+                    && let Some(tracks) = simple_track_sizes(defs, width, s.column_gap)
+                {
+                    let columns = std::sync::Arc::new(Columns {
+                        subgrid: false,
+                        tracks,
+                        lines: parsed.1,
+                    });
+                    cache.insert(
+                        v.clone(),
+                        (inputs, CachedTemplate::Resolved(columns.clone())),
+                    );
+                    return Some(columns);
+                }
+                cache.insert(v.clone(), (inputs, CachedTemplate::Parsed(parsed.clone())));
+            }
+            parsed
         }
-        let (defs, lines, fit) =
-            template_tracks(v, Some(width), s.column_gap, s.font_size, viewport)?;
-        if plan.is_none()
-            && fit.is_empty()
-            && let Some(tracks) = simple_track_sizes(&defs, width, s.column_gap)
-        {
-            let columns = std::sync::Arc::new(Columns {
-                subgrid: false,
-                tracks,
-                lines,
-            });
-            cache.insert(v.clone(), (inputs, columns.clone()));
-            return Some(columns);
-        }
-        (defs, lines, fit)
     } else {
         Default::default()
     };

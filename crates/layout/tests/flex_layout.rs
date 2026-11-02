@@ -769,3 +769,23 @@ fn subgrid_area_names_stop_at_the_inherited_edge_during_track_sizing() {
     let id = DocumentQueries::get_element_by_id(&tree, tree.root(), "grid").unwrap().unwrap();
     assert_eq!(layout.resolved_grid_columns(id).as_deref(), Some("0px 40px"));
 }
+
+#[test]
+fn shared_grid_templates_size_and_collapse_columns_for_each_elements_items() {
+    let tree = parse_html_document(r#"<style>
+        main,section{width:120px;display:grid;justify-content:start}
+        main{grid-template-columns:[first] max-content auto}
+        section{grid-template-columns:repeat(auto-fit,40px)}
+        </style><main id="a"><i style="width:15px"></i></main>
+        <main id="b"><i style="width:70px"></i></main>
+        <section id="c"><i></i></section><section id="d"><i></i><i></i></section>"#,
+        "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 400., 400.);
+    for (id, expected) in [
+        ("a", "[first] 15px 0px"), ("b", "[first] 70px 0px"),
+        ("c", "40px 0px 0px"), ("d", "40px 40px 0px"),
+    ] {
+        let id = DocumentQueries::get_element_by_id(&tree, tree.root(), id).unwrap().unwrap();
+        assert_eq!(layout.resolved_grid_columns(id).as_deref(), Some(expected));
+    }
+}
