@@ -727,6 +727,16 @@
   runs of 960 gallery resizes/recascades, median differences were 0/−4 ms
   with explicit columns and −1/−2 ms with implicit columns. The 67 offline
   Zoom media, two Zoom shell and 11 viewport checks passed.
+  Subgrid track inheritance, descendant sizing and unshared last baselines
+  (`0b22b5b4`, `80ed64b0`): 1,297→1,405/2,728 assertions on 235 offline
+  grid pages. Across eight neighboring CSS suites, 1,052 normally completed
+  pages went from 5,394 to 5,500/8,831 assertions. Neither sample lost an
+  assertion. Static grid pixel matches rose 373→422/1,009 (56 gained, seven
+  lost); shared baselines, orthogonal subgrids and grid-lanes sizing remain
+  open. In 21 paired release runs, 960 resizes/recascades took 68/73 ms less
+  for nested grids, 3/1 ms more for ordinary explicit columns and 2/4 ms more
+  for implicit columns. Hit testing and canvas fills held steady. All 67
+  offline media, two Zoom shell and 11 viewport tests passed.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. Rust suite 24
   still fails: its nested-input fixture requires a cross-origin child realm.
