@@ -2455,6 +2455,9 @@ pub fn install_dom_bindings<'js>(
     host.set("frameResizeFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("resize_interfaces.js"))
     })?)?;
+    host.set("frameGeometryFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
+        frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("geometry_interfaces.js"))
+    })?)?;
     host.set("frameWindowConstructor", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(
             "(TypeError => class Window { constructor() { throw new TypeError('Illegal constructor'); } })"

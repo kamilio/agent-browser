@@ -6655,10 +6655,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     Object.defineProperty(frameAccessors, 'name', nameDescriptor);
     host.installFrameHandlers(frameAccessors);
-    for (const key of ['DOMPoint','SVGPoint','DOMPointReadOnly','DOMQuad','DOMRect','DOMRectList','SVGRect','DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
+    for (const key of ['DOMMatrix','DOMMatrixReadOnly','WebKitCSSMatrix','SVGMatrix','DOMPoint','SVGPoint','DOMPointReadOnly','DOMQuad','DOMRect','DOMRectList','SVGRect','DOMRectReadOnly','ResizeObserver','ResizeObserverEntry','ResizeObserverSize']) {
         Object.defineProperty(frameAccessors, key, {configurable:true,
             get() {
-                const value = frameResize(frameOf(this))[key];
+                const value = geometryInterface(frameOf(this),key);
                 Object.defineProperty(this, key, {configurable:true, writable:true, value});
                 return value;
             },
@@ -7060,8 +7060,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     set onmessage(fn) { workerInstance._workerOnMessage = fn; },
                     get onmessage() { return workerInstance._workerOnMessage; },
                 };
-                for (const name of ['DOMPoint','DOMPointReadOnly','DOMQuad','DOMRect','DOMRectReadOnly'])
-                    Object.defineProperty(workerSelf,name,{value:pageResize[name],writable:true,configurable:true});
+                for (const name of ['DOMMatrix','DOMMatrixReadOnly','DOMPoint','DOMPointReadOnly','DOMQuad','DOMRect','DOMRectReadOnly'])
+                    Object.defineProperty(workerSelf,name,{value:geometryInterface(null,name),writable:true,configurable:true});
                 workerSelf.globalThis = workerSelf.self = workerSelf;
                 workerSelf.setTimeout = secondaryTimerMethod(globalThis.setTimeout, workerSelf);
                 workerSelf.setInterval = secondaryTimerMethod(globalThis.setInterval, workerSelf);
@@ -7126,8 +7126,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const pageArray = Array;
     const geometrySlots = new WeakMap(), geometryGet = geometrySlots.get.bind(geometrySlots);
     const rectLists = new WeakMap(), rectListSet = rectLists.set.bind(rectLists);
+    function rectInit(rect,TypeError) {
+        if (rect!=null && typeof rect !== 'object' && typeof rect !== 'function') throw new TypeError('Expected DOMRectInit');
+        // Web IDL converts dictionary members as it reads them, in name order.
+        const number = v => v === undefined ? 0 : +v;
+        const height = number(rect?.height), width = number(rect?.width), x = number(rect?.x), y = number(rect?.y);
+        return [x,y,width,height];
+    }
     const resizeOps = {__proto__:null, geometryGet, geometrySet:geometrySlots.set.bind(geometrySlots),
-        pointInit:host.pointInit, pointMatrixTransform:host.pointMatrixTransform, rectListGet:rectLists.get.bind(rectLists),
+        rectInit, pointInit:host.pointInit, readMatrix2D:host.readMatrix2D, fixMatrix2D:host.fixMatrix2D, rectListGet:rectLists.get.bind(rectLists),
         nodeId:host.rangeNodeId, isElement: target => target instanceof Element,
         register(observer, callback, win, makeEntry) {
             const callbackFrame = hasFrameWindow && frameOf(host.callbackWindow(callback));
@@ -7160,6 +7167,29 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     for (const [key, value] of Object.entries(pageResize))
         Object.defineProperty(globalThis,key,{value,configurable:true,writable:true});
     function rectInterfaces(frame) { return frame?.html ? frameResize(frame) : pageResize; }
+    const geometryFactory=("#, include_str!("geometry_interfaces.js"), r#");
+    const pageGeometry=geometryFactory(resizeOps,()=>pageResize.DOMRect,TypeError,DOMException);
+    for (const [name,value] of Object.entries(pageGeometry))
+        Object.defineProperty(globalThis,name,{value,writable:true,configurable:true});
+    const frameGeometryFactory=host.frameGeometryFactory;
+    delete host.frameGeometryFactory;
+    function geometryInterface(frame,name) {
+        if (!(name in pageGeometry)) return rectInterfaces(frame)[name];
+        if (!frame?.html) return pageGeometry[name];
+        const realm=messageBuiltins(frame);
+        frame.geometry ??= frameGeometryFactory(frame.window,frame.documentId)(
+            resizeOps,()=>frameResize(frame).DOMRect,realm.TypeError,realm.DOMException);
+        return frame.geometry[name];
+    }
+    host.canvasMatrixSnapshot=doc=>{
+        const proto=geometryInterface(doc && frameOf(streamOf(doc)?.state.window),'DOMMatrix').prototype;
+        return m=>{
+            const value=Object.create(proto);
+            resizeOps.geometrySet(value,{type:'DOMMatrix',flat:true,
+                values:[m[0],m[1],0,0,m[2],m[3],0,0,0,0,1,0,m[4],m[5],0,1]});
+            return value;
+        };
+    };
     host.rectInterfaces = doc => rectInterfaces(doc && frameOf(streamOf(doc)?.state.window));
     host.clientRectList = (doc, rect) => {
         const entries = rect ? [rect] : [];

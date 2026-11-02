@@ -74,6 +74,27 @@ fn geometry_clone_preserves_quad_point_identity_in_the_receiving_frame() {
 }
 
 #[test]
+fn matrix_operations_use_the_receiver_realm_and_do_not_mutate_readonly_objects() {
+    let mut page = page("<iframe srcdoc='<canvas></canvas>'></iframe>");
+    page.evaluate(r#"
+        const w=document.querySelector('iframe').contentWindow, Matrix=w.DOMMatrix;
+        const m=w.document.querySelector('canvas').getContext('2d').getTransform();
+        if (!(m instanceof Matrix) || m instanceof DOMMatrix) throw Error('wrong canvas snapshot realm');
+        const read=new w.DOMMatrixReadOnly([1,0,0,1,10,20]);
+        const frozen=read.translate(2).scale(4,5).rotate(90);
+        if (!(frozen instanceof Matrix) || read.e!==10 || frozen.e!==12) throw Error('mutable alias');
+        try { Matrix.prototype.translateSelf.call(read,3); throw Error('mutated readonly'); }
+        catch(e) { if (!(e instanceof w.TypeError)) throw e; }
+        const projective=Matrix.fromFloat64Array(new Float64Array([0,1,0,0, 0,0,1,0, 0,0,0,1, 1,0,0,0]));
+        const p=projective.transformPoint({x:1,y:2,z:3,w:4});
+        if (!(p instanceof w.DOMPoint) || String([p.x,p.y,p.z,p.w])!=='4,1,2,3' ||
+            !projective.multiply(projective.inverse()).isIdentity) throw Error('projective inverse');
+        const copy=structuredClone(projective);
+        if (!(copy instanceof DOMMatrix) || copy.is2D || copy.m34!==1) throw Error('matrix clone');
+    "#, "matrix-operations.js", TIMEOUT).unwrap();
+}
+
+#[test]
 fn offsets_follow_changes_to_the_containing_block_in_the_elements_document() {
     let mut page = page(
         r#"<iframe srcdoc="<main style='position:relative;border:3px solid;padding:10px'><section style='padding:4px'><div></div></section></main>"></iframe>"#,

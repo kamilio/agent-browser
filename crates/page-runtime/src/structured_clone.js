@@ -63,7 +63,7 @@
                 }
                 const geo = geometryGet(value);
                 if (geo) {
-                    setPrototypeOf(value, rectInterfaces(frame)[geo.type].prototype);
+                    setPrototypeOf(value, geometryInterface(frame,geo.type).prototype);
                     if (geo.type === 'DOMQuad') for (const p of geo.points) move(p);
                     return;
                 }
@@ -93,14 +93,35 @@
             move(message.data);
             if (message.ports) move(message.ports);
         };
+        // These geometry objects have no outgoing references. Copy their slots
+        // directly, without invoking a constructor or iterating a page array.
+        function cloneGeometry(geo,frame) {
+            const copy=create(geometryInterface(frame,geo.type).prototype), type=geo.type;
+            let slots;
+            if (type==='DOMRect' || type==='DOMRectReadOnly') {
+                slots={type,x:geo.x,y:geo.y,width:geo.width,height:geo.height};
+            } else if (type==='DOMPoint' || type==='DOMPointReadOnly') {
+                slots={type,x:geo.x,y:geo.y,z:geo.z,w:geo.w};
+            } else {
+                const m=geo.values, flat=geo.flat;
+                const values=flat ? [m[0],m[1],0,0,m[4],m[5],0,0,0,0,1,0,m[12],m[13],0,1] :
+                    [m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8],m[9],m[10],m[11],m[12],m[13],m[14],m[15]];
+                slots={type,flat,values};
+            }
+            resizeOps.geometrySet(copy,slots);
+            return copy;
+        }
         return function cloneForMessage(input, transfer, ports = null, sender = null, errorFrame = null, targetFrame = null) {
             if (transfer === undefined && (input === null || typeof input !== 'object' && typeof input !== 'function' && typeof input !== 'symbol')) return input;
             // Look up the original constructors, even if script replaced a child Window property.
             const realm = targetFrame?.html ? messageBuiltins(targetFrame) : localBuiltins;
-            if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
-                !geometryGet(input) && !host.isGeometryMatrix(input) && !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
-                const flat = flatRecord(input, plainPrototype, realm.Object.prototype);
-                if (flat) return flat;
+            if (transfer === undefined && typeof input === 'object' && input !== globalThis) {
+                const geo=geometryGet(input);
+                if (geo && geo.type!=='DOMQuad') return cloneGeometry(geo,targetFrame);
+                if (!geo && !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
+                    const flat = flatRecord(input, plainPrototype, realm.Object.prototype);
+                    if (flat) return flat;
+                }
             }
             const memory = new Map(), views = [], fills = [], moves = [];
             if (transfer !== undefined) {
@@ -129,15 +150,12 @@
                 mapSet(memory, v, r);
                 const geo = geometryGet(v);
                 if (geo) {
-                    const C = rectInterfaces(targetFrame)[geo.type];
                     if (geo.type === 'DOMQuad') {
-                        r.value = create(C.prototype);
+                        r.value = create(geometryInterface(targetFrame,geo.type).prototype);
                         const points = [];
                         resizeOps.geometrySet(r.value,{type:'DOMQuad',points});
                         for (let i=0;i<4;i++) append(points,read(visit(geo.points[i])));
-                    } else if (geo.type === 'DOMRect' || geo.type === 'DOMRectReadOnly') {
-                        r.value = new C(geo.x,geo.y,geo.width,geo.height);
-                    } else r.value = new C(geo.x,geo.y,geo.z,geo.w);
+                    } else r.value=cloneGeometry(geo,targetFrame);
                     return r;
                 }
                 const type = kind(v);
@@ -149,7 +167,6 @@
                     for (let i = 0; i < files.length; i++) append(copy, read(visit(files[i])));
                     return r;
                 }
-                if (host.isGeometryMatrix(v)) {r.value=host.cloneGeometryMatrix(v);return r;}
                 const imageData = imageDataView(v);
                 if (imageData) {
                     const pixels = visit(imageData);
