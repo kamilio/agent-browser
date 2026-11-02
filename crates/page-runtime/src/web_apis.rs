@@ -2315,13 +2315,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             const ch0 = channels[0];
             if (ch0 && ch0.length > 16) {
-                let crossings = 0;
-                const scanLen = Math.min(ch0.length, 4096);
-                for (let i = 1; i < scanLen; i++) {
-                    if (ch0[i] > 0 && ch0[i - 1] <= 0) crossings++;
-                }
-                const scanSec = scanLen / this.#buffer.sampleRate;
-                let estFreq = Math.round(crossings / Math.max(0.001, scanSec));
+                let estFreq = host.estimateBufferTone(ch0, this.#buffer.sampleRate);
                 for (const canonical of [440, 660, 880]) {
                     if (Math.abs(estFreq - canonical) <= 8) {
                         estFreq = canonical;

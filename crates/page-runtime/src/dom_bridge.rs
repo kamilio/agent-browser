@@ -6539,6 +6539,36 @@ pub fn install_dom_bindings<'js>(
         Function::new(ctx.clone(), offline_audio::render)?,
     )?;
 
+    host.set(
+        "estimateBufferTone",
+        Function::new(
+            ctx.clone(),
+            |view: rquickjs::TypedArray<'js, f32>, sample_rate: f64| -> JsResult<f64> {
+                let backing = view.arraybuffer()?;
+                if !unsafe { rquickjs::qjs::JS_IsArrayBuffer(backing.as_value().as_raw()) } {
+                    return Err(Exception::throw_type(
+                        view.ctx(),
+                        "Expected unshared audio samples",
+                    ));
+                }
+                // The store is unshared and the loop never calls JS or retains the borrowed view.
+                let bytes = unsafe { view.as_bytes() }.unwrap_or_default();
+                let samples = bytes
+                    .chunks_exact(4)
+                    .take(4096)
+                    .map(|v| f32::from_ne_bytes(v.try_into().unwrap()));
+                let seconds = samples.len() as f64 / sample_rate;
+                let mut previous = f32::NAN;
+                let mut crossings = 0;
+                for sample in samples {
+                    crossings += usize::from(previous <= 0. && sample > 0.);
+                    previous = sample;
+                }
+                Ok((crossings as f64 / seconds.max(0.001)).round())
+            },
+        )?,
+    )?;
+
     // 13c. Media, Zoom Audio Hub, WebAssembly, and Worker helpers
     {
         let st = state.clone();
