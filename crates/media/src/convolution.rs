@@ -24,6 +24,7 @@ pub(crate) struct Convolution {
     impulse: Vec<Vec<Complex32>>,
     history: [Vec<Complex32>; 2],
     active: [Vec<bool>; 2],
+    pub(crate) stereo_until: usize,
     cursor: usize,
     tail: [[f64; Q]; 2],
     work: [Complex64; N],
@@ -64,6 +65,7 @@ impl Convolution {
             .collect();
         Self {
             impulse,
+            stereo_until: 0,
             cursor: 0,
             history: std::array::from_fn(|_| vec![Complex32::default(); blocks * N]),
             active: std::array::from_fn(|_| vec![false; blocks]),

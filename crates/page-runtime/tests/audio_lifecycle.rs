@@ -446,3 +446,104 @@ fn audio_rate_offset_sums_connected_inputs_only_while_the_source_plays() {
         "ok"
     );
 }
+
+#[test]
+fn gain_modulation_scales_both_channels_and_uses_mono_control_samples() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(2, 260, 8192);
+        const input = c.createBuffer(2, 260, 8192);
+        for (let i=0; i<input.length; i++) {
+            input.getChannelData(0)[i] = i;
+            input.getChannelData(1)[i] = -2*i;
+        }
+        const control = c.createBuffer(2, 130, 8192);
+        control.getChannelData(0).fill(2);
+        control.getChannelData(1).fill(-1);
+        const signal = new AudioBufferSourceNode(c,{buffer:input});
+        const mod = new AudioBufferSourceNode(c,{buffer:control});
+        const gain = new GainNode(c,{gain:0.25});
+        signal.connect(gain).connect(c.destination);
+        mod.connect(gain.gain);
+        mod.connect(gain.gain);
+        gain.gain.setValueAtTime(-1, 129/8192);
+        signal.start();
+        mod.start(1/8192);
+        c.startRendering().then(b => {
+            for (let ch=0; ch<2; ch++) {
+                const data=b.getChannelData(ch);
+                for (let i=0; i<data.length; i++) {
+                    const g=(i < 129 ? 0.25 : -1) + (i>=1 && i<131 ? 0.5 : 0);
+                    const expected=(ch ? -2*i : i)*g;
+                    if(data[i]!==expected) throw Error([ch,i,data[i],expected]);
+                }
+            }
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+    "#,
+        "gain.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn discrete_gain_preserves_stereo_width_through_a_mono_convolution_tail() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const c = new OfflineAudioContext(2, 700, 8192);
+        const input = c.createBuffer(2, 128, 8192);
+        input.getChannelData(1)[127] = 2;
+        const ir = c.createBuffer(1, 140, 8192);
+        ir.getChannelData(0)[139] = 0.5;
+        const src = new AudioBufferSourceNode(c,{buffer:input});
+        const filter = new ConvolverNode(c,{buffer:ir,disableNormalization:true});
+        const mix = new GainNode(c,{channelInterpretation:'discrete'});
+        const dc = c.createConstantSource();
+        src.connect(filter).connect(mix).connect(c.destination);
+        dc.connect(mix); src.start(); dc.start();
+        c.startRendering().then(b => {
+            const l=b.getChannelData(0),r=b.getChannelData(1);
+            for(let i=0;i<b.length;i++) {
+                const expected = i===266 || i>=384 ? 1 : 0;
+                if(l[i]!==1 || Math.abs(r[i]-expected)>1e-6) throw Error([i,l[i],r[i],expected]);
+            }
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+    "#,
+        "discrete-tail.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "samples.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn media_stream_audio_can_cross_contexts_while_direct_node_connections_cannot() {
+    let mut page = page();
+    page.evaluate(r#"
+        const sending=new AudioContext(), receiving=new AudioContext();
+        const osc=sending.createOscillator(), volume=sending.createGain(), out=sending.createMediaStreamDestination();
+        osc.connect(volume).connect(out);
+        const input=receiving.createMediaStreamSource(out.stream.clone());
+        const analyser=receiving.createAnalyser();
+        input.connect(analyser); osc.start();
+        const levels=new Float32Array(64);
+        analyser.getFloatTimeDomainData(levels);
+        if (!levels.some(x=>x>0)) throw Error('No audio crossed the stream');
+        volume.gain.value=0;
+        analyser.getFloatTimeDomainData(levels);
+        if (levels.some(x=>x!==0)) throw Error('Mute lost across the stream');
+        try { volume.connect(analyser); throw Error('Direct cross-context connection accepted'); }
+        catch(e) { if (e.name!=='InvalidAccessError') throw e; }
+    "#,"media-stream-gain.js",Duration::from_secs(2)).unwrap();
+}

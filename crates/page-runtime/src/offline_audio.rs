@@ -85,10 +85,19 @@ pub(super) fn render<'js>(
                 graph.stop(id, item.get("stop")?).map_err(error)?;
                 id
             }
-            "constant" => {
-                let id = graph
-                    .create_constant_source(item.get("offset")?)
-                    .map_err(error)?;
+            "constant" | "gain" => {
+                let value = item.get("value")?;
+                let id = if kind == "gain" {
+                    graph.create_gain()
+                } else {
+                    graph.create_constant_source(value)
+                }
+                .map_err(error)?;
+                if kind == "gain" {
+                    graph
+                        .set_parameter_at_time(id, f64::from(value), 0.)
+                        .map_err(error)?;
+                }
                 let events: Array = item.get("events")?;
                 if events.len() > agent_browser_media::audio_graph::MAX_AUTOMATION_EVENTS {
                     return Err(error("Audio automation event limit exceeded".into()));
@@ -99,7 +108,9 @@ pub(super) fn render<'js>(
                         .set_parameter_at_time(id, event.get(1)?, event.get(0)?)
                         .map_err(error)?;
                 }
-                if let Some(when) = item.get::<_, Option<f64>>("when")? {
+                if kind == "constant"
+                    && let Some(when) = item.get::<_, Option<f64>>("when")?
+                {
                     graph.start(id, when, 0., None).map_err(error)?;
                     graph.stop(id, item.get("stop")?).map_err(error)?;
                 }
@@ -115,13 +126,18 @@ pub(super) fn render<'js>(
                             })?;
                 }
                 graph
-                    .create_convolver(pcm, item.get("normalize")?, item.get("mono")?)
+                    .create_convolver(pcm, item.get("normalize")?, false)
                     .map_err(error)?
             }
             "merger" => graph.create_channel_merger().map_err(error)?,
             "destination" => graph.create_destination().map_err(error)?,
             _ => return Err(error("Unsupported offline audio node".into())),
         };
+        if matches!(kind.as_str(), "gain" | "convolver" | "destination") {
+            graph
+                .set_input_channels(id, item.get("count")?, item.get("discrete")?)
+                .map_err(error)?;
+        }
         let inputs: Array = item.get("inputs")?;
         for edge in inputs.iter::<Array>() {
             let edge = edge?;
@@ -132,7 +148,12 @@ pub(super) fn render<'js>(
             if kind == "constant" {
                 graph.connect_constant_offset(*source, id)
             } else {
-                graph.connect_input(*source, id, edge.get(1)?)
+                let input = edge.get(1)?;
+                if kind == "gain" && input == 1 {
+                    graph.connect_gain_param(*source, id)
+                } else {
+                    graph.connect_input(*source, id, input)
+                }
             }
             .map_err(error)?;
         }
