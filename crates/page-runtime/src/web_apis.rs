@@ -6571,6 +6571,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return !top ? receiver : currentFrame(frame) && connectedFrame(frame) ? timerWindow : null;
     }
     const windowAccessors = Object.getOwnPropertyDescriptors({
+        get frameElement() {
+            'use strict';
+            if (this == null || this === timerWindow) return null;
+            const frame = frameOf(this);
+            if (!frame) throw new postErrors.TypeError('Expected a Window');
+            if (!currentFrame(frame) || !connectedFrame(frame)) return null;
+            const child = originOwner(frame), parent = originOwner(frame.parent);
+            if (child !== parent) {
+                const origin = originOf(child.url);
+                if (origin === 'null' || origin !== originOf(parent ? parent.url : host.docStr('url'))) return null;
+            }
+            return frame.element;
+        },
         get window() {
             'use strict';
             const value = windowAttribute(this ?? timerWindow, false);
@@ -6627,6 +6640,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         return frameWindowInterface(win).prototype;
     }
     const frameAccessors = Object.create(null);
+    Object.defineProperty(frameAccessors, 'frameElement', windowAccessors.frameElement);
     Object.defineProperty(frameAccessors, 'Window', {
         configurable: true, get() { return frameWindowInterface(this); },
         set(value) { Object.defineProperty(this, 'Window', {configurable:true, writable:true, value}); }

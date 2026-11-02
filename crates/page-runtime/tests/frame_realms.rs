@@ -1572,3 +1572,17 @@ fn unread_parser_blank_keeps_its_creation_environment_until_navigation() {
             throw Error('replacement reused the old environment');
     "#, "parser-policy.js", TIMEOUT).unwrap();
 }
+
+#[test]
+fn frame_element_tracks_the_active_embedding_context() {
+    let mut page = page("<iframe srcdoc='<iframe></iframe>'></iframe>");
+    page.evaluate(r#"
+        const outer = document.querySelector('iframe');
+        const nested = outer.contentDocument.querySelector('iframe');
+        const view = nested.contentWindow;
+        if (window.frameElement !== null || outer.contentWindow.frameElement !== outer ||
+            view.frameElement !== nested) throw Error('wrong embedding element');
+        outer.remove();
+        if (view.frameElement !== null) throw Error('kept discarded embedding context');
+    "#, "frame-element.js", TIMEOUT).unwrap();
+}
