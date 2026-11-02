@@ -141,25 +141,38 @@ pub(crate) fn draw<'js>(
     List((mut sx, mut sy, mut sw, mut sh)): List<(f64, f64, f64, f64)>,
     List((mut dx, mut dy, mut dw, mut dh)): List<(f64, f64, f64, f64)>,
     opacity: f64,
-    clip: Option<List<(usize, usize, usize, usize, usize)>>,
-) -> bool {
+    region: Option<rquickjs::Array<'js>>,
+) -> rquickjs::Result<bool> {
     use crate::canvas_composite::{self, Mode};
+    // Read every JS property before taking native buffer views: accessors can detach them.
+    let (cl, ct, cr, cb, op, mut matrix, mask_view) = if let Some(r) = region {
+        let (m, v) = if r.len() == 7 {
+            (
+                Some(r.get::<List<(f64, f64, f64, f64, f64, f64)>>(5)?),
+                r.get::<Option<TypedArray<'js, u8>>>(6)?,
+            )
+        } else {
+            (None, None)
+        };
+        (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, m, v)
+    } else {
+        (0, 0, cw, ch, 0, None, None)
+    };
     // Reject shared backing stores before borrowing disjoint slices.
     if ![&source, &destination].into_iter().all(|view| {
         view.arraybuffer()
             .is_ok_and(|b| unsafe { rquickjs::qjs::JS_IsArrayBuffer(b.as_value().as_raw()) })
     }) {
-        return false;
+        return Ok(false);
     }
     let (Some(src), Some(dst)) = (source.as_raw(), destination.as_raw()) else {
-        return false;
+        return Ok(false);
     };
-    let (cl, ct, cr, cb, op) = clip.map_or((0, 0, cw, ch, 0), |List(v)| v);
     let Some(op) = canvas_composite::mode(op) else {
-        return false;
+        return Ok(false);
     };
     if cr > cw || cb > ch || cl >= cr || ct >= cb {
-        return false;
+        return Ok(false);
     }
     let size = |x: usize, y: usize| x.checked_mul(y)?.checked_mul(4);
     if w == 0
@@ -176,13 +189,32 @@ pub(crate) fn draw<'js>(
         || dw == 0.
         || dh == 0.
     {
-        return false;
+        return Ok(false);
     }
     let s = src.cast::<u8>().as_ptr() as usize;
     let d = dst.cast::<u8>().as_ptr() as usize;
     if s < d + dst.len() && d < s + src.len() {
-        return false;
+        return Ok(false);
     }
+    let mask = if let Some(view) = &mask_view {
+        if !view
+            .arraybuffer()
+            .is_ok_and(|b| unsafe { rquickjs::qjs::JS_IsArrayBuffer(b.as_value().as_raw()) })
+        {
+            return Ok(false);
+        }
+        let Some(raw) = view.as_raw() else {
+            return Ok(false);
+        };
+        let m = raw.cast::<u8>().as_ptr() as usize;
+        if raw.len() != cw * ch || (m < d + dst.len() && d < m + raw.len()) {
+            return Ok(false);
+        }
+        // The unshared mask stays rooted and is disjoint from the writable view.
+        Some(unsafe { raw.as_ref() })
+    } else {
+        None
+    };
     // Neither view can move while borrowed: the arrays are live and this
     // function calls no JS. The caller snapshots the source for self-draws.
     let (src, dst) = unsafe { (src.as_ref(), &mut *dst.as_ptr()) };
@@ -202,6 +234,30 @@ pub(crate) fn draw<'js>(
         dy += dh;
         dh = -dh;
     }
+    // Axis-aligned video (including mirrored self-view) can reuse the column
+    // sampler. Keep fractional edges on the inverse-mapped coverage path.
+    if let Some(List((a, 0., 0., d, e, f))) = matrix {
+        let (x, y, width, height) = (a * dx + e, d * dy + f, a * dw, d * dh);
+        if mask.is_none()
+            && width != 0.
+            && height != 0.
+            && [x, y, width, height].iter().all(|v| v.fract() == 0.)
+        {
+            dx = x + width.min(0.);
+            dy = y + height.min(0.);
+            dw = width.abs();
+            dh = height.abs();
+            if width < 0. {
+                sx += sw;
+                sw = -sw;
+            }
+            if height < 0. {
+                sy += sh;
+                sh = -sh;
+            }
+            matrix = None;
+        }
+    }
     let blend = |d: &mut [u8], s: &[u8]| {
         let faded;
         let s = if opacity == 1. {
@@ -216,6 +272,51 @@ pub(crate) fn draw<'js>(
             canvas_composite::pixel(d, s, op);
         }
     };
+    if let Some(List((a, b, c, d, e, f))) = matrix {
+        let det = a * d - b * c;
+        if det == 0. || !det.is_finite() {
+            return Ok(false);
+        }
+        let x = a * dx + c * dy + e;
+        let y = b * dx + d * dy + f;
+        let (ux, uy, vx, vy) = (a * dw, b * dw, c * dh, d * dh);
+        let unbounded = canvas_composite::clears_outside(op);
+        let (l, t, r, bottom) = if unbounded {
+            (cl, ct, cr, cb)
+        } else {
+            (
+                cl.max((x + ux.min(0.) + vx.min(0.)).floor() as usize),
+                ct.max((y + uy.min(0.) + vy.min(0.)).floor() as usize),
+                cr.min((x + ux.max(0.) + vx.max(0.)).ceil() as usize),
+                cb.min((y + uy.max(0.) + vy.max(0.)).ceil() as usize),
+            )
+        };
+        for row in t..bottom {
+            let ry = row as f64 + 0.5 - y;
+            for col in l..r {
+                let index = row * cw + col;
+                if mask.is_some_and(|m| m[index] == 0) {
+                    continue;
+                }
+                let rx = col as f64 + 0.5 - x;
+                let u = (d * rx - c * ry) / det / dw;
+                let v = (a * ry - b * rx) / det / dh;
+                let (px, py) = (sx + sw * u, sy + sh * v);
+                let dst = &mut dst[index * 4..index * 4 + 4];
+                if (0.0..1.).contains(&u)
+                    && (0.0..1.).contains(&v)
+                    && (0.0..w as f64).contains(&px)
+                    && (0.0..h as f64).contains(&py)
+                {
+                    let i = (py as usize * w + px as usize) * 4;
+                    blend(dst, &src[i..i + 4]);
+                } else if unbounded {
+                    dst.fill(0);
+                }
+            }
+        }
+        return Ok(false);
+    }
     if sx == 0.
         && sy == 0.
         && dx == 0.
@@ -237,12 +338,12 @@ pub(crate) fn draw<'js>(
             && src.chunks_exact(4).fold(255, |a, p| a & p[3]) == 255
         {
             dst.copy_from_slice(src);
-            return true;
+            return Ok(true);
         }
         for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
             blend(d, s);
         }
-        return false;
+        return Ok(false);
     }
     let x0 = (dx.floor() as usize).min(cw);
     let x1 = ((dx + dw).ceil() as usize).min(cw);
@@ -255,7 +356,7 @@ pub(crate) fn draw<'js>(
         (cl.max(x0), ct.max(y0), cr.min(x1), cb.min(y1))
     };
     if l >= r {
-        return false;
+        return Ok(false);
     }
     // The horizontal sample is identical on every output row. Compute it once
     // rather than dividing and checking the crop again per pixel on scaled frames.
@@ -298,7 +399,7 @@ pub(crate) fn draw<'js>(
             }
         }
     }
-    false
+    Ok(false)
 }
 
 /// Resample the oriented source into a new bitmap. Samples beyond the source

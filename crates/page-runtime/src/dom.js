@@ -1830,6 +1830,134 @@
             };
         }
     };
+    const identityMatrix=[1,0,0,1,0,0];
+    function canvasMatrixInit(v) {
+        if (v!=null && typeof v!=='object' && typeof v!=='function') throw new TypeError('Expected DOMMatrix2DInit');
+        const fields=['a','b','c','d','e','f','m11','m12','m21','m22','m41','m42'];
+        const n=fields.map(k=>{const x=v?.[k]; return x===undefined ? x : +x;});
+        return identityMatrix.map((fallback,i)=>{
+            const x=n[i], y=n[i+6];
+            if (x!==undefined && y!==undefined && x!==y && !(Number.isNaN(x)&&Number.isNaN(y)))
+                throw new TypeError('Conflicting matrix components');
+            return y ?? x ?? fallback;
+        });
+    }
+    const matrixSlots=new WeakMap(), affineIndices=[0,1,4,5,12,13];
+    const matrixKeys=Array.from({length:16},(_,i)=>'m'+(1+(i>>2))+(1+(i%4)));
+    const matrixIdentity=matrixKeys.map((_,i)=>i%5===0 ? 1 : 0);
+    const PageMatrixReadOnly=class DOMMatrixReadOnly {
+        constructor(init) {
+            let values=matrixIdentity.slice(), flat=true;
+            if (init!==undefined) {
+                const other=matrixSlots.get(init);
+                if (other) {values=other.values.slice(); flat=other.flat;}
+                else {
+                    let seq;
+                    if (init!==null && typeof init==='object' && typeof init[Symbol.iterator]==='function')
+                        seq=Array.from(init,x=>+x);
+                    else {
+                        const raw=`${init}`, text=raw.replace(/\/\*[\s\S]*?\*\//g,' ').trim();
+                        if (raw==='' || /^none$/i.test(text)) seq=identityMatrix;
+                        else {
+                            const m=/^(matrix|matrix3d)\(([^()]*)\)$/i.exec(text);
+                            const fields=m?.[2].split(',').map(s=>s.trim());
+                            if (!fields || fields.length!==(m[1].toLowerCase()==='matrix' ? 6 : 16) ||
+                                !fields.every(s=>/^[+-]?(?:\d+|\d*\.\d+)(?:[eE][+-]?\d+)?$/.test(s)))
+                                throw new DOMException('Invalid transform','SyntaxError');
+                            seq=fields.map(Number);
+                        }
+                    }
+                    if (seq.length===6) affineIndices.forEach((j,i)=>values[j]=seq[i]);
+                    else if (seq.length===16) {values=seq;flat=false;}
+                    else throw new TypeError('Expected six or sixteen matrix components');
+                }
+            }
+            matrixSlots.set(this,{values,flat,mutable:false});
+        }
+        static fromMatrix(v) {
+            const components=canvasMatrixInit(v), flag=v?.is2D;
+            const m=new this(components), data=matrixSlots.get(m);
+            for(let i=0;i<16;i++) if (!affineIndices.includes(i)) {
+                const val=v?.[matrixKeys[i]];
+                if (val!==undefined) data.values[i]=+val;
+                if (data.values[i]!==matrixIdentity[i]) data.flat=false;
+            }
+            if (flag!==undefined) {
+                if (flag && !data.flat) throw new TypeError('Matrix is not 2D');
+                data.flat=Boolean(flag);
+            }
+            return m;
+        }
+        get is2D() {return matrixSlots.get(this).flat;}
+        get isIdentity() {return matrixSlots.get(this).values.every((x,i)=>x===matrixIdentity[i]);}
+        toFloat32Array() {return new Float32Array(matrixSlots.get(this).values);}
+        toFloat64Array() {return new Float64Array(matrixSlots.get(this).values);}
+        toString() {
+            const {values,flat}=matrixSlots.get(this);
+            if (!values.every(Number.isFinite)) throw new DOMException('Non-finite matrix','InvalidStateError');
+            return flat ? 'matrix('+affineIndices.map(i=>values[i]).join(', ')+')' : 'matrix3d('+values.join(', ')+')';
+        }
+    };
+    const PageMatrix=class DOMMatrix extends PageMatrixReadOnly {
+        constructor(init) {super(init);matrixSlots.get(this).mutable=true;}
+    };
+    for (const [name,i] of [...matrixKeys.map((n,i)=>[n,i]), ...affineIndices.map((j,i)=>['abcdef'[i],j])]) {
+        const attr={enumerable:true,configurable:true,get(){return matrixSlots.get(this).values[i];}};
+        Object.defineProperty(PageMatrixReadOnly.prototype,name,attr);
+        Object.defineProperty(PageMatrix.prototype,name,{...attr,set(v){
+            const n=+v, data=matrixSlots.get(this); data.values[i]=n;
+            if (!affineIndices.includes(i) && n!==matrixIdentity[i]) data.flat=false;
+        }});
+    }
+    for (const ctor of [PageMatrixReadOnly,PageMatrix])
+        Object.defineProperty(ctor.prototype,Symbol.toStringTag,{value:ctor.name,configurable:true});
+    globalThis.DOMMatrix=PageMatrix;
+    globalThis.DOMMatrixReadOnly=PageMatrixReadOnly;
+    host.isGeometryMatrix=matrixSlots.has.bind(matrixSlots);
+    host.cloneGeometryMatrix=v=>matrixSlots.get(v).mutable ? new PageMatrix(v) : new PageMatrixReadOnly(v);
+    // The current path is already in device coordinates. Close each contour for
+    // filling, accumulating crossings across contours for holes and overlap.
+    function canvasPathSpans(paths,ellipse,w,h,rule,span) {
+        if (ellipse) {
+            const [cx,cy,rx,ry]=ellipse;
+            if (!rx || !ry) return;
+            const t=Math.max(0,Math.ceil(cy-Math.abs(ry)-0.5)), b=Math.min(h,Math.ceil(cy+Math.abs(ry)-0.5));
+            for (let y=t;y<b;y++) {
+                const v=(y+0.5-cy)/ry, half=Math.abs(rx)*Math.sqrt(1-v*v);
+                const l=Math.max(0,Math.ceil(cx-half-0.5)), r=Math.min(w,Math.ceil(cx+half-0.5));
+                if (r>l) span(y,l,r);
+            }
+            return;
+        }
+        const edges=[];
+        let top=h,bottom=0;
+        for (const points of paths) {
+            if (points.length<6) continue;
+            for (let i=0,j=points.length-2;i<points.length;j=i,i+=2) {
+                const x=points[j], y=points[j+1], xx=points[i], yy=points[i+1];
+                if (y===yy) continue;
+                const low=Math.min(y,yy), high=Math.max(y,yy);
+                edges.push([x,y,(xx-x)/(yy-y),low,high,y<yy ? 1 : -1]);
+                top=Math.min(top,low); bottom=Math.max(bottom,high);
+            }
+        }
+        for (let row=Math.max(0,Math.ceil(top-0.5));row<Math.min(h,Math.ceil(bottom-0.5));row++) {
+            const scan=row+0.5, hits=[];
+            for (const [x,y,slope,lo,hi,sign] of edges)
+                if (scan>=lo && scan<hi) hits.push([x+(scan-y)*slope,sign]);
+            hits.sort((a,b)=>a[0]-b[0]);
+            let winding=0, start=0;
+            for (const [x,sign] of hits) {
+                const was=winding;
+                winding=rule==='evenodd' ? winding^1 : winding+sign;
+                if (!was && winding) start=x;
+                else if (was && !winding) {
+                    const l=Math.max(0,Math.ceil(start-0.5)), r=Math.min(w,Math.ceil(x-0.5));
+                    if (r>l) span(row,l,r);
+                }
+            }
+        }
+    }
     const canvasPaints = new WeakSet(), canvasImageElements = new WeakMap(), canvasResets = new WeakMap();
     const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
         #space;
@@ -3525,7 +3653,34 @@
             canvas._pixelColorSpace = space;
             const black = ['#000000',0xff000000,0xff000000];
             let fill = black, stroke = black, alpha = 1, operation = 0, clip = null, bitmapPaint = false;
-            let wordPixels, words;
+            let wordPixels, words, matrix=null, clipMask=null, paths=[], rectOnly=null, ellipseOnly=null;
+            const point=(x,y)=>matrix ? [matrix[0]*x+matrix[2]*y+matrix[4], matrix[1]*x+matrix[3]*y+matrix[5]] : [x,y];
+            const setMatrix=(m)=>{
+                if (m.every(Number.isFinite)) matrix=m.every((x,i)=>Object.is(x,identityMatrix[i])) ? null : m;
+            };
+            const multiply=(a,b,c,d,e,f)=>{
+                if (!matrix) {setMatrix([a,b,c,d,e,f]);return;}
+                const [A,B,C,D,E,F]=matrix;
+                setMatrix([A*a+C*b,B*a+D*b,A*c+C*d,B*c+D*d,A*e+C*f+E,B*e+D*f+F]);
+            };
+            // Preserve an isolated full ellipse analytically for row-span fills.
+            // Materialize its contour only when another segment joins the path.
+            const flattenEllipse=()=>{
+                if (!ellipseOnly) return;
+                const [cx,cy,rx,ry,start,sweep]=ellipseOnly, p=[];
+                const n=Math.max(4,Math.min(4096,Math.ceil(Math.abs(sweep)*Math.sqrt(Math.max(Math.abs(rx),Math.abs(ry))))));
+                for (let i=0;i<n;i++) {
+                    const t=start+sweep*i/n;
+                    p.push(cx+rx*Math.cos(t),cy+ry*Math.sin(t));
+                }
+                p.push(p[0],p[1]); paths.push(p); ellipseOnly=null;
+            };
+            const appendPoint=(x,y,start)=>{
+                if (!Number.isFinite(x)||!Number.isFinite(y)) return;
+                flattenEllipse(); rectOnly=null;
+                if (start || !paths.length) paths.push([]);
+                paths[paths.length-1].push(...point(x,y));
+            };
             const parseStyle = (value, previous) => {
                 if (canvasPaints.has(value)) return [value,black[1],black[2]];
                 if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
@@ -3559,24 +3714,39 @@
             };
             // Once a draw depends on destination pixels, replaying source-over commands
             // cannot reconstruct it. Give page painting the resolved sRGB bitmap.
-            const publish = (buf,w,h) => {
+            const publish = (buf,w,h,dirty) => {
                 const pixels=host.canvasPixelsIn(buf,w,h,space,'srgb');
-                host.canvasBitmap(canvas[ID],w,h,byteView(pixels));
+                if (dirty) host.canvasBitmap(canvas[ID],w,h,byteView(pixels),dirty);
+                else host.canvasBitmap(canvas[ID],w,h,byteView(pixels));
             };
             canvasResets.set(canvas,() => {
                 canvas._pixels=null; wordPixels=words=null;
                 fill=stroke=black; alpha=1; operation=0; clip=null; states.length=0;
-                canvas._ctx2d._pathShapes=[];
+                matrix=clipMask=rectOnly=ellipseOnly=null; paths=[];
                 if (bitmapPaint) {host.canvasBitmap(canvas[ID],0,0,new Uint8Array(0)); bitmapPaint=false;}
                 canvas.removeAttribute('data-canvas-ops');
             });
             const clipBounds = (w,h) => clip ?
                 [Math.max(0,Math.min(w,clip[0])),Math.max(0,Math.min(h,clip[1])),
                  Math.max(0,Math.min(w,clip[2])),Math.max(0,Math.min(h,clip[3]))] : [0,0,w,h];
-            const paintRect = (x,y,w,h,clear) => {
+            const paintRect = (x,y,w,h,clear,ctm=matrix) => {
                 x=Number(x); y=Number(y); w=Number(w); h=Number(h);
                 if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(w) || !Number.isFinite(h) || !w || !h) return;
                 const [cw,ch] = host.canvasSize(canvas[ID]);
+                if (clipMask || (ctm && (ctm[1] || ctm[2]))) {
+                    const packed=clear ? 0xff000000 : fill[1];
+                    const src=Uint8Array.of(packed,packed>>>8,packed>>>16,packed>>>24), buf=ensurePixels(cw,ch);
+                    const region=clipBounds(cw,ch);
+                    region.push(clear ? host.canvasCompositeModes.indexOf('destination-out') : operation,ctm ?? identityMatrix,clipMask);
+                    host.canvasDrawPixels(src,byteView(buf),[1,1,cw,ch],[0,0,1,1],[x,y,w,h],
+                        clear ? 1 : alpha,region);
+                    bitmapPaint=true; publish(buf,cw,ch);
+                    return;
+                }
+                if (ctm) {
+                    x=ctm[0]*x+ctm[4]; y=ctm[3]*y+ctm[5]; w*=ctm[0]; h*=ctm[3];
+                    if (!w || !h) return;
+                }
                 let left=Math.max(0,Math.floor(Math.min(x,x+w))), top=Math.max(0,Math.floor(Math.min(y,y+h)));
                 let right=Math.min(cw,Math.ceil(Math.max(x,x+w))), bottom=Math.min(ch,Math.ceil(Math.max(y,y+h)));
                 const packed=fill[1], a=Math.round((packed>>>24)*alpha);
@@ -3604,7 +3774,7 @@
                     else for (let py=top;py<bottom;py++) words.fill(pixel,py*cw+left,py*cw+right);
                 } else host.canvasBlendRect(new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength),cw,
                     [left,top,right,bottom],((packed&0xffffff)|(a<<24))>>>0);
-                if (bitmapPaint) {publish(buf,cw,ch);return;}
+                if (bitmapPaint) {publish(buf,cw,ch,[left,top,right,bottom]);return;}
                 if (clear && left===0 && right===cw && top===0 && bottom===ch) canvas.removeAttribute('data-canvas-ops');
                 else {
                     const bounds=`${left}|${top}|${right-left}|${bottom-top}`;
@@ -3634,60 +3804,119 @@
                         actualBoundingBoxDescent: 2,
                     };
                 },
-                beginPath() { this._pathShapes = []; },
-                moveTo() {},
-                lineTo() {},
-                arc(cx, cy, r) {
-                    if (!this._pathShapes) this._pathShapes = [];
-                    this._pathShapes.push({ kind: 'arc', cx: Number(cx), cy: Number(cy), r: Number(r) });
-                },
+                beginPath() { paths=[]; rectOnly=ellipseOnly=null; },
+                moveTo(x,y) { appendPoint(+x,+y,true); },
+                lineTo(x,y) { appendPoint(+x,+y,false); },
+                arc(cx,cy,r,start,end,ccw) { this.ellipse(cx,cy,r,r,0,start,end,ccw); },
                 arcTo() {},
-                ellipse(cx, cy, rx, ry) {
-                    if (!this._pathShapes) this._pathShapes = [];
-                    this._pathShapes.push({ kind: 'ellipse', cx: Number(cx), cy: Number(cy), rx: Number(rx), ry: Number(ry) });
-                },
-                rect(x, y, w, h) {
-                    if (!this._pathShapes) this._pathShapes = [];
-                    this._pathShapes.push({ kind: 'rect', x: Number(x), y: Number(y), w: Number(w), h: Number(h) });
-                },
-                roundRect(x, y, w, h) {
-                    if (!this._pathShapes) this._pathShapes = [];
-                    this._pathShapes.push({ kind: 'rect', x: Number(x), y: Number(y), w: Number(w), h: Number(h) });
-                },
-                quadraticCurveTo() {},
-                bezierCurveTo() {},
-                closePath() {},
-                stroke() {},
-                fill() {
-                    if (!this._pathShapes || !this._pathShapes.length) return;
-                    const shapes = this._pathShapes.slice();
-                    for (const s of shapes) {
-                        if (s.kind === 'rect') {
-                            this.fillRect(s.x, s.y, s.w, s.h);
-                        } else if (s.kind === 'arc') {
-                            this.fillRect(s.cx - s.r, s.cy - s.r, s.r * 2, s.r * 2);
-                        } else if (s.kind === 'ellipse') {
-                            this.fillRect(s.cx - s.rx, s.cy - s.ry, s.rx * 2, s.ry * 2);
-                        }
+                ellipse(cx,cy,rx,ry,angle,start,end,ccw=false) {
+                    cx=+cx; cy=+cy; rx=+rx; ry=+ry; angle=+angle; start=+start; end=+end;
+                    if (![cx,cy,rx,ry,angle,start,end].every(Number.isFinite)) return;
+                    if (rx<0 || ry<0) throw new DOMException('Negative radius','IndexSizeError');
+                    const tau=2*Math.PI, raw=end-start;
+                    let sweep=ccw ? -Math.min(-raw,tau) : Math.min(raw,tau);
+                    if (ccw && sweep>0) sweep=sweep%tau-tau;
+                    if (!ccw && sweep<0) sweep=tau+sweep%tau;
+                    if (!ellipseOnly && !paths.length && Math.abs(sweep)===tau && !angle && (!matrix || (!matrix[1]&&!matrix[2]))) {
+                        ellipseOnly=[...point(cx,cy),rx*(matrix?.[0]??1),ry*(matrix?.[3]??1),start,sweep];
+                        return;
+                    }
+                    const n=Math.max(1,Math.min(4096,Math.ceil(Math.abs(sweep)*Math.sqrt(Math.max(rx,ry)))));
+                    const cos=Math.cos(angle), sin=Math.sin(angle);
+                    for (let i=0;i<=n;i++){
+                        const t=start+sweep*i/n, x=rx*Math.cos(t), y=ry*Math.sin(t);
+                        appendPoint(cx+x*cos-y*sin,cy+x*sin+y*cos,false);
                     }
                 },
-                clip() {
-                    const path=this._pathShapes;
-                    if (path?.length && (path.length!==1 || path[0].kind!=='rect')) return;
-                    const {x,y,w,h}=path?.[0] ?? {x:0,y:0,w:0,h:0};
-                    const next=[Math.floor(Math.min(x,x+w)),Math.floor(Math.min(y,y+h)),
-                                Math.ceil(Math.max(x,x+w)),Math.ceil(Math.max(y,y+h))];
-                    clip=clip ? [Math.max(clip[0],next[0]),Math.max(clip[1],next[1]),
-                                 Math.min(clip[2],next[2]),Math.min(clip[3],next[3])] : next;
+                rect(x,y,w,h) {
+                    x=+x;y=+y;w=+w;h=+h;
+                    if (![x,y,w,h].every(Number.isFinite)) return;
+                    flattenEllipse();
+                    const p=point(x,y), q=point(x+w,y+h);
+                    rectOnly=!paths.length && (!matrix || (!matrix[1]&&!matrix[2])) ? [p[0],p[1],q[0]-p[0],q[1]-p[1]] : null;
+                    paths.push([...p,...point(x+w,y),...q,...point(x,y+h)],p);
                 },
-                save() { states.push([fill,stroke,alpha,operation,clip]); },
-                restore() { if (states.length) [fill,stroke,alpha,operation,clip]=states.pop(); },
-                scale() {},
-                rotate() {},
-                translate() {},
-                transform() {},
-                setTransform() {},
-                resetTransform() {},
+                roundRect(x,y,w,h) { this.rect(x,y,w,h); },
+                quadraticCurveTo() {},
+                bezierCurveTo() {},
+                closePath() {
+                    flattenEllipse();
+                    const p=paths[paths.length-1];
+                    if (p?.length>2) paths.push(p.slice(0,2));
+                },
+                stroke() {},
+                fill(rule='nonzero') {
+                    if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
+                    if (rectOnly) {paintRect(...rectOnly,false,null);return;}
+                    if (!ellipseOnly && !paths.some(p=>p.length>=6)) return;
+                    const [w,h]=host.canvasSize(canvas[ID]), buf=ensurePixels(w,h);
+                    let left=w,top=h,right=0,bottom=0;
+                    if (ellipseOnly) {
+                        const [cx,cy,rx,ry]=ellipseOnly;
+                        left=cx-Math.abs(rx); right=cx+Math.abs(rx);
+                        top=cy-Math.abs(ry); bottom=cy+Math.abs(ry);
+                    } else for (const p of paths) for(let i=0;i<p.length;i+=2) {
+                        left=Math.min(left,p[i]);right=Math.max(right,p[i]);
+                        top=Math.min(top,p[i+1]);bottom=Math.max(bottom,p[i+1]);
+                    }
+                    left=Math.min(w,Math.max(0,Math.floor(left))); top=Math.min(h,Math.max(0,Math.floor(top)));
+                    right=Math.max(0,Math.min(w,Math.ceil(right))); bottom=Math.max(0,Math.min(h,Math.ceil(bottom)));
+                    if (!operation && !clipMask && alpha===1 && fill[1]>>>24===255) {
+                        const [cl,ct,cr,cb]=clipBounds(w,h);
+                        if (wordPixels!==buf || words.byteLength!==buf.byteLength) {
+                            words=new Uint32Array(buf.buffer,buf.byteOffset,buf.byteLength/4); wordPixels=buf;
+                        }
+                        canvasPathSpans(paths,ellipseOnly,w,h,rule,(y,l,r)=>{
+                            if (y>=ct && y<cb && r>cl && l<cr)
+                                words.fill(fill[1],y*w+Math.max(cl,l),y*w+Math.min(cr,r));
+                        });
+                        bitmapPaint=true;publish(buf,w,h,[left,top,right,bottom]);
+                        return;
+                    }
+                    const sw=Math.max(1,right-left), sh=Math.max(1,bottom-top);
+                    const source=new Uint8Array(sw*sh*4), rgba=new Uint32Array(source.buffer);
+                    canvasPathSpans(paths,ellipseOnly,w,h,rule,(y,l,r)=>rgba.fill(fill[1],(y-top)*sw+l-left,(y-top)*sw+r-left));
+                    const region=clipBounds(w,h); region.push(operation);
+                    if (clipMask) region.push(identityMatrix,clipMask);
+                    host.canvasDrawPixels(source,byteView(buf),[sw,sh,w,h],[0,0,sw,sh],[left,top,sw,sh],alpha,region);
+                    bitmapPaint=true;publish(buf,w,h,operation ? null : [left,top,right,bottom]);
+                },
+                clip(rule='nonzero') {
+                    if (rule!=='nonzero' && rule!=='evenodd') throw new TypeError('Invalid fill rule');
+                    const [w,h]=host.canvasSize(canvas[ID]);
+                    if (rectOnly || (!paths.length && !ellipseOnly)) {
+                        const [x,y,rw,rh]=rectOnly ?? [0,0,0,0];
+                        const [l,t,r,b]=clipBounds(w,h);
+                        clip=[Math.max(l,Math.floor(Math.min(x,x+rw))),Math.max(t,Math.floor(Math.min(y,y+rh))),
+                              Math.min(r,Math.ceil(Math.max(x,x+rw))),Math.min(b,Math.ceil(Math.max(y,y+rh)))];
+                    } else {
+                        const next=new Uint8Array(w*h);
+                        canvasPathSpans(paths,ellipseOnly,w,h,rule,(y,l,r)=>{
+                            if (clipMask) next.set(clipMask.subarray(y*w+l,y*w+r),y*w+l);
+                            else next.fill(1,y*w+l,y*w+r);
+                        });
+                        clipMask=next;
+                    }
+                },
+                save() { states.push([fill,stroke,alpha,operation,clip,clipMask,matrix]); },
+                restore() { if (states.length) [fill,stroke,alpha,operation,clip,clipMask,matrix]=states.pop(); },
+                scale(x,y) { if (arguments.length<2) throw new TypeError('Expected two factors'); multiply(+x,0,0,+y,0,0); },
+                rotate(angle) {
+                    if (!arguments.length) throw new TypeError('Expected an angle');
+                    const t=+angle,c=Math.cos(t),s=Math.sin(t); multiply(c,s,-s,c,0,0);
+                },
+                translate(x,y) { if(arguments.length<2) throw new TypeError('Expected two offsets'); multiply(1,0,0,1,+x,+y); },
+                transform(a,b,c,d,e,f) {
+                    if(arguments.length<6) throw new TypeError('Expected six matrix components');
+                    multiply(+a,+b,+c,+d,+e,+f);
+                },
+                setTransform(a,b,c,d,e,f) {
+                    if (arguments.length<=1) setMatrix(canvasMatrixInit(a));
+                    else if (arguments.length>=6) setMatrix([+a,+b,+c,+d,+e,+f]);
+                    else throw new TypeError('Expected a matrix or six components');
+                },
+                getTransform() {return new PageMatrix(matrix ?? identityMatrix);},
+                resetTransform() { matrix=null; },
                 createLinearGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
                 createRadialGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
                 createConicGradient() { const g={ addColorStop() {} }; canvasPaints.add(g); return g; },
@@ -3753,9 +3982,17 @@
                     const buf = ensurePixels(cw,ch);
                     if (!sw || !sh || !dw || !dh) return;
                     const dest = byteView(buf);
-                    const region = operation || clip ? clipBounds(cw,ch) : null;
+                    const region = operation || clip || matrix || clipMask ? clipBounds(cw,ch) : null;
                     if (region) region.push(operation);
                     let bytes = srcPixels && byteView(srcPixels);
+                    if (matrix || clipMask) {
+                        region.push(matrix ?? identityMatrix,clipMask);
+                        if (bytes?.buffer===dest.buffer) bytes=bytes.slice();
+                        if (!bytes) {bytes=new Uint8Array(4); srcW=srcH=sw=sh=1; sx=sy=0;}
+                        host.canvasDrawPixels(bytes,dest,[srcW,srcH,cw,ch],[sx,sy,sw,sh],[dx,dy,dw,dh],alpha,region);
+                        bitmapPaint=true;publish(buf,cw,ch);
+                        return;
+                    }
                     if (!region && bytes && alpha===1 && frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
                         srcW === cw && srcH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
                         dest.set(bytes);
@@ -3826,7 +4063,7 @@
                         if (!copied) for (let row=top;row<bottom;row++)
                             buf.set(data.subarray((row*iw+left)*4,(row*iw+right)*4),((dy+row)*cw+dx+left)*4);
                     }
-                    if (bitmapPaint) publish(buf,cw,ch);
+                    if (bitmapPaint) publish(buf,cw,ch,[dx+left,dy+top,dx+right,dy+bottom]);
                 },
             });
             Object.defineProperties(this._ctx2d,{

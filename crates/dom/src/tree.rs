@@ -618,6 +618,31 @@ impl DocumentTree {
         }
     }
 
+    /// Publish changed rows when a paint bitmap already exists; the first
+    /// update must also capture earlier draws outside the dirty rectangle.
+    pub fn update_canvas_bitmap(
+        &mut self,
+        id: NodeId,
+        width: u32,
+        height: u32,
+        pixels: &[[u8; 4]],
+        [left, top, right, bottom]: [u32; 4],
+    ) {
+        if let Some((w, h, dst)) = self.canvas_bitmaps.get_mut(&id) {
+            if (*w, *h) == (width, height) && dst.len() == pixels.len() {
+                if left < right && right <= width && top < bottom && bottom <= height {
+                    for y in top..bottom {
+                        let row = y as usize * width as usize;
+                        let span = row + left as usize..row + right as usize;
+                        dst[span.clone()].copy_from_slice(&pixels[span]);
+                    }
+                }
+                return;
+            }
+        }
+        self.set_canvas_bitmap(id, width, height, pixels);
+    }
+
     pub fn canvas_bitmap(&self, id: NodeId) -> Option<(u32, u32, &[[u8; 4]])> {
         self.canvas_bitmaps
             .get(&id)

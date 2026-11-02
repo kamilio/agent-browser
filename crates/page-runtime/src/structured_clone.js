@@ -97,7 +97,7 @@
             // Look up the original constructors, even if script replaced a child Window property.
             const realm = targetFrame?.html ? messageBuiltins(targetFrame) : localBuiltins;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
-                !rectGet(input) && !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
+                !rectGet(input) && !host.isGeometryMatrix(input) && !imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
                 const flat = flatRecord(input, plainPrototype, realm.Object.prototype);
                 if (flat) return flat;
             }
@@ -141,6 +141,7 @@
                     for (let i = 0; i < files.length; i++) append(copy, read(visit(files[i])));
                     return r;
                 }
+                if (host.isGeometryMatrix(v)) {r.value=host.cloneGeometryMatrix(v);return r;}
                 const imageData = imageDataView(v);
                 if (imageData) {
                     const pixels = visit(imageData);

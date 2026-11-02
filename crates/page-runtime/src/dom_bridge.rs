@@ -5739,7 +5739,8 @@ pub fn install_dom_bindings<'js>(
                 move |id: u64,
                       w: u32,
                       h: u32,
-                      pixels: rquickjs::TypedArray<'_, u8>|
+                      pixels: rquickjs::TypedArray<'_, u8>,
+                      dirty: rquickjs::function::Opt<rquickjs::convert::List<(u32, u32, u32, u32)>>|
                       -> JsResult<()> {
                     let buffer = pixels.arraybuffer()?;
                     if !unsafe { rquickjs::qjs::JS_IsArrayBuffer(buffer.as_value().as_raw()) } {
@@ -5749,9 +5750,12 @@ pub fn install_dom_bindings<'js>(
                     if let Some(bytes) = unsafe { pixels.as_bytes() } {
                         let (rgba, tail) = bytes.as_chunks::<4>();
                         if tail.is_empty() {
-                            st.borrow_mut()
-                                .tree
-                                .set_canvas_bitmap(NodeId(id), w, h, rgba);
+                            let mut dom = st.borrow_mut();
+                            if let Some(rquickjs::convert::List((l, t, r, b))) = dirty.0 {
+                                dom.tree.update_canvas_bitmap(NodeId(id), w, h, rgba, [l, t, r, b]);
+                            } else {
+                                dom.tree.set_canvas_bitmap(NodeId(id), w, h, rgba);
+                            }
                         }
                     }
                     Ok(())

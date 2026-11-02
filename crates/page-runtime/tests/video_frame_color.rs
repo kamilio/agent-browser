@@ -405,3 +405,90 @@ fn page_paint_matches_canvas_blending_clipping_and_later_pixel_writes() {
         .unwrap();
     assert_eq!(fb.pixels, [[255; 4]; 4]);
 }
+
+#[test]
+fn mirrored_and_rotated_video_frames_reach_the_page_framebuffer() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<style>*{margin:0;padding:0}canvas{display:block;width:3px;height:2px;background:white}</style><canvas width=3 height=2></canvas>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(
+        r#"
+        const canvas=document.querySelector('canvas'), c=canvas.getContext('2d');
+        const frame=new VideoFrame(Uint8Array.of(255,0,0,255, 0,255,0,255),
+            {format:'RGBA',codedWidth:2,codedHeight:1,timestamp:0});
+        c.setTransform(-1,0,0,1,2,0);
+        const snapshot=c.getTransform(), copy=structuredClone(snapshot);
+        snapshot.e=9;
+        if (!(copy instanceof DOMMatrix) || copy.e!==2) throw Error('matrix clone');
+        c.drawImage(frame,0,0);
+        c.save();
+        c.setTransform(0,1,-1,0,3,0);
+        c.drawImage(frame,0,0); frame.close();
+        c.restore();
+        if (c.getTransform().a!==-1 || c.getTransform().e!==2) throw Error('restored matrix');
+        c.beginPath(); c.moveTo(0,0); c.lineTo(1,0); c.lineTo(0,1); c.clip();
+        const tile=c.createImageData(1,1); tile.data.set([0,0,255,255]); c.putImageData(tile,0,1);
+        if (String(c.getImageData(0,0,3,2).data)!==
+            '0,255,0,255,255,0,0,255,255,0,0,255,0,0,255,255,0,0,0,0,0,255,0,255')
+            throw Error('canvas readback: '+c.getImageData(0,0,3,2).data);
+    "#,
+        "video-transform.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let fb = page
+        .with_layout(3., 2., agent_browser_layout::render_page_to_framebuffer)
+        .unwrap();
+    let red = [255, 0, 0, 255];
+    let green = [0, 255, 0, 255];
+    assert_eq!(
+        fb.pixels,
+        [green, red, red, [0, 0, 255, 255], [255; 4], green]
+    );
+    page.evaluate(
+        "canvas.width=3; if(!c.getTransform().isIdentity) throw Error('resize')",
+        "resize.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+}
+
+#[test]
+fn clipped_ellipse_updates_preserve_the_rest_of_the_painted_canvas() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<style>*{margin:0;padding:0}canvas{display:block}</style><canvas width=12 height=5></canvas>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(
+        r#"
+        const c=document.querySelector('canvas').getContext('2d');
+        c.fillStyle='blue'; c.fillRect(0,0,12,5);
+        c.fillStyle='red'; c.beginPath(); c.arc(2.5,2.5,2.4,0,2*Math.PI); c.fill();
+        c.beginPath(); c.ellipse(8.5,2.5,2.4,2.4,0,0,2*Math.PI); c.clip();
+        c.fillStyle='lime'; c.fillRect(0,0,12,5);
+    "#,
+        "badges.js",
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let fb = page
+        .with_layout(12., 5., agent_browser_layout::render_page_to_framebuffer)
+        .unwrap();
+    for y in 0..5 {
+        for x in 0..12 {
+            let dy = y as i32 - 2;
+            let inside = |cx: i32| (x as i32 - cx).pow(2) + dy * dy <= 5;
+            let color = if inside(2) {
+                [255, 0, 0, 255]
+            } else if inside(8) {
+                [0, 255, 0, 255]
+            } else {
+                [0, 0, 255, 255]
+            };
+            assert_eq!(fb.pixels[y * 12 + x], color, "pixel {x},{y}");
+        }
+    }
+}
