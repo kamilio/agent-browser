@@ -537,6 +537,7 @@ pub struct DocumentTree {
     pub(crate) parser_form_owners: HashMap<NodeId, NodeId>,
     // Shadow children have a native parent edge to their host but their own form tree.
     shadow_edges: HashMap<NodeId, NodeId>,
+    shadow_hosts: HashSet<NodeId>,
     secondary_owners: BTreeMap<NodeId, NodeId>,
     parsed_documents: BTreeMap<NodeId, (String, DocumentMode)>,
     template_hosts: BTreeMap<NodeId, NodeId>,
@@ -700,6 +701,7 @@ impl DocumentTree {
             parser_form_owners: Default::default(),
             explicit_form_controls: Default::default(),
             shadow_edges: Default::default(),
+            shadow_hosts: Default::default(),
             secondary_owners: BTreeMap::new(),
             parsed_documents: BTreeMap::new(),
             template_hosts: BTreeMap::new(),
@@ -1182,6 +1184,7 @@ impl DocumentTree {
         self.parser_form_owners.clear();
         self.explicit_form_controls.clear();
         self.shadow_edges.clear();
+        self.shadow_hosts.clear();
         self.secondary_owners.clear();
         self.parsed_documents.clear();
         self.template_hosts.clear();
@@ -1755,6 +1758,7 @@ impl DocumentTree {
             self.parser_form_owners.extend(parsed.parser_form_owners);
         }
         self.shadow_edges.extend(parsed.shadow_edges);
+        self.shadow_hosts.extend(parsed.shadow_hosts);
         self.template_hosts.extend(parsed.template_hosts);
         self.template_documents.extend(parsed.template_documents);
         self.parsed_documents.insert(doc, (parsed.url, parsed.mode));
@@ -3247,6 +3251,73 @@ impl DocumentTree {
 
     pub fn is_shadow_child(&self, id: NodeId) -> bool {
         self.shadow_edges.contains_key(&id)
+    }
+
+    pub fn attach_shadow_root(&mut self, host: NodeId) -> Result<(), DomError> {
+        self.get(host)?;
+        self.shadow_hosts.insert(host);
+        Ok(())
+    }
+
+    fn first_named_slot(&self, host: NodeId, name: &str) -> Option<NodeId> {
+        let mut pending: Vec<_> = self
+            .get(host)
+            .ok()?
+            .children
+            .iter()
+            .rev()
+            .copied()
+            .filter(|id| self.is_shadow_child(*id))
+            .collect();
+        while let Some(id) = pending.pop() {
+            let node = self.get(id).ok()?;
+            if node.is_html_element()
+                && node.tag_name == "slot"
+                && node.get_attribute("name").unwrap_or("") == name
+            {
+                return Some(id);
+            }
+            pending.extend(
+                node.children
+                    .iter()
+                    .rev()
+                    .copied()
+                    .filter(|id| !self.is_shadow_child(*id)),
+            );
+        }
+        None
+    }
+
+    /// Follow the rendering tree: light children enter at their assigned slot,
+    /// and a slot with assigned nodes omits its fallback subtree.
+    pub fn flat_parent(&self, id: NodeId) -> Option<NodeId> {
+        let node = self.get(id).ok()?;
+        let parent = node.parent?;
+        if self.shadow_hosts.is_empty() || self.is_shadow_child(id) {
+            return Some(parent);
+        }
+        if self.shadow_hosts.contains(&parent) {
+            return self.first_named_slot(parent, node.get_attribute("slot").unwrap_or(""));
+        }
+        let p = self.get(parent).ok()?;
+        if p.tag_name == "slot"
+            && p.is_html_element()
+            && let Ok((host, true)) = self.tree_scope(parent)
+        {
+            let name = p.get_attribute("name").unwrap_or("");
+            if self.first_named_slot(host, name) == Some(parent)
+                && self.get(host).ok()?.children.iter().any(|id| {
+                    !self.is_shadow_child(*id)
+                        && self.get(*id).is_ok_and(|n| {
+                            (n.kind == NodeKind::Element || n.kind.is_text())
+                                && n.get_attribute("slot").unwrap_or("") == name
+                        })
+                })
+            {
+                return None;
+            }
+        }
+        Some(parent)
     }
 
     pub fn insert_shadow_child(

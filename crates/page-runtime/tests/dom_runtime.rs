@@ -4057,3 +4057,37 @@ fn atomics_validate_buffer_mutability_before_and_after_coercion() {
         "#).unwrap();
     });
 }
+
+#[test]
+fn check_visibility_follows_live_slot_assignment_and_css_overrides() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<main><b></b></main>",
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    eval(&mut page, r#"
+        const host = document.querySelector('main'), light = host.firstElementChild;
+        const root = host.attachShadow({mode:'closed'});
+        const slot = document.createElement('slot'), fallback = document.createElement('i');
+        slot.append(fallback); root.append(slot);
+        slot.style.visibility = 'hidden';
+        if (!light.checkVisibility() || light.checkVisibility({visibilityProperty:true}) ||
+            fallback.checkVisibility()) throw Error('assigned light child or suppressed fallback');
+        light.style.visibility = 'visible';
+        if (!light.checkVisibility({visibilityProperty:true})) throw Error('inherited visibility override');
+        slot.name = 'speaker';
+        if (light.checkVisibility() || !fallback.checkVisibility()) throw Error('reassignment');
+        light.setAttribute('slot','speaker');
+        slot.style.opacity = 'calc(50% - 50%)';
+        if (light.checkVisibility({opacityProperty:true}) || !light.checkVisibility()) throw Error('slot opacity');
+        let keys = [];
+        const options = new Proxy({}, {get(_, name){keys.push(name); return true}});
+        light.checkVisibility(options);
+        if (keys.join() !== 'checkOpacity,checkVisibilityCSS,contentVisibilityAuto,opacityProperty,visibilityProperty')
+            throw Error('dictionary members read out of order');
+        host.remove();
+        if (light.checkVisibility()) throw Error('detached child');
+    "#).unwrap();
+}

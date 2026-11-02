@@ -2475,6 +2475,7 @@
             }
             const frag = document.createDocumentFragment();
             const hostEl = this;
+            host.attachShadowRoot(this[ID]);
             (shadowHosts ??= new WeakMap()).set(frag, hostEl);
             frag.host = hostEl;
             frag.elementFromPoint = Document.prototype.elementFromPoint;
@@ -2745,6 +2746,17 @@
         setAttributeNode(attr) { return setAttrNode(this, attr); }
         setAttributeNodeNS(attr) { return setAttrNode(this, attr); }
         removeAttributeNode(attr) { return removeAttrNode(this, attr); }
+        checkVisibility(options = {}) {
+            if (!(this instanceof Element)) throw new TypeError('Expected an Element');
+            if (options != null && typeof options !== 'object' && typeof options !== 'function')
+                throw new TypeError('Expected a CheckVisibilityOptions dictionary');
+            const opacity = !!options?.checkOpacity, visibility = !!options?.checkVisibilityCSS;
+            const auto = !!options?.contentVisibilityAuto;
+            const opacityProperty = !!options?.opacityProperty, visibilityProperty = !!options?.visibilityProperty;
+            const viewport = auto && (!hasSecondaryDocuments || this.ownerDocument === docObj);
+            return host.checkVisibility(this[ID], opacity || opacityProperty, visibility || visibilityProperty,
+                auto, viewport ? globalThis.__viewportScrollX || 0 : 0, viewport ? globalThis.__viewportScrollY || 0 : 0);
+        }
         getClientRects() {
             const doc = hasSecondaryDocuments ? this.ownerDocument : null;
             return host.clientRectList(doc, elementClientRect(this, doc));

@@ -389,6 +389,97 @@ impl LayoutTree {
             .filter(|_| self.styles.get(&id).is_some_and(|s| s.has_principal_box()))
     }
 
+    pub fn check_visibility(
+        &self,
+        tree: &DocumentTree,
+        id: NodeId,
+        opacity: bool,
+        mut visibility: bool,
+        auto: bool,
+        scroll: (f32, f32),
+    ) -> bool {
+        if !self.boxes.contains_key(&id)
+            || !self.styles.get(&id).is_some_and(|s| s.has_principal_box())
+        {
+            return false;
+        }
+        let mut current = id;
+        loop {
+            let Ok(node) = tree.get(current) else {
+                return false;
+            };
+            if node.kind == NodeKind::Document {
+                return true;
+            }
+            let Some(s) = self.styles.get(&current) else {
+                return false;
+            };
+            if s.display == Display::None || opacity && s.opacity == 0. {
+                return false;
+            }
+            // Visibility is inherited through slots, but descendants may restore it.
+            if visibility && let Some(value) = s.properties.get("visibility") {
+                match crate::style::Visibility::parse(value) {
+                    Some(crate::style::Visibility::Hidden | crate::style::Visibility::Collapse) => {
+                        return false;
+                    }
+                    Some(crate::style::Visibility::Visible) => visibility = false,
+                    None if value.eq_ignore_ascii_case("initial") => visibility = false,
+                    _ => {}
+                }
+            }
+            if current != id
+                && s.content_visibility != ContentVisibility::Visible
+                && can_skip_contents(node, s, &self.styles)
+            {
+                if s.content_visibility == ContentVisibility::Hidden {
+                    return false;
+                }
+                if auto
+                    && s.content_visibility == ContentVisibility::Auto
+                    && let Some(&rect) = self.boxes.get(&current)
+                {
+                    let (r, clip) = self.scroll_geometry(current, rect);
+                    let (x, y) = if self.is_viewport_fixed(current) {
+                        (0., 0.)
+                    } else {
+                        scroll
+                    };
+                    if (r.right() < x.max(clip[0])
+                        || r.x > (x + self.viewport_width).min(clip[2])
+                        || r.bottom() < y.max(clip[1])
+                        || r.y > (y + self.viewport_height).min(clip[3]))
+                        && !tree
+                            .focused_element()
+                            .is_some_and(|focused| tree.contains(current, focused))
+                        && !tree
+                            .target_element()
+                            .ok()
+                            .flatten()
+                            .is_some_and(|target| tree.contains(current, target))
+                    {
+                        return false;
+                    }
+                }
+            }
+            let Some(parent) = tree.flat_parent(current) else {
+                return false;
+            };
+            if let Ok(p) = tree.get(parent)
+                && p.tag_name == "details"
+                && p.is_html_element()
+                && p.get_attribute("open").is_none()
+                && p.children.iter().copied().find(|child| {
+                    tree.get(*child)
+                        .is_ok_and(|c| c.is_html_element() && c.tag_name == "summary")
+                }) != Some(current)
+            {
+                return false;
+            }
+            current = parent;
+        }
+    }
+
     pub fn is_viewport_fixed(&self, id: NodeId) -> bool {
         self.viewport_fixed.contains(&id)
     }

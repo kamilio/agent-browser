@@ -6427,6 +6427,18 @@ pub fn install_dom_bindings<'js>(
             })?,
         )?;
         let st = state.clone();
+        host.set("attachShadowRoot", Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64| {
+            st.borrow_mut().tree.attach_shadow_root(NodeId(id)).map_err(|e| throw_dom_err(&ctx, e))
+        })?)?;
+        let st = state.clone();
+        host.set("checkVisibility", Function::new(ctx.clone(),
+            move |id: u64, opacity: bool, visibility: bool, auto: bool, x: f32, y: f32| {
+                let mut dom = st.borrow_mut();
+                let id = NodeId(id);
+                let (tree, layout) = dom.layout_for_node(id);
+                layout.check_visibility(tree, id, opacity, visibility, auto, (x, y))
+            })?)?;
+        let st = state.clone();
         host.set(
             "getBoxRect",
             Function::new(
