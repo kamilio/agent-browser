@@ -4212,6 +4212,36 @@ fn imports_select_each_elements_registry_and_respect_shadow_cloning_rules() {
 }
 
 #[test]
+fn cloning_nested_declarative_roots_preserves_element_internals_access() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const container = document.createElement('div');
+        container.setHTMLUnsafe('<section><template shadowrootmode=open shadowrootclonable>' +
+            '<x-item><template shadowrootmode=closed shadowrootclonable>parsed</template></x-item>' +
+            '<x-item></x-item></template></section>');
+        const host = container.firstChild;
+        host.shadowRoot.lastChild.attachShadow({mode:'closed', clonable:true}).textContent = 'private';
+        const copies = [host.cloneNode(false), document.importNode(host, true)];
+        class Item extends HTMLElement {
+            constructor() { super(); this.root = this.attachInternals().shadowRoot; }
+        }
+        customElements.define('x-item', Item);
+        for (const copy of copies) {
+            customElements.upgrade(copy);
+            const [parsed, scripted] = copy.shadowRoot.children;
+            if (parsed.root?.host !== parsed || parsed.root.textContent !== 'parsed' || parsed.shadowRoot)
+                throw Error('nested declarative root unavailable to its cloned host');
+            if (scripted.root !== null || scripted.shadowRoot !== null)
+                throw Error('pre-upgrade closed root exposed');
+            try { scripted.attachShadow({mode:'closed'}); throw Error('lost script-created root'); }
+            catch (e) { if (e.name !== 'NotSupportedError') throw e; }
+            if (parsed.attachShadow({mode:'closed'}) !== parsed.root || parsed.root.firstChild)
+                throw Error('cloned declarative root could not be reused');
+        }
+    "#).unwrap();
+}
+
+#[test]
 fn shadow_markup_preserves_light_children_and_opt_in_boundaries() {
     let mut page = PageRuntime::load_html(
         default_limits(),

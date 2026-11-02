@@ -6339,7 +6339,7 @@
                 const clonedRoot = attachClonedShadow.call(mutationNode(copy), {
                     mode:shadow.mode, delegatesFocus:shadow.delegatesFocus, serializable:shadow.serializable,
                     slotAssignment:shadow.slotAssignment, clonable:true, customElementRegistry:registry
-                });
+                }, declarativeRoots.has(shadow) ? parsedShadowToken : undefined);
                 for (const child of host.navList(src, 'shadowChildren')) {
                     const cloned = cloneInto(mutationNode(child), true, doc, null);
                     host.insertShadowChild(copy, cloned, 0);
