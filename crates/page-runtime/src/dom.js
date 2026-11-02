@@ -3794,7 +3794,7 @@
                 return null;
             }
             if (this._ctx2d) return this._ctx2d;
-            const canvas = this;
+            const canvas = this, offscreen=host.offscreenOwners?.get(canvas);
             const contextDocument=wrapNode(host.navOne(canvas[ID],'ownerDocument'));
             let snapshotMatrix;
             const space = attrs?.colorSpace ?? 'srgb';
@@ -3873,7 +3873,9 @@
                 return host.canvasStyle(value,space==='display-p3',getComputedStyle(canvas).color || 'black') ?? previous;
             };
             const states = [];
-            const opaqueFrames = new WeakSet();
+            // A repeated full opaque frame can reuse its page bitmap until another paint changes it.
+            const opaqueFrames = new WeakMap();
+            let paintRevision=0;
             const ensurePixels = (w = canvas.width, h = canvas.height) => {
                 if (!canvas._pixels || canvas._pixels.length !== w * h * 4) {
                     canvas._pixels = new Uint8ClampedArray(w * h * 4);
@@ -3896,6 +3898,8 @@
             // Once a draw depends on destination pixels, replaying source-over commands
             // cannot reconstruct it. Give page painting the resolved sRGB bitmap.
             const publish = (buf,w,h,dirty) => {
+                if (offscreen) return;
+                paintRevision++;
                 const pixels=host.canvasPixelsIn(buf,w,h,space,'srgb');
                 if (dirty) host.canvasBitmap(canvas[ID],w,h,byteView(pixels),dirty);
                 else host.canvasBitmap(canvas[ID],w,h,byteView(pixels));
@@ -3905,7 +3909,8 @@
                 lineWidth=1; lineCap='butt'; lineJoin='miter'; miterLimit=10; dash=[]; dashOffset=0;
                 fill=stroke=black; alpha=1; operation=0; clip=null; states.length=0;
                 matrix=clipMask=rectOnly=ellipseOnly=roundOnly=null; paths=[];
-                if (bitmapPaint) {host.canvasBitmap(canvas[ID],0,0,new Uint8Array(0)); bitmapPaint=false;}
+                if (bitmapPaint && !offscreen) host.canvasBitmap(canvas[ID],0,0,new Uint8Array(0));
+                bitmapPaint=false;
                 canvas.removeAttribute('data-canvas-ops');
                 font='10px sans-serif';
             };
@@ -3958,6 +3963,7 @@
                     else for (let py=top;py<bottom;py++) words.fill(pixel,py*cw+left,py*cw+right);
                 } else host.canvasBlendRect(new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength),cw,
                     [left,top,right,bottom],((packed&0xffffff)|(a<<24))>>>0);
+                if (offscreen) return;
                 if (bitmapPaint) {publish(buf,cw,ch,[left,top,right,bottom]);return;}
                 if (clear && left===0 && right===cw && top===0 && bottom===ch) canvas.removeAttribute('data-canvas-ops');
                 else {
@@ -4083,7 +4089,7 @@
                 } finally { [paths,rectOnly,ellipseOnly,roundOnly,matrix]=saved; }
             };
             const methods={
-                canvas,
+                canvas:offscreen ?? canvas,
                 fillRect(x,y,w,h) { paintRect(x,y,w,h,false); },
                 clearRect(x,y,w,h) { paintRect(x,y,w,h,true); },
                 strokeRect(x,y,w,h) {
@@ -4307,7 +4313,6 @@
                     let srcPixels = null;
                     let srcW = 0;
                     let srcH = 0;
-                    let srcUrl = '';
                     if (frame || kind === 'canvas' || kind === 'bitmap' || kind === 'offscreen') {
                         if (kind === 'canvas') {
                             const size=host.canvasSize(imgSource[ID]); srcW=size[0]; srcH=size[1];
@@ -4331,7 +4336,6 @@
                             srcPixels = host.canvasPixelsIn(dec.pixels,dec.pixelWidth || dec.width,dec.pixelHeight || dec.height,'srgb',space);
                             srcW = dec.width;
                             srcH = dec.height;
-                            srcUrl = imgSource.src || '';
                         }
                     }
                     if (srcW <= 0 || srcH <= 0 || (!srcPixels && !operation)) return;
@@ -4356,7 +4360,9 @@
                         dx===0 && dy===0 && dw===cw && dh===ch && srcW===cw && srcH===ch &&
                         sx===0 && sy===0 && sw===srcW && sh===srcH && opaqueFrames.has(imgSource)) {
                         byteView(buf).set(srcPixels instanceof Uint8Array ? srcPixels : byteView(srcPixels));
-                        if (bitmapPaint) publish(buf,cw,ch);
+                        if (!offscreen && (!bitmapPaint || opaqueFrames.get(imgSource)!==paintRevision)) {
+                            bitmapPaint=true;publish(buf,cw,ch);opaqueFrames.set(imgSource,paintRevision);
+                        }
                         return;
                     }
                     const dest = byteView(buf);
@@ -4371,19 +4377,23 @@
                         bitmapPaint=true;publish(buf,cw,ch);
                         return;
                     }
+                    let opaque=false;
                     if (bytes) {
                         if (bytes.buffer === dest.buffer) bytes = bytes.slice();
-                        const opaque = host.canvasDrawPixels(bytes,dest,[srcW,srcH,cw,ch],
+                        opaque = host.canvasDrawPixels(bytes,dest,[srcW,srcH,cw,ch],
                             [sx,sy,sw,sh],[dx,dy,dw,dh],alpha,region);
-                        if (frame && opaque) opaqueFrames.add(imgSource);
                     } else {
                         host.canvasCompositeRect(dest,cw,[0,0,cw,ch],clipBounds(cw,ch),0,operation);
                     }
-                    if (region) bitmapPaint=true;
-                    if (bitmapPaint) {publish(buf,cw,ch);return;}
-                    if (srcUrl && alpha>0) {
-                        recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl.replaceAll('%','%25').replaceAll(';','%3B').replaceAll('|','%7C')}|${alpha}`);
+                    if (!offscreen) {
+                        bitmapPaint=true;
+                        if (operation || opaque) publish(buf,cw,ch);
+                        else publish(buf,cw,ch,[Math.max(0,Math.min(cw,Math.floor(Math.min(dx,dx+dw)))),
+                            Math.max(0,Math.min(ch,Math.floor(Math.min(dy,dy+dh)))),
+                            Math.min(cw,Math.max(0,Math.ceil(Math.max(dx,dx+dw)))),
+                            Math.min(ch,Math.max(0,Math.ceil(Math.max(dy,dy+dh))))]);
                     }
+                    if (opaque && frame) opaqueFrames.set(imgSource,paintRevision);
                 },
                 getImageData(sx,sy,sw,sh,settings) {
                     sx=pixelCoordinate(sx); sy=pixelCoordinate(sy); sw=pixelCoordinate(sw); sh=pixelCoordinate(sh);
@@ -4438,7 +4448,7 @@
                         if (!copied) for (let row=top;row<bottom;row++)
                             buf.set(data.subarray((row*iw+left)*4,(row*iw+right)*4),((dy+row)*cw+dx+left)*4);
                     }
-                    if (bitmapPaint) publish(buf,cw,ch,[dx+left,dy+top,dx+right,dy+bottom]);
+                    if (!offscreen) {bitmapPaint=true;publish(buf,cw,ch,[dx+left,dy+top,dx+right,dy+bottom]);}
                 },
             };
             this._ctx2d=Object.assign(new PageContext2D(host,space),methods);

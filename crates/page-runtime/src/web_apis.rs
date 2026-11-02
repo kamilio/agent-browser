@@ -8113,6 +8113,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     };
     let isOffscreen, moveOffscreen;
+    const offscreenOwners=host.offscreenOwners=new WeakMap();
     globalThis.OffscreenCanvas = class OffscreenCanvas {
         #el;
         #hasContext = false;
@@ -8123,12 +8124,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (v.#hasContext) throw new DOMException('Canvas has a context', 'InvalidStateError');
                 const copy = new OffscreenCanvas(0, 0);
                 copy.#el = v.#el;
+                offscreenOwners.set(copy.#el,copy);
                 v.#el = null;
                 return copy;
             };
         }
         constructor(width = 300, height = 150) {
             this.#el = document.createElement('canvas');
+            offscreenOwners.set(this.#el,this);
             this.#el.width = width;
             this.#el.height = height;
         }

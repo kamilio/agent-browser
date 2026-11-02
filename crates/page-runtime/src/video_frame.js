@@ -223,7 +223,12 @@
                 ctx.drawImage(source,0,0,width,height);
                 pixels = ctx.getImageData(0,0,width,height).data;
             }
-            if (!raw && format === 'RGBA') bytes = pixels ? new FrameBytes(pixels) : new FrameBytes(width*height*4);
+            if (!raw && format === 'RGBA') {
+                // Uint8ClampedArray already stores RGBA bytes. Snapshot its actual view
+                // without converting each channel individually.
+                bytes = pixels instanceof FramePixels ? new FrameBytes(frameSlice(pixels,0,pixels.byteLength)) :
+                    pixels ? new FrameBytes(pixels) : new FrameBytes(width*height*4);
+            }
             if (format.endsWith('X') && bytes) for (let i=3; i<bytes.length; i+=4) bytes[i]=255;
             const rgb = /^(RGB|BGR)/.test(format);
             const rotation = frameRotation(init.rotation ?? 0);

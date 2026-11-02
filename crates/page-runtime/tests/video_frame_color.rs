@@ -664,3 +664,35 @@ fn dashed_strokes_preserve_closed_joins_caps_and_subpath_phase() {
             throw Error('hit test outside the canvas');
     "#,"dashed-path.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn ordinary_video_draws_update_page_paint_and_leave_offscreen_frames_readable() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<style>*{margin:0;padding:0}canvas{display:block;width:2px;height:1px}</style><canvas width=2 height=1></canvas>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const c=document.querySelector('canvas').getContext('2d');
+        const frame=new VideoFrame(Uint8Array.of(255,0,0,255,0,255,0,255),
+            {format:'RGBA',codedWidth:2,codedHeight:1,timestamp:0});
+        c.fillStyle='white'; c.fillRect(0,0,2,1); c.drawImage(frame,0,0);
+    "#,"video.js",Duration::from_secs(2)).unwrap();
+    let pixels = |page: &PageRuntime| page.with_layout(2., 1., agent_browser_layout::render_page_to_framebuffer).unwrap().pixels;
+    assert_eq!(pixels(&page), [[255,0,0,255],[0,255,0,255]]);
+    page.evaluate(r#"
+        c.clearRect(0,0,2,1); c.drawImage(frame,0,0);
+        const initial=new OffscreenCanvas(2,1), tile=structuredClone(initial,{transfer:[initial]});
+        const t=tile.getContext('2d');
+        t.drawImage(frame,0,0); frame.close();
+        if(t.canvas!==tile || String(t.getImageData(1,0,1,1).data)!=='0,255,0,255') throw Error('offscreen tile');
+        t.fillStyle='blue'; t.fillRect(0,0,1,1);
+        const held=new VideoFrame(tile,{timestamp:1});
+        t.clearRect(0,0,2,1); c.drawImage(held,0,0,1,1,1,0,1,1); held.close();
+    "#,"preview.js",Duration::from_secs(2)).unwrap();
+    assert_eq!(pixels(&page), [[255,0,0,255],[0,0,255,255]]);
+    page.evaluate(r#"
+        c.reset(); const image=c.createImageData(1,1); image.data.set([0,255,0,255]); c.putImageData(image,1,0);
+    "#,"upload.js",Duration::from_secs(2)).unwrap();
+    assert_eq!(pixels(&page)[1], [0,255,0,255]);
+}
