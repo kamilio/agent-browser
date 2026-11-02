@@ -2854,6 +2854,12 @@ fn suite_25_identity_client_hints_worker_blob_and_screencast_conformance() {
     let _ = page.evaluate(
         r#"
         (() => {
+            // An empty iframe does not paint content in its parent. Give the
+            // top document its own visible content for the paint assertion.
+            globalThis.__initialFcp = performance.getEntriesByName('first-contentful-paint', 'paint').length;
+            const label = document.createElement('p');
+            label.textContent = 'Identity fixture';
+            document.body.appendChild(label);
             const blob = URL.createObjectURL(new Blob(['postMessage(navigator.userAgent)'], { type: 'text/javascript' }));
             const worker = new Worker(blob);
             worker.onmessage = (event) => {
@@ -2891,6 +2897,7 @@ fn suite_25_identity_client_hints_worker_blob_and_screencast_conformance() {
                 hasGl2: Boolean(c2.getContext('webgl2')),
                 outerWidth: window.outerWidth,
                 screenWidth: screen.width,
+                initialFcp: globalThis.__initialFcp,
                 fcpCount: performance.getEntriesByName('first-contentful-paint', 'paint').length,
                 permStates: globalThis.__permStates,
                 gumErr: globalThis.__gumErr,
@@ -2909,6 +2916,7 @@ fn suite_25_identity_client_hints_worker_blob_and_screencast_conformance() {
     assert!(eval_res.contains(r#""iframeWebdriver":false"#), "got: {eval_res}");
     assert!(eval_res.contains(r#""hasGl":true"#), "got: {eval_res}");
     assert!(eval_res.contains(r#""hasGl2":true"#), "got: {eval_res}");
+    assert!(eval_res.contains(r#""initialFcp":0"#), "got: {eval_res}");
     assert!(eval_res.contains(r#""fcpCount":1"#), "got: {eval_res}");
     assert!(eval_res.contains(r#""workerUA":"Mozilla/5.0"#), "got: {eval_res}");
     assert!(eval_res.contains(r#""permStates":["denied","denied"]"#), "got: {eval_res}");
