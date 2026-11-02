@@ -371,3 +371,31 @@ fn legacy_grid_gap_edits_share_the_modern_longhands() {
             throw Error('removing the alias did not remove its longhand');
     "#, "gap.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn grid_track_grammar_is_shared_by_supports_stylesheets_and_inline_edits() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<style>#g{display:grid;grid-template-columns:25px;grid-template-columns:repeat(auto-fit, 20px) auto;grid-auto-rows:7px;grid-auto-rows:[x] auto}</style><div id=g><i></i></div>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const g = document.querySelector('#g'), s = g.style, c = getComputedStyle(g);
+        const check = (x,m) => {if (!x) throw Error(m)};
+        check(c.gridTemplateColumns === '25px' && c.gridAutoRows === '7px', 'invalid rule masked the previous value');
+        s.gridTemplateColumns = '[Name] minmax(5px, 1fr)';
+        s.gridTemplateColumns = 'repeat(2, repeat(2, 1px))';
+        check(s.gridTemplateColumns === '[Name] minmax(5px, 1fr)', 'invalid inline edit replaced the list');
+        check(!CSS.supports('grid-auto-rows', 'repeat(2, 3px)') &&
+              CSS.supports('grid-auto-rows', 'minmax(3px, 1fr) auto') &&
+              CSS.supports('grid-template-rows', 'repeat(10000000, 1px)') &&
+              CSS.supports('grid-template-columns', 'repeat(auto-fill, [x] max-content)') &&
+              CSS.supports('grid-template-columns', 'var(--tracks)'), 'track grammar');
+        s.setProperty('--tracks','37px');
+        s.gridTemplateColumns = 'var(--tracks)';
+        check(c.gridTemplateColumns === '37px', 'variable did not resolve');
+        g.style.display = 'block';
+        s.setProperty('--tracks', '-5px');
+        check(c.gridTemplateColumns === 'none', 'invalid substitution did not reset the computed value');
+    "#, "grid-declarations.js", Duration::from_secs(2)).unwrap();
+}

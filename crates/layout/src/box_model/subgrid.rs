@@ -15,37 +15,11 @@ pub(crate) fn suffix(value: &str) -> Option<&str> {
 pub(crate) fn names(value: &str, count: usize) -> Option<Vec<&str>> {
     use cssparser::{ParseError, Parser};
 
-    fn group<'a>(p: &mut Parser<'a>) -> Result<&'a str, ParseError<()>> {
-        p.expect_square_bracket_block()?;
-        p.parse_nested_block(|p| {
-            let start = p.position();
-            while !p.is_exhausted() {
-                let ident = p.expect_ident()?;
-                if [
-                    "span",
-                    "auto",
-                    "default",
-                    "initial",
-                    "inherit",
-                    "unset",
-                    "revert",
-                    "revert-layer",
-                    "revert-rule",
-                ]
-                .iter()
-                .any(|v| ident.eq_ignore_ascii_case(v))
-                {
-                    return Err(ParseError::custom(()));
-                }
-            }
-            Ok(p.slice_from(start).trim())
-        })
-    }
     let mut p = Parser::new(suffix(value)?);
     let mut lines = Vec::new();
     let mut fill = None;
     while !p.is_exhausted() {
-        if let Ok(line) = p.try_parse(group) {
+        if let Ok(line) = p.try_parse(crate::grid_template::line_names) {
             if lines.len() < count {
                 lines.push(line);
             }
@@ -66,9 +40,9 @@ pub(crate) fn names(value: &str, count: usize) -> Option<Vec<&str>> {
                         Some(n as usize)
                     };
                     p.expect_comma()?;
-                    let mut groups = vec![group(p)?];
+                    let mut groups = vec![crate::grid_template::line_names(p)?];
                     while !p.is_exhausted() {
-                        groups.push(group(p)?);
+                        groups.push(crate::grid_template::line_names(p)?);
                     }
                     Ok((repeats, groups))
                 })

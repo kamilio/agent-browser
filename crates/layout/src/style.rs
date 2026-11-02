@@ -609,7 +609,7 @@ impl ComputedStyle {
                 Position::Sticky => "sticky".to_owned(),
             },
             "font-size" => format!("{}px", self.font_size),
-            "width" | "height" => "auto".into(),
+            "width" | "height" | "grid-auto-columns" | "grid-auto-rows" => "auto".into(),
             "overflow-x" | "overflow-y" => self
                 .properties
                 .get("overflow")
@@ -719,7 +719,7 @@ pub(crate) struct StylesheetIndex {
 
 // Candidate keys can fold ASCII case: the full selector still enforces
 // case-sensitive comparisons in standards mode and in non-HTML documents.
-fn ascii_lowercase(key: &str) -> std::borrow::Cow<'_, str> {
+pub(crate) fn ascii_lowercase(key: &str) -> std::borrow::Cow<'_, str> {
     if key.bytes().any(|b| b.is_ascii_uppercase()) {
         key.to_ascii_lowercase().into()
     } else {
@@ -1402,10 +1402,8 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
         };
         if !prop.is_empty() {
             let raw = raw_val.trim();
-            if matches!(prop.as_str(), "grid-template-columns" | "grid-template-rows")
-                && crate::box_model::subgrid::suffix(raw).is_some()
-                && !raw.contains("var(")
-                && crate::box_model::subgrid::names(raw, 0).is_none()
+            if matches!(prop.as_str(), "grid-template-columns" | "grid-template-rows" | "grid-auto-columns" | "grid-auto-rows")
+                && !crate::supports_css_value(&prop, raw)
             {
                 return;
             }
@@ -2373,7 +2371,13 @@ fn apply_declaration_with_viewport(
     let resolved;
     let val = if raw_val.contains("var(") {
         resolved = resolve_css_variables(raw_val, style.properties.custom());
-        resolved.trim()
+        if matches!(prop, "grid-template-columns" | "grid-template-rows" | "grid-auto-columns" | "grid-auto-rows")
+            && !crate::supports_css_value(prop, resolved.trim())
+        {
+            if prop.starts_with("grid-auto-") { "auto" } else { "none" }
+        } else {
+            resolved.trim()
+        }
     } else {
         raw_val.trim()
     };

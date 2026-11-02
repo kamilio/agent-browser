@@ -1400,14 +1400,27 @@
         if (values.some(v => wideKeyword.test(v)) && !values.every(v => v === values[0])) return '';
         return values.some(v => deferredSpacing.test(v)) ? '' : compressSpacing(values);
     }
+    // CSS.supports and DOM style edits ask the same syntax question. Keep
+    // short answers per realm; no element or viewport state affects them.
+    const supportedValues = new Map();
+    host.supportsStyleValue = (name, value) => {
+        const entry = supportedValues.get(value);
+        if (entry && entry.name === name) return entry.valid;
+        const valid = host.cssSupports(name, value);
+        if (name.length <= 128 && value.length <= 1024) {
+            if (supportedValues.size >= 64) supportedValues.clear();
+            supportedValues.set(value, {name, valid});
+        }
+        return valid;
+    };
     function setDeclaration(map, name, value, priority, parsing) {
         if (!parsing && (name === 'opacity' || name === 'grid-lanes-direction' || name === 'fit-tolerance' || name === 'content-visibility' || name === 'contain-intrinsic-inline-size' || name === 'contain-intrinsic-block-size')) {
-            if (!host.cssSupports(name, value)) return false;
+            if (!host.supportsStyleValue(name, value)) return false;
             value = host.parseDeclarations(name + ':' + value)[0]?.[1];
             if (!value) return false;
         }
-        if (!parsing && (name === 'grid-template-rows' || name === 'grid-template-columns') &&
-            /^subgrid\b/i.test(value) && !host.cssSupports(name, value)) return false;
+        if (!parsing && (name === 'grid-template-rows' || name === 'grid-template-columns' ||
+            name === 'grid-auto-rows' || name === 'grid-auto-columns') && !host.supportsStyleValue(name, value)) return false;
         const prev = map.get(name);
         if (parsing && !priority && prev?.priority) return false;
         let moved = false;

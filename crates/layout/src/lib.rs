@@ -2,6 +2,7 @@ mod color_mix;
 pub mod font_face;
 mod relative_color;
 mod flex_layout;
+mod grid_template;
 mod translation;
 mod transform;
 pub use transform::parse_absolute_transform;
@@ -2270,7 +2271,7 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
         return false;
     }
     let val = value.trim();
-    let prop = prop.to_ascii_lowercase();
+    let prop = style::ascii_lowercase(prop);
     let canonical = canonical_css_property(&prop);
     let is_css_name_char =
         |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_') || !c.is_ascii();
@@ -2327,8 +2328,8 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
     if escaped || quote.is_some() || !closers.is_empty() {
         return false;
     }
-    let lower = val.to_ascii_lowercase();
-    let val = lower.as_str();
+    let lower = style::ascii_lowercase(val);
+    let val = lower.as_ref();
     if custom
         || variable
         || matches!(
@@ -2341,7 +2342,8 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
     match canonical {
         name if matches!(name,"gap"|"column-gap"|"row-gap") || name.starts_with("margin") || name.starts_with("padding") || name.starts_with("contain-intrinsic-") =>
             spacing_components(name, val).is_some(),
-        "grid-template-columns"|"grid-template-rows" if box_model::subgrid::suffix(val).is_some() => box_model::subgrid::names(val,0).is_some(),
+        "grid-template-columns" | "grid-template-rows" | "grid-auto-columns" | "grid-auto-rows" =>
+            grid_template::valid(canonical, val),
         "grid-lanes-direction" => style::lane_direction(val).is_some(),
         "fit-tolerance" => matches!(val, "normal" | "infinite") || spacing_components("padding-top", val).is_some(),
         "display" => Display::parse(val).is_some(),
@@ -2405,6 +2407,8 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "font-family",
     "font-size",
     "font-weight",
+    "grid-auto-columns",
+    "grid-auto-rows",
     "grid-lanes-direction",
     "grid-template-columns",
     "grid-template-rows",
@@ -4234,44 +4238,46 @@ pub fn split_length_components(value: &str) -> Option<Vec<String>> {
     (!parts.is_empty()).then_some(parts)
 }
 
+fn length_percentage_unit(unit: &str) -> bool {
+    let viewport_unit = unit.strip_prefix(['s', 'l', 'd']).unwrap_or(unit);
+    matches!(
+        unit,
+        "px" | "%"
+            | "em"
+            | "rem"
+            | "ex"
+            | "rex"
+            | "ch"
+            | "rch"
+            | "cap"
+            | "rcap"
+            | "ic"
+            | "ric"
+            | "lh"
+            | "rlh"
+            | "cm"
+            | "mm"
+            | "q"
+            | "in"
+            | "pt"
+            | "pc"
+            | "cqw"
+            | "cqh"
+            | "cqi"
+            | "cqb"
+            | "cqmin"
+            | "cqmax"
+    ) || matches!(viewport_unit, "vw" | "vh" | "vi" | "vb" | "vmin" | "vmax")
+}
+
+fn specified_dimension(token: &str) -> Option<f32> {
+    let n = token.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
+    length_percentage_unit(&token[n.len()..]).then(|| css_number(n))?
+}
+
 /// Validate and normalize specified spacing or intrinsic-size components before shorthand expansion.
 pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
     // Syntax does not depend on the element's font, viewport or containing block.
-    fn dimension(token: &str) -> Option<f32> {
-        let n = token.trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%');
-        let unit = &token[n.len()..];
-        let viewport_unit = unit.trim_start_matches(['s', 'l', 'd']);
-        (matches!(
-            unit,
-            "px" | "%"
-                | "em"
-                | "rem"
-                | "ex"
-                | "rex"
-                | "ch"
-                | "rch"
-                | "cap"
-                | "rcap"
-                | "ic"
-                | "ric"
-                | "lh"
-                | "rlh"
-                | "cm"
-                | "mm"
-                | "q"
-                | "in"
-                | "pt"
-                | "pc"
-                | "cqw"
-                | "cqh"
-                | "cqi"
-                | "cqb"
-                | "cqmin"
-                | "cqmax"
-        ) || unit.len() <= viewport_unit.len() + 1
-            && matches!(viewport_unit, "vw" | "vh" | "vi" | "vb" | "vmin" | "vmax"))
-        .then(|| css_number(n))?
-    }
     let mut parts = split_length_components(value)?;
     let intrinsic = name.starts_with("contain-intrinsic-");
     let limit = match name {
@@ -4316,11 +4322,11 @@ pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
         } else if margin && lower == "auto" || intrinsic && matches!(lower.as_str(), "none" | "auto") {
             *part = lower;
         } else if is_css_length_math(&lower) {
-            evaluate_dimension_math(&lower, dimension)?;
+            evaluate_dimension_math(&lower, specified_dimension)?;
         } else if css_number(&lower) == Some(0.) {
             *part = "0px".into();
         } else {
-            let number = dimension(&lower)?;
+            let number = specified_dimension(&lower)?;
             if number < 0. && !margin {
                 return None;
             }

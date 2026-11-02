@@ -6074,7 +6074,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (!count) throw new TypeError('CSS.supports requires a condition');
             query = `${query}`;
             if (count > 1 && typeof value !== 'string') value = `${value}`;
-            const result = value === undefined ? host.cssSupports(query) : host.cssSupports(query, value);
+            const result = value === undefined ? host.cssSupports(query) : host.supportsStyleValue(query, value);
             if (query.length <= 1024 && (value === undefined || value.length <= 1024)) {
                 lastCondition = query;
                 lastValue = value;
