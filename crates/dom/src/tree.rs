@@ -305,11 +305,13 @@ impl DocumentNode {
         }
     }
 
+    #[inline]
     pub fn attribute_index(&self, name: &str) -> Option<usize> {
+        if self.attributes.is_empty() { return None; }
         let lower;
-        let name = if self.in_html_document
+        let name = if name.bytes().any(|b| b.is_ascii_uppercase())
+            && self.in_html_document
             && self.is_html_element()
-            && name.bytes().any(|b| b.is_ascii_uppercase())
         {
             lower = name.to_ascii_lowercase();
             &lower
@@ -319,6 +321,7 @@ impl DocumentNode {
         self.attributes.iter().position(|(key, _)| key == name)
     }
 
+    #[inline]
     pub fn get_attribute(&self, name: &str) -> Option<&str> {
         self.attribute_index(name)
             .map(|i| self.attributes[i].1.as_str())
