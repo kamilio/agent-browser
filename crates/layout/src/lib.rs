@@ -7798,7 +7798,8 @@ pub struct FloatPlacement {
 /// Stateful CSS 2.2 float placement context (`src/float-layout.ts`).
 #[derive(Debug, Clone, Default)]
 pub struct FloatLayoutContext {
-    entries: Vec<FloatPlacement>,
+    // The running bottom lets line queries stop once all earlier floats have ended.
+    entries: Vec<(FloatPlacement, f64)>,
     previous_top: Option<f64>,
     left_bottom: Option<f64>,
     right_bottom: Option<f64>,
@@ -7819,48 +7820,87 @@ impl FloatLayoutContext {
         {
             return Err("Invalid float placement request");
         }
-        if self.entries.iter().any(|e| e.id == request.id) {
+        if self.entries.iter().any(|(e, _)| e.id == request.id) {
             return Err("Duplicate float identifier");
         }
         if self.entries.len() >= FLOAT_LAYOUT_MAX_FLOATS {
             return Err("Float placement limit exceeded");
         }
-        let mut top = request
-            .containing_block
-            .top
-            .max(request.minimum_top)
-            .max(self.previous_top.unwrap_or(request.containing_block.top));
-        if matches!(request.clear, FloatClear::Left | FloatClear::Both)
-            && let Some(lb) = self.left_bottom
-        {
-            top = top.max(lb);
+        let band = self.float_band(&request);
+        Ok(self.record(request, band))
+    }
+
+    fn cleared_top(&self, clear: FloatClear, top: f64) -> f64 {
+        let mut y = top;
+        if matches!(clear, FloatClear::Left | FloatClear::Both) {
+            y = y.max(self.left_bottom.unwrap_or(y));
         }
-        if matches!(request.clear, FloatClear::Right | FloatClear::Both)
-            && let Some(rb) = self.right_bottom
-        {
-            top = top.max(rb);
+        if matches!(clear, FloatClear::Right | FloatClear::Both) {
+            y = y.max(self.right_bottom.unwrap_or(y));
         }
-        let mut avail_left = request.containing_block.left;
-        let mut avail_right = request.containing_block.right;
-        for entry in &self.entries {
-            if entry.bottom > top && entry.top < top + request.height.max(1.0) {
-                match entry.side {
-                    FloatSide::Left => avail_left = avail_left.max(entry.right),
-                    FloatSide::Right => avail_right = avail_right.min(entry.left),
+        y
+    }
+
+    fn available(&self, cb: FloatContainingBlock, mut top: f64, width: f64) -> (f64, f64, f64) {
+        loop {
+            let (mut left, mut right) = (cb.left, cb.right);
+            let mut next = f64::INFINITY;
+            let mut need_left = self.left_bottom.is_some_and(|v| v > top);
+            let mut need_right = self.right_bottom.is_some_and(|v| v > top);
+            let mut entries = self.entries.as_slice();
+            if entries.last().is_some_and(|(f, _)| f.top > top) {
+                entries = &entries[..entries.partition_point(|(f, _)| f.top <= top)];
+            }
+            // Among floats covering this height, the last one on each side
+            // protrudes furthest. Only its bottom can open up additional room.
+            for (f, bottom) in entries.iter().rev() {
+                if *bottom <= top || !(need_left || need_right) {
+                    break;
+                }
+                if f.bottom <= top {
+                    continue;
+                }
+                match f.side {
+                    FloatSide::Left if need_left => {
+                        need_left = false;
+                        if f.right > left {
+                            left = f.right;
+                            next = next.min(f.bottom);
+                        }
+                    }
+                    FloatSide::Right if need_right => {
+                        need_right = false;
+                        if f.left < right {
+                            right = f.left;
+                            next = next.min(f.bottom);
+                        }
+                    }
+                    _ => {}
                 }
             }
+            if right - left >= width || !next.is_finite() {
+                return (left, right, top);
+            }
+            top = next;
         }
-        if avail_right - avail_left < request.width {
-            let cleared_bottom = self
-                .entries
-                .iter()
-                .filter(|e| e.bottom > top)
-                .map(|e| e.bottom)
-                .fold(top, f64::max);
-            top = cleared_bottom;
-            avail_left = request.containing_block.left;
-            avail_right = request.containing_block.right;
-        }
+    }
+
+    fn float_band(&self, request: &FloatPlacementRequest) -> (f64, f64, f64) {
+        let cb = request.containing_block;
+        let top = self.cleared_top(
+            request.clear,
+            cb.top
+                .max(request.minimum_top)
+                .max(self.previous_top.unwrap_or(cb.top)),
+        );
+        self.available(cb, top, request.width)
+    }
+
+    fn record(
+        &mut self,
+        request: FloatPlacementRequest,
+        (avail_left, avail_right, top): (f64, f64, f64),
+    ) -> FloatPlacement {
         let (left, right) = match request.side {
             FloatSide::Left => (avail_left, avail_left + request.width),
             FloatSide::Right => (avail_right - request.width, avail_right),
@@ -7886,8 +7926,11 @@ impl FloatLayoutContext {
             width: request.width,
             height: request.height,
         };
-        self.entries.push(placement);
-        Ok(placement)
+        self.entries.push((
+            placement,
+            self.entries.last().map_or(bottom, |(_, b)| b.max(bottom)),
+        ));
+        placement
     }
 }
 

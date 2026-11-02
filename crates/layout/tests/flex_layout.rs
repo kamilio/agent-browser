@@ -494,3 +494,45 @@ fn equal_intrinsic_and_stretched_heights_still_resolve_nested_percentages() {
     let layout = LayoutTree::compute(&tree, 200., 200.);
     assert_eq!(rect(&tree, &layout, "half").height, 10.);
 }
+
+#[test]
+fn floats_share_rows_wrap_at_the_first_open_edge_and_clear_by_side() {
+    let tree = parse_html_document(r#"<style>
+        #wrap { width:100px; overflow:hidden; font-size:0 } .tile { float:left; width:40px; height:60px; margin-right:2px; display:flex }
+        #right { float:right; width:30px; height:20px } #third { height:10px }
+        #inline { display:inline-block; vertical-align:top; width:50px; height:4px }
+        #clear { clear:left; height:3px }
+        </style><div id=wrap><div class=tile id=first></div><div id=right></div><div class=tile id=third><b id=child></b></div><span id=inline></span><div id=clear></div></div>"#,
+        "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 400., 300.);
+    let xy = |id| {
+        let r = rect(&tree, &layout, id);
+        (r.x, r.y)
+    };
+    assert_eq!(xy("first"), (8., 8.));
+    assert_eq!(xy("right"), (78., 8.));
+    assert_eq!(xy("third"), (50., 28.));
+    assert_eq!(xy("child"), xy("third"));
+    assert_eq!(xy("inline"), (50., 38.));
+    assert_eq!(xy("clear"), (8., 68.));
+}
+
+#[test]
+fn floats_after_inline_content_move_only_the_current_line() {
+    let tree = parse_html_document(r#"<style>
+        body{margin:0} section{width:120px;font-size:0}
+        i{display:inline-block;vertical-align:top;width:30px;height:10px}
+        b{float:left;width:20px;height:20px} #right{float:right;width:15px}
+        #large{float:left;width:80px;height:8px}
+        </style><section><i id=a></i><b id=f></b><i id=c></i><b id=right></b><b id=large></b></section>"#,
+        "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 400., 300.);
+    let points = ["a", "f", "c", "right", "large"].map(|id| {
+        let r = rect(&tree, &layout, id);
+        (r.x, r.y)
+    });
+    assert_eq!(
+        points,
+        [(20., 0.), (0., 0.), (50., 0.), (105., 0.), (20., 10.)]
+    );
+}

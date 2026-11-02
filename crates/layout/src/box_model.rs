@@ -1,5 +1,6 @@
 mod flex_column;
 mod flex_row;
+mod flow;
 mod grid;
 mod positioned;
 mod scroll;
@@ -1253,152 +1254,10 @@ fn layout_node(
                 grid::stretch_row(&mut stretch, row_h, tree, intrinsic, styles, boxes, positioned_nodes, pass);
                 if let Some(columns) = columns { pass.columns.insert(node_id, columns); }
                 else { pass.columns.remove(&node_id); }
-            } else {
-                // Flow layout: inline/inline-block children share lines until wrap; block children stack vertically
-                let mut line_x = inner_x;
-                let mut line_y = inner_y;
-                // A float has no place in the hypothetical normal flow for an absolute sibling.
-                let mut static_block_y = inner_y;
-                let vertical_block = style.has_vertical_writing_mode();
-                let mut block_advance = 0.;
-                let mut pending_space = false;
-                let mut line_height: f32 = 0.0;
-
-                for &child in &node.children {
-                    let child_pos = styles.get(&child).map_or(Position::Static, |s| s.position);
-                    let is_out_of_flow = matches!(child_pos, Position::Absolute | Position::Fixed);
-                    if captioned_table && caption(&child).is_some() {
-                        continue;
-                    }
-                    let child_node = tree.get(child).ok();
-                    let is_inline_like = !is_out_of_flow && match child_node.map(|n| &n.kind) {
-                        Some(NodeKind::Text | NodeKind::CData) => true,
-                        Some(NodeKind::Element) => styles.get(&child).is_some_and(|s| {
-                            matches!(
-                                s.display,
-                                Display::Inline | Display::InlineBlock | Display::TableCell
-                            )
-                        }),
-                        _ => false,
-                    };
-
-                    if is_inline_like {
-                        let text = child_node.filter(|n| n.kind.is_text()).map(|n| n.data.as_str());
-                        if text.is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_whitespace())) {
-                            pending_space = true;
-                        } else {
-                            if line_height > 0. && (pending_space || text.is_some_and(|s| s.starts_with(char::is_whitespace))) {
-                                line_x += style.font_size * 0.25;
-                            }
-                            pending_space = text.is_some_and(|s| s.ends_with(char::is_whitespace));
-                        }
-                        let (r, _) = layout_node(
-                            tree,
-                            child,
-                            line_x,
-                            line_y,
-                            (inner_avail_w - (line_x - inner_x)).max(64.0),
-                            None,
-                            intrinsic,
-                            styles,
-                            boxes,
-                            positioned_nodes,
-                            pass,
-                        );
-                        if r.width > 0.0 || r.height > 0.0 {
-                            let margin = styles.get(&child).map(|s| s.layout_margin()).unwrap_or_default();
-                            let child_margin_bottom = margin.bottom;
-                            let child_margin_right = margin.right;
-                            if line_x > inner_x && (line_x - inner_x) + r.width > inner_avail_w
-                                && style.wraps_text() {
-                                // Wrap to next line
-                                line_y += line_height.max(20.0);
-                                line_x = inner_x;
-                                line_height = 0.0;
-                                let (wrapped, _) = layout_node(
-                                    tree,
-                                    child,
-                                    line_x,
-                                    line_y,
-                                    inner_avail_w,
-                                    None,
-                                    intrinsic,
-                                    styles,
-                                    boxes,
-                                    positioned_nodes,
-                                    pass,
-                                );
-                                line_x = wrapped.right() + child_margin_right;
-                                line_height = line_height.max((wrapped.bottom() - line_y) + child_margin_bottom);
-                                children_max_right = children_max_right.max(wrapped.right());
-                                children_max_bottom = children_max_bottom.max(wrapped.bottom() + child_margin_bottom);
-                            } else {
-                                line_x = r.right() + child_margin_right;
-                                line_height = line_height.max((r.bottom() - line_y) + child_margin_bottom);
-                                children_max_right = children_max_right.max(r.right());
-                                children_max_bottom = children_max_bottom.max(r.bottom() + child_margin_bottom);
-                            }
-                        }
-                    } else {
-                        if !is_out_of_flow && line_height > 0.0 {
-                            pending_space = false;
-                            line_y += line_height;
-                            line_x = inner_x;
-                            line_height = 0.0;
-                        }
-                        let (mut r, _) = layout_node(
-                            tree,
-                            child,
-                            inner_x,
-                            if is_out_of_flow && line_height == 0. { static_block_y } else { line_y + line_height },
-                            inner_avail_w,
-                            None,
-                            intrinsic,
-                            styles,
-                            boxes,
-                            positioned_nodes,
-                            pass,
-                        );
-                        if !matches!(child_pos, Position::Absolute | Position::Fixed)
-                            && (r.width > 0.0 || r.height > 0.0)
-                        {
-                            if vertical_block {
-                                let margins = styles.get(&child).map(|s| s.layout_margin()).unwrap_or_default();
-                                let (rx, ry) = scroll::scroll_direction(style);
-                                let dx = if rx { inner_avail_w - block_advance - r.width - margins.horizontal() } else { block_advance };
-                                let inline_size = assigned.and_then(|(_, h)| h).or_else(|| style.height.map(|h| style.outer_size(h, edges_h)));
-                                let dy = inner_y - line_y + if ry { inline_size.map_or(0., |h| (h - edges_h).max(0.) - r.height - margins.vertical()) } else { 0. };
-                                shift_subtree(tree, child, dx, dy, boxes);
-                                r.x += dx;
-                                r.y += dy;
-                                block_advance += r.width + margins.horizontal();
-                            } else if is_rtl {
-                                let margins = styles.get(&child).map(|s| s.layout_margin()).unwrap_or_default();
-                                let dx = inner_avail_w - r.width - margins.horizontal();
-                                if dx != 0. {
-                                    shift_subtree(tree, child, dx, 0., boxes);
-                                    r.x += dx;
-                                }
-                            }
-                            let child_margin_bottom =
-                                styles.get(&child).map_or(0.0, |s| s.layout_margin().bottom);
-                            line_y = r.bottom() + child_margin_bottom + style.gap;
-                            if !styles.get(&child).and_then(|s| s.properties.get("float"))
-                                .is_some_and(|v| matches!(v.as_str(), "left" | "right" | "inline-start" | "inline-end")) {
-                                static_block_y = line_y;
-                            }
-                            children_max_right = children_max_right.max(r.right());
-                            let keeps_end_margin = child_margin_bottom != 0. && (
-                                padding.bottom > 0. || style.border.bottom > 0.
-                                || matches!(style.display, Display::Flex | Display::InlineBlock)
-                                || style.properties.get("display").is_some_and(|v| v == "flow-root")
-                                || !matches!(scroll::overflow_axes(style).1, "visible" | "clip")
-                            );
-                            let bottom = r.bottom() + if keeps_end_margin { child_margin_bottom } else { 0. };
-                            children_max_bottom = children_max_bottom.max(bottom);
-                        }
-                    }
-                }
+            } else if !node.children.is_empty() {
+                (children_max_right, children_max_bottom) = flow::layout(tree, node, style,
+                    inner_x, inner_y, inner_avail_w, assigned, edges_h, captioned_table,
+                    is_rtl, intrinsic, styles, boxes, positioned_nodes, pass);
             }
 
             let (raw_media_w, raw_media_h) = sizes.media;
