@@ -54,31 +54,88 @@ fn static_content_type(path: &str) -> &'static str {
     }
 }
 
-fn static_file(root: &Path, path: &Path) -> Result<PathBuf, Box<dyn Error>> {
+fn static_path(root: &Path, path: &Path) -> Result<PathBuf, Box<dyn Error>> {
     let file = path
         .canonicalize()
         .map_err(|e| format!("{}: {e}", path.display()))?;
     file.strip_prefix(root)?;
     if file
-        .ancestors()
-        .skip(1)
-        .take_while(|dir| dir.starts_with(root))
-        .any(|dir| dir.join("__dir__.headers").exists() || dir.join("__dir__.sub.headers").exists())
-        || file
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.contains(".sub.") || n.ends_with(".py") || n.ends_with(".asis"))
-        || [".headers", ".sub.headers"].iter().any(|suffix| {
-            file.with_file_name(format!(
-                "{}{suffix}",
-                file.file_name().unwrap().to_string_lossy()
-            ))
-            .exists()
-        })
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.contains(".sub.") || n.ends_with(".py") || n.ends_with(".asis"))
+        || sidecar(&file, ".sub.headers").exists()
+        || file.with_file_name("__dir__.sub.headers").exists()
     {
         return Err(format!("{} needs the WPT HTTP server", path.display()).into());
     }
     Ok(file)
+}
+
+fn sidecar(file: &Path, suffix: &str) -> PathBuf {
+    let mut name = file.as_os_str().to_owned();
+    name.push(suffix);
+    name.into()
+}
+
+// Entry documents and META scripts are installed directly, without a response.
+fn static_file(root: &Path, path: &Path) -> Result<PathBuf, Box<dyn Error>> {
+    let file = static_path(root, path)?;
+    if file.with_file_name("__dir__.headers").exists() || sidecar(&file, ".headers").exists() {
+        return Err(format!("{} needs the WPT HTTP server", file.display()).into());
+    }
+    Ok(file)
+}
+
+struct Resource {
+    url: String,
+    status: u16,
+    content_type: String,
+    body: Vec<u8>,
+}
+
+fn static_resource(
+    root: &Path,
+    path: &Path,
+    url: &str,
+    status: u16,
+) -> Result<Resource, Box<dyn Error>> {
+    let file = static_path(root, path)?;
+    let mut content_type = None;
+    // wptserve reads only the adjacent directory header file, then the file's own headers.
+    for headers in [
+        file.with_file_name("__dir__.headers"),
+        sidecar(&file, ".headers"),
+    ] {
+        if !headers.try_exists()? {
+            continue;
+        }
+        let headers = headers.canonicalize()?;
+        headers.strip_prefix(root)?;
+        for line in fs::read_to_string(&headers)?
+            .lines()
+            .filter(|line| !line.is_empty())
+        {
+            let Some((name, value)) = line.split_once(':') else {
+                return Err(format!("Malformed header in {}", headers.display()).into());
+            };
+            let value = value.trim();
+            if !name.trim().eq_ignore_ascii_case("content-type")
+                || content_type.is_some()
+                || value.is_empty()
+                || !value.bytes().all(|b| b == b'\t' || (32..127).contains(&b))
+            {
+                return Err(format!("{} needs the WPT HTTP server", headers.display()).into());
+            }
+            content_type = Some(value.to_owned());
+        }
+    }
+    Ok(Resource {
+        url: url.to_owned(),
+        status,
+        content_type: content_type
+            .unwrap_or_else(|| static_content_type(file.to_str().unwrap_or("")).into()),
+        body: fs::read(file)?,
+    })
 }
 
 // wptserve uses the last nonempty pipe query value. A lone status() changes
@@ -135,7 +192,7 @@ fn check_paint_resources(tree: &agent_browser_dom::DocumentTree) -> Result<(), B
 fn run(
     root: &Path,
     harness: &str,
-    resources: &[(String, u16, Vec<u8>)],
+    resources: &[Resource],
     path: &Path,
 ) -> Result<bool, Box<dyn Error>> {
     let path = path.canonicalize()?;
@@ -196,24 +253,18 @@ fn run(
                 continue;
             }
             let address = sheet.href().split('#').next().unwrap();
-            if resources
-                .iter()
-                .chain(&page_resources)
-                .any(|(url, _, _)| url == address || address.strip_prefix("http://web-platform.test") == Some(url.as_str()))
-            {
+            if resources.iter().chain(&page_resources).any(|r| {
+                r.url == address
+                    || address.strip_prefix("http://web-platform.test") == Some(r.url.as_str())
+            }) {
                 continue;
             }
             let (_, status) = static_request(address)?;
             let path = root.join(sheet.pathname().trim_start_matches('/'));
             if path.is_file() {
-                page_resources.push((
-                    address.to_owned(),
-                    status,
-                    fs::read(static_file(root, &path)?)?,
-                ));
+                page_resources.push(static_resource(root, &path, address, status)?);
             }
         }
-        let mut scripts = Vec::new();
         for id in script_ids {
             let Some(src) = tree.get(id)?.script_src() else {
                 continue;
@@ -229,24 +280,25 @@ fn run(
             if crash && relative == "resources/testdriver.js" {
                 return Err("crashtest requires the WPT testdriver executor".into());
             }
-            if !script.search().is_empty() {
-                let (_, status) = static_request(script.href())?;
-                let body = fs::read(static_file(root, &root.join(relative))?)?;
-                page_resources.push((
-                    script.href().split('#').next().unwrap().to_owned(),
-                    status,
-                    body,
-                ));
-                continue;
-            }
-            if !matches!(
-                relative,
-                "resources/testharness.js" | "resources/testharnessreport.js"
-            ) {
-                scripts.push((
-                    script.href().to_owned(),
-                    fs::read_to_string(static_file(root, &root.join(relative))?)?,
-                ));
+            if !script.search().is_empty()
+                || !matches!(
+                    relative,
+                    "resources/testharness.js" | "resources/testharnessreport.js"
+                )
+            {
+                let address = script.href().split('#').next().unwrap();
+                if !resources.iter().chain(&page_resources).any(|r| {
+                    r.url == address
+                        || address.strip_prefix("http://web-platform.test") == Some(r.url.as_str())
+                }) {
+                    let (_, status) = static_request(address)?;
+                    page_resources.push(static_resource(
+                        root,
+                        &root.join(relative),
+                        address,
+                        status,
+                    )?);
+                }
             }
         }
         if variants.is_empty() {
@@ -261,7 +313,7 @@ fn run(
                 encoding,
                 harness,
                 resources.iter().chain(&page_resources),
-                &scripts,
+                &[],
                 timeout,
             )?;
         }
@@ -358,7 +410,7 @@ fn run_page<'a>(
     crash_wait: Option<&str>,
     encoding: &'static str,
     harness: &str,
-    resources: impl Iterator<Item = &'a (String, u16, Vec<u8>)>,
+    resources: impl Iterator<Item = &'a Resource>,
     scripts: &[(String, String)],
     timeout: Duration,
 ) -> Result<bool, Box<dyn Error>> {
@@ -386,11 +438,20 @@ fn run_page<'a>(
             for (src, code) in scripts {
                 page.register_module(src, code)?;
             }
-            for (src, status, body) in resources {
-                let path = src.split(['?', '#']).next().unwrap_or(src);
-                let mime = static_content_type(path);
+            for Resource {
+                url: src,
+                status,
+                content_type: mime,
+                body,
+            } in resources
+            {
                 if (200..300).contains(status)
-                    && mime == "text/javascript"
+                    && mime
+                        .split(';')
+                        .next()
+                        .unwrap()
+                        .trim()
+                        .eq_ignore_ascii_case("text/javascript")
                     && let Ok(code) = std::str::from_utf8(body)
                 {
                     page.register_module(src, code)?;
@@ -398,7 +459,7 @@ fn run_page<'a>(
                 page.register_virtual_response_with_headers(
                     src,
                     *status,
-                    vec![("Content-Type".into(), mime.into())],
+                    vec![("Content-Type".into(), mime.clone())],
                     body,
                 )?;
             }
@@ -492,19 +553,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             .ok_or("usage: wpt_window WPT_ROOT [--resource ROOT_RELATIVE_PATH] TEST...")?,
     )
     .canonicalize()?;
-    let harness = fs::read_to_string(root.join("resources/testharness.js"))?;
+    // testharness and our local reporter are executor code installed in every page.
+    let harness = fs::read_to_string(static_path(&root, &root.join("resources/testharness.js"))?)?;
     let mut resources = Vec::new();
     let mut paths = Vec::new();
     while let Some(arg) = args.next() {
         if arg == "--resource" {
             let name = args.next().ok_or("missing resource path")?;
             let (path, status) = static_request(&name)?;
-            let body = fs::read(static_file(&root, &root.join(path))?)?;
-            resources.push((
-                format!("/{}", name.split('#').next().unwrap()),
+            resources.push(static_resource(
+                &root,
+                &root.join(path),
+                &format!("/{}", name.split('#').next().unwrap()),
                 status,
-                body,
-            ));
+            )?);
         } else {
             paths.push(arg)
         }
@@ -537,7 +599,7 @@ fn a_missing_fixture_cannot_pass_as_an_empty_response() {
         globalThis.__wptOK = xhr.status === 200 && xhr.responseText === "";
         globalThis.__wptResults = String(__wptOK);
     </script>"#;
-    let run = |resources: &[(String, u16, Vec<u8>)]| {
+    let run = |resources: &[Resource]| {
         run_page(
             "fixture.html",
             html,
@@ -551,7 +613,56 @@ fn a_missing_fixture_cannot_pass_as_an_empty_response() {
         .unwrap()
     };
     assert!(!run(&[]));
-    assert!(run(&[("/empty.txt".into(), 200, Vec::new())]));
+    assert!(run(&[Resource {
+        url: "/empty.txt".into(),
+        status: 200,
+        content_type: "text/plain".into(),
+        body: Vec::new()
+    }]));
+}
+
+#[test]
+fn static_script_uses_the_adjacent_response_headers() -> Result<(), Box<dyn Error>> {
+    let root = env::current_dir()?.join(format!("wpt-headers-{}", std::process::id()));
+    fs::create_dir(&root)?;
+    let check = || -> Result<(), Box<dyn Error>> {
+        let dir = root.join("scripts");
+        fs::create_dir(&dir)?;
+        // An ancestor's headers do not apply to the script.
+        fs::write(root.join("__dir__.headers"), "X-Ancestor: true")?;
+        let script = dir.join("message.js");
+        fs::write(&script, b"globalThis.message = '\x80'")?;
+        let headers = dir.join("__dir__.headers");
+        let mime = "text/javascript; charset=windows-1252";
+        fs::write(&headers, format!("Content-Type: {mime}"))?;
+        let resource = static_resource(&root, &script, "/scripts/message.js", 200)?;
+        assert!(run_page(
+            "fixture.html",
+            r#"<meta charset=utf-8><script src="/scripts/message.js"></script><script>
+                const xhr = new XMLHttpRequest();
+                xhr.open("GET", "/scripts/message.js", false);
+                xhr.send();
+                globalThis.__wptOK = globalThis.message === "€" &&
+                    xhr.getResponseHeader("Content-Type") === "text/javascript; charset=windows-1252";
+                globalThis.__wptResults = String(__wptOK);
+            </script>"#,
+            None,
+            "UTF-8",
+            "",
+            [&resource].into_iter(),
+            &[],
+            Duration::from_secs(2),
+        )?);
+        fs::write(
+            sidecar(&script, ".headers"),
+            "X-Content-Type-Options: nosniff",
+        )?;
+        assert!(static_resource(&root, &script, "/scripts/message.js", 200).is_err());
+        Ok(())
+    };
+    let result = check();
+    fs::remove_dir_all(root)?;
+    result
 }
 
 #[test]
@@ -567,25 +678,33 @@ fn status_pipeline_preserves_the_resource_and_rejects_other_transformations() {
 
 #[test]
 fn a_resource_inserted_at_the_last_crash_frame_cannot_be_skipped() {
-    let run = |resources: &[(String, u16, Vec<u8>)]| run_page(
-        "late-style-crash.html",
-        "<!doctype html><body></body>",
-        Some(
-            r#"requestAnimationFrame(() => {
+    let run = |resources: &[Resource]| {
+        run_page(
+            "late-style-crash.html",
+            "<!doctype html><body></body>",
+            Some(
+                r#"requestAnimationFrame(() => {
             const link = document.createElement('link');
             link.rel = 'stylesheet';
             link.href = '/late.css';
             document.head.append(link);
             globalThis.__wptCrashDone = true;
         })"#,
-        ),
-        "UTF-8",
-        "",
-        resources.iter(),
-        &[],
-        Duration::from_secs(1),
-    );
+            ),
+            "UTF-8",
+            "",
+            resources.iter(),
+            &[],
+            Duration::from_secs(1),
+        )
+    };
     assert!(!run(&[]).unwrap());
-    let error = run(&[("/late.css".into(), 200, b"body{color:red}".to_vec())]).unwrap_err();
+    let error = run(&[Resource {
+        url: "/late.css".into(),
+        status: 200,
+        content_type: "text/css".into(),
+        body: b"body{color:red}".to_vec(),
+    }])
+    .unwrap_err();
     assert!(error.to_string().contains("/late.css"));
 }
