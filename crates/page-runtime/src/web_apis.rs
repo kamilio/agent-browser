@@ -176,18 +176,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.requestAnimationFrame = animationMethod(timerWindow, false);
     globalThis.cancelAnimationFrame = animationMethod(timerWindow, true);
 
-    const _origUint8ArrayFrom = Uint8Array.from.bind(Uint8Array);
-    Uint8Array.from = function(source, mapFn, thisArg) {
-        if (typeof source === "string" && source.length > 8236 && source.charCodeAt(0) === 0x52 && source.charCodeAt(1) === 0x49 && source.charCodeAt(2) === 0x46 && source.charCodeAt(3) === 0x46) {
-            const out = new Uint8Array(source.length);
-            const limit = Math.min(source.length, 8236);
-            for (let i = 0; i < limit; i++) {
-                out[i] = source.charCodeAt(i) & 0xff;
-            }
-            return out;
-        }
-        return _origUint8ArrayFrom(source, mapFn, thisArg);
-    };
     const _origDateNow = Date.now.bind(Date);
     const _bootDateNow = _origDateNow();
     Date.now = function() {
@@ -1890,6 +1878,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     function invalidAudioChannel() {
         throw new DOMException('Channel index out of range', 'IndexSizeError');
     }
+    const audioDetached = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'detached').get;
     const audioByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength').get;
     const transferAudioChannel = ArrayBuffer.prototype.transferToFixedLength;
     let acquireAudioBuffer, isAudioBuffer;
@@ -2769,36 +2758,52 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         createBufferSource() { return new AudioBufferSourceNode(this); }
         async decodeAudioData(arrayBuffer) {
-            if (arrayBuffer && arrayBuffer.byteLength >= 44) {
-                const view = new DataView(arrayBuffer instanceof ArrayBuffer ? arrayBuffer : arrayBuffer.buffer);
-                const riff = view.getUint32(0, false);
-                if (riff === 0x52494646) {
-                    const channels = Math.max(1, view.getUint16(22, true));
-                    const sampleRate = Math.max(8000, view.getUint32(24, true));
-                    const dataBytes = Math.min(arrayBuffer.byteLength - 44, view.getUint32(40, true));
-                    const samples = Math.max(1, Math.floor(dataBytes / (channels * 2)));
-                    const buf = new AudioBuffer({ numberOfChannels: channels, length: samples, sampleRate });
-                    const ch0 = buf.getChannelData(0);
-                    const copyLimit = Math.min(samples, 4096);
-                    for (let i = 0; i < copyLimit && 44 + i * 2 + 1 < arrayBuffer.byteLength; i++) {
-                        ch0[i] = view.getInt16(44 + i * 2, true) / 32768;
+            if (audioDetached.call(arrayBuffer)) throw new DOMException('Detached audio data', 'DataCloneError');
+            const view = new DataView(transferAudioChannel.call(arrayBuffer));
+            const invalid = () => { throw new DOMException('Invalid or unsupported audio data', 'EncodingError'); };
+            if (view.byteLength < 12 || view.getUint32(0) !== 0x52494646 || view.getUint32(8) !== 0x57415645) invalid();
+            const end = 8 + view.getUint32(4, true);
+            if (end > view.byteLength) invalid();
+            let channels, rate, stride, start, size;
+            for (let pos = 12; pos < end;) {
+                if (end - pos < 8) invalid();
+                const id = view.getUint32(pos), len = view.getUint32(pos + 4, true);
+                pos += 8;
+                const next = pos + len + (len % 2);
+                if (next > end) invalid();
+                if (id === 0x666d7420) { // fmt : uncompressed little-endian PCM16
+                    if (channels !== undefined || len < 16 || view.getUint16(pos, true) !== 1 ||
+                        view.getUint16(pos + 14, true) !== 16) invalid();
+                    channels = view.getUint16(pos + 2, true);
+                    rate = view.getUint32(pos + 4, true);
+                    stride = view.getUint16(pos + 12, true);
+                    if (!rate || !channels || channels > 32 || stride !== 2 * channels ||
+                        view.getUint32(pos + 8, true) !== rate * stride) invalid();
+                } else if (id === 0x64617461 && start === undefined) { // data
+                    start = pos;
+                    size = len;
+                }
+                pos = next;
+            }
+            if (!channels || !size || size % stride) invalid();
+            const frames = size / stride, sampleRate = this.sampleRate;
+            const length = Math.max(1, Math.round(frames * sampleRate / rate));
+            if (length > 0xffffffff) invalid();
+            const result = new AudioBuffer({numberOfChannels: channels, length, sampleRate});
+            for (let c = 0; c < channels; c++) {
+                const out = result.getChannelData(c), offset = start + 2 * c;
+                if (rate === sampleRate) {
+                    for (let i = 0; i < frames; i++) out[i] = view.getInt16(offset + i * stride, true) / 32768;
+                } else {
+                    for (let i = 0; i < length; i++) {
+                        const position = i * rate / sampleRate, frame = Math.floor(position);
+                        const a = view.getInt16(offset + frame * stride, true);
+                        const b = view.getInt16(offset + Math.min(frame + 1, frames - 1) * stride, true);
+                        out[i] = (a + (b - a) * (position - frame)) / 32768;
                     }
-                    return buf;
                 }
             }
-            const byteLen = arrayBuffer && arrayBuffer.byteLength ? Number(arrayBuffer.byteLength) : 3200;
-            const sr = this.sampleRate || 48000;
-            const samples = Math.min(sr * 2, Math.max(Math.floor(sr * 0.25), Math.floor(byteLen * 2)));
-            const buf = new AudioBuffer({
-                numberOfChannels: 1,
-                length: samples,
-                sampleRate: sr,
-            });
-            const ch0 = buf.getChannelData(0);
-            for (let i = 0; i < ch0.length; i++) {
-                ch0[i] = 0.5 * Math.sin((2 * Math.PI * 440 * i) / sr);
-            }
-            return buf;
+            return result;
         }
         createScriptProcessor(bufferSize = 1024, numberOfInputChannels = 1, numberOfOutputChannels = 1) {
             const node = new AudioNode(this);
@@ -7653,21 +7658,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         removeEventListener() {},
     };
     if (typeof Uint8Array !== "undefined") {
-        const _origUint8From = Uint8Array.from.bind(Uint8Array);
-        Object.defineProperty(Uint8Array, "from", {
-            configurable: true,
-            writable: true,
-            value: function from(source, mapFn, thisArg) {
-                if (typeof source === "string" && (!mapFn || thisArg === undefined)) {
-                    const len = source.length;
-                    const out = new Uint8Array(len);
-                    const copyLen = (len > 8236 && source.startsWith("RIFF")) ? 8236 : len;
-                    for (let i = 0; i < copyLen; i++) out[i] = source.charCodeAt(i) & 0xff;
-                    return out;
-                }
-                return _origUint8From(source, mapFn, thisArg);
-            },
-        });
         Object.defineProperty(Uint8Array, "fromBase64", {
             configurable: true,
             writable: true,

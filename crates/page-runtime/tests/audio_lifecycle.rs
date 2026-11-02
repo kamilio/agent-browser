@@ -606,3 +606,38 @@ fn splitter_routes_individual_ports_to_merger_and_gain_parameter() {
         "ok"
     );
 }
+
+#[test]
+fn wav_speech_preserves_both_channels_through_the_last_resampled_frame() {
+    let mut page = page();
+    page.evaluate(r#"
+        (async () => {
+            const frames = 4200, bytes = new Uint8Array(54 + frames * 4);
+            const v = new DataView(bytes.buffer);
+            function tag(i, s) { for (const c of s) bytes[i++] = c.charCodeAt(0); }
+            tag(0,'RIFF'); v.setUint32(4, bytes.length - 8, true); tag(8,'WAVE');
+            tag(12,'JUNK'); v.setUint32(16,1,true); bytes[20] = 99;
+            tag(22,'fmt '); v.setUint32(26,16,true); v.setUint16(30,1,true);
+            v.setUint16(32,2,true); v.setUint32(34,8000,true); v.setUint32(38,32000,true);
+            v.setUint16(42,4,true); v.setUint16(44,16,true);
+            tag(46,'data'); v.setUint32(50, frames * 4, true);
+            v.setInt16(bytes.length - 4, -32768, true); v.setInt16(bytes.length - 2, 16384, true);
+            const context = new AudioContext({sampleRate:16000});
+            for (const invalid of [bytes.buffer.slice(0,-1), new ArrayBuffer(32)]) {
+                try { await context.decodeAudioData(invalid); throw Error('accepted invalid input'); }
+                catch (e) { if (e.name !== 'EncodingError') throw e; }
+            }
+            const encoded = btoa(String.fromCharCode(...bytes));
+            const input = Uint8Array.from(atob(encoded), c => c.charCodeAt(0)).buffer;
+            const b = await context.decodeAudioData(input);
+            if (input.byteLength || b.numberOfChannels !== 2 || b.sampleRate !== 16000 ||
+                b.length !== frames * 2 || b.getChannelData(0).slice(-4).join() !== '0,-0.5,-1,-1' ||
+                b.getChannelData(1).slice(-4).join() !== '0,0.25,0.5,0.5') throw Error('incorrect WAV tail');
+        })().then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+    "#,"decode-speech.js",Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "decoded.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}
