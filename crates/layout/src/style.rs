@@ -722,6 +722,7 @@ pub(crate) struct StylesheetIndex {
     universal: Vec<usize>,
     pseudos: BTreeMap<String, Vec<usize>>,
     has_revert_layer: bool,
+    pub(crate) local_class_edits: bool,
 }
 
 // Candidate keys can fold ASCII case: the full selector still enforces
@@ -825,6 +826,15 @@ impl StylesheetIndex {
 
     fn build(rules: Vec<CssRule>) -> Self {
         let mut index = Self {
+            // A class change cannot affect another selector subject when every
+            // selector tests only the element's own name and attributes.
+            local_class_edits: rules.iter().all(|rule| {
+                rule.selector.parts.len() == 1 && rule.selector.parts[0].1.simples.iter().all(|s| {
+                    matches!(s, SimpleSelector::Type(_) | SimpleSelector::Id(_) | SimpleSelector::Class(_)
+                        | SimpleSelector::ClassPrefix(_) | SimpleSelector::Attribute { .. }
+                        | SimpleSelector::Universal | SimpleSelector::NoNamespace | SimpleSelector::PseudoElement(_))
+                })
+            }),
             has_revert_layer: rules.iter().any(|r| r.declarations.iter().any(|(_, v, _)| v.eq_ignore_ascii_case("revert-layer"))),
             rules,
             ..Self::default()
@@ -1549,7 +1559,7 @@ pub fn serialize_declaration_block(css: &str) -> String {
     out
 }
 
-pub(crate) fn compute_node_style_recursive<const INLINE_EDIT: bool>(
+pub(crate) fn compute_node_style_recursive<const LOCAL_EDIT: bool>(
     tree: &DocumentTree,
     node_id: NodeId,
     parent_style: Option<&ComputedStyle>,
@@ -1579,10 +1589,10 @@ pub(crate) fn compute_node_style_recursive<const INLINE_EDIT: bool>(
         }
 
         let style = compute_element_style(tree, node, &tag, parent_style, index, viewport_w, viewport_h, &mut check_banner_text);
-        // With only one inline edit, an identical cascade here gives every
+        // With only local edits, an identical cascade here gives every
         // descendant the same inheritance and the same matching selectors.
         let mut inherited_unchanged = false;
-        if INLINE_EDIT
+        if LOCAL_EDIT
             && !node.children.is_empty()
             && let Some(old) = out.get(&node_id)
         {
@@ -1602,13 +1612,13 @@ pub(crate) fn compute_node_style_recursive<const INLINE_EDIT: bool>(
             {
                 continue;
             }
-            compute_node_style_recursive::<INLINE_EDIT>(tree, child, Some(&style), index, viewport_w, viewport_h, check_banner_text, out);
+            compute_node_style_recursive::<LOCAL_EDIT>(tree, child, Some(&style), index, viewport_w, viewport_h, check_banner_text, out);
         }
         out.insert(node_id, style);
     } else if !node.children.is_empty() {
         let inherited = parent_style.cloned().unwrap_or_default();
         for &child in &node.children {
-            compute_node_style_recursive::<INLINE_EDIT>(tree, child, Some(&inherited), index, viewport_w, viewport_h, check_banner_text, out);
+            compute_node_style_recursive::<LOCAL_EDIT>(tree, child, Some(&inherited), index, viewport_w, viewport_h, check_banner_text, out);
         }
     }
 }

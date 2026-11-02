@@ -330,7 +330,9 @@ pub struct DomState {
     element_scroll: BTreeMap<NodeId, (f32, f32)>,
     frame_layouts: HashMap<NodeId, LayoutTree>,
     frame_layout_key: Option<(u64, u32, u32)>,
-    inline_edit: Option<(u64, NodeId)>,
+    // Consecutive class/style writes preserve parsed sheets. Keep the edited
+    // node only when selector matching elsewhere cannot change.
+    style_edit: Option<(u64, Option<NodeId>)>,
     pub cached_layout: Option<(u64, u32, u32, LayoutTree)>,
     pub navigation_history: Vec<(String, String)>,
     pub navigation_history_cursor: usize,
@@ -547,7 +549,7 @@ impl DomState {
             element_scroll: BTreeMap::new(),
             frame_layouts: HashMap::new(),
             frame_layout_key: None,
-            inline_edit: None,
+            style_edit: None,
             cached_layout: None,
             navigation_history: vec![(initial_url, "null".to_owned())],
             navigation_history_cursor: 0,
@@ -557,10 +559,15 @@ impl DomState {
     }
 
     fn attribute_written(&mut self, previous: u64, id: NodeId, name: &str) {
-        if name == "style" && self.cached_layout.as_ref().is_some_and(|(revision, _, _, _)| {
-            *revision == previous || self.inline_edit == Some((previous, id))
-        }) {
-            self.inline_edit = Some((self.tree.revision(), id));
+        if matches!(name, "style" | "class")
+            && let Some((revision, _, _, layout)) = &self.cached_layout
+        {
+            let prior = self.style_edit.filter(|(rev, _)| *rev == previous);
+            if *revision == previous || prior.is_some() {
+                let local = ((name == "style" || layout.class_edits_are_local())
+                    && (*revision == previous || prior == Some((previous, Some(id))))).then_some(id);
+                self.style_edit = Some((self.tree.revision(), local));
+            }
         }
         if let Some((revision, width, height, layout)) = &mut self.cached_layout
             && *revision == previous
@@ -727,11 +734,14 @@ impl DomState {
             None => true,
         };
         if needs_recompute {
-            let edited = self.inline_edit.take().filter(|(r, _)| *r == rev);
+            let edited = self.style_edit.take().filter(|(r, _)| *r == rev);
             let previous = self.cached_layout.take();
             let reused = match (edited, previous) {
                 (Some((_, id)), Some((_, w, h, layout))) if w == vw_bits && h == vh_bits =>
-                    layout.after_inline_edit(&self.tree, id, &self.web_fonts),
+                    match id {
+                        Some(id) => layout.after_inline_edit(&self.tree, id, &self.web_fonts),
+                        None => Some(layout.rematch_styles(&self.tree, &self.web_fonts)),
+                    },
                 _ => None,
             };
             let mut computed = reused.unwrap_or_else(|| LayoutTree::compute_with_fonts(&self.tree, self.tree.root(), width, height, self.screen, &self.web_fonts));
@@ -4360,6 +4370,7 @@ pub fn install_dom_bindings<'js>(
                     let ns = namespace.as_deref();
                     // Let the setter skip the reporting bridge entirely on pages without policy.
                     let has_policy = !dom.csp.is_empty() || !dom.frame_policies.is_empty();
+                    let previous = dom.tree.revision();
                     let result = match op.as_str() {
                         "get" => {
                             let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
@@ -4385,6 +4396,7 @@ pub fn install_dom_bindings<'js>(
                         )),
                     }?;
                     if ns.is_none() && op != "get" {
+                        dom.attribute_written(previous, id, &name);
                         dom.style_attribute_changed(id, &name, source_limit);
                     }
                     Ok::<_, JsError>(result)
@@ -6406,7 +6418,7 @@ pub fn install_dom_bindings<'js>(
                 let id = NodeId(id);
                 let depth = dom.tree.depth_of(id) as f64 + 1.;
                 let updated = dom.cached_layout.as_ref().and_then(|(_, w, h, layout)| {
-                    if dom.inline_edit == Some((dom.tree.revision(), id))
+                    if dom.style_edit == Some((dom.tree.revision(), Some(id)))
                         && *w == dom.viewport_width.to_bits() && *h == dom.viewport_height.to_bits()
                     {
                         layout.size_after_inline_edit(&dom.tree, id)

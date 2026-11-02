@@ -519,3 +519,21 @@ fn inline_resize_still_updates_children_with_explicit_inheritance() {
         if (getComputedStyle(i).color!=='rgb(0, 0, 255)') throw Error('stale inherited color');
     "#,"resize-inheritance.js",Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn class_edits_rematch_outside_the_edited_subtree_and_observe_changed_sheets() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<style>b{display:block;width:10px}section:has(.on) + b{width:50px}</style><section><i></i></section><b></b>",
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const i=document.querySelector('i'), b=document.querySelector('b'), sheet=document.styleSheets[0];
+        const check=w=>{ if (b.offsetWidth!==w) throw Error('Expected width '+w+'; got '+b.offsetWidth); };
+        check(10);
+        i.className='on'; i.style.opacity='.5'; check(50);
+        b.style.height='2px'; i.removeAttribute('class'); check(10);
+        i.className='on'; sheet.cssRules[1].style.width='70px'; i.className='on other'; check(70);
+        sheet.disabled=true; i.className='off'; if (b.offsetWidth===10) throw Error('stale stylesheet');
+    "#, "class-edit-rematch.js", Duration::from_secs(2)).unwrap();
+}

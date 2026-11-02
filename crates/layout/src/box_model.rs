@@ -235,8 +235,12 @@ impl LayoutTree {
         )
     }
 
-    /// The caller has verified that the only change since layout was this
-    /// element's style attribute in the main document, at unchanged viewport and screen dimensions.
+    pub fn class_edits_are_local(&self) -> bool {
+        self.stylesheet.local_class_edits
+    }
+
+    /// The only edits must be to this element's inline style, or its class
+    /// when class_edits_are_local(), at unchanged viewport and screen dimensions.
     pub fn after_inline_edit(
         mut self,
         tree: &DocumentTree,
@@ -261,7 +265,30 @@ impl LayoutTree {
             true,
             &mut self.styles,
         );
-        Some(Self::from_styles(
+        Some(self.rebuild_boxes(tree, fonts))
+    }
+
+    /// Class and inline style writes can affect selectors anywhere in the
+    /// document, but cannot change its stylesheets or their media queries.
+    pub fn rematch_styles(
+        mut self,
+        tree: &DocumentTree,
+        fonts: &BTreeMap<u32, crate::font_face::LoadedFont>,
+    ) -> Self {
+        self.styles.clear();
+        crate::style::compute_node_style_recursive::<false>(
+            tree, tree.root(), None, &self.stylesheet, self.viewport_width,
+            self.viewport_height, true, &mut self.styles,
+        );
+        self.rebuild_boxes(tree, fonts)
+    }
+
+    fn rebuild_boxes(
+        self,
+        tree: &DocumentTree,
+        fonts: &BTreeMap<u32, crate::font_face::LoadedFont>,
+    ) -> Self {
+        Self::from_styles(
             tree,
             tree.root(),
             self.viewport_width,
@@ -270,7 +297,7 @@ impl LayoutTree {
             self.styles,
             self.attribute_dependencies,
             self.stylesheet,
-        ))
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -576,7 +603,7 @@ impl LayoutTree {
     }
 
     /// Recompute only the size when the sole edit since layout was this node's
-    /// inline style. Attribute selectors could change the parent cascade, and
+    /// inline style or locally matched class. Attribute selectors could change the parent cascade, and
     /// flex/grid items can be resized by their container even with explicit sizes.
     pub fn size_after_inline_edit(
         &self,
