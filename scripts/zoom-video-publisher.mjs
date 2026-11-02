@@ -229,8 +229,6 @@ if (pipeOutput) {
     process.stdout.on("error", failPipe);
 }
 const rosterState = new Map();
-let activeSpeakerNodeId = 0;
-let activeSpeakerUntil = 0;
 let processedRosterLines = 0;
 let processedBreakoutActionLines = 0;
 let lastBreakoutControlSeq = 0;
@@ -531,15 +529,6 @@ const breakoutState = {
 					const bytes = Buffer.from(pcm16.buffer, pcm16.byteOffset, pcm16.byteLength);
                     if (pipeOutput) pipeOutput(MediaMessage.PCM, bytes);
                     else appendFileSync(`${filePrefix}-pcm-in.raw`, bytes);
-					if (sumAbs / outLen > 120) {
-						activeSpeakerUntil = Date.now() + 6000;
-						for (const [uid, info] of rosterState.entries()) {
-							if (!info.isSelf && !info.muted && info.name && info.name !== "PoeTeamBot" && info.name !== "Agent Notetaker") {
-								activeSpeakerNodeId = uid;
-								break;
-							}
-						}
-					}
 					} catch { if (pipeOutput) { speechCommands.failed = true; process.exit(1); } }
 				}
 			}
@@ -850,17 +839,9 @@ const breakoutState = {
 		
 	}
 										if (typeof u.muted === "boolean" || typeof u.bMuted === "boolean") {
-											const prevInfo = rosterState.get(u.id) || { id: "user-" + u.id, nodeId: u.id, name: rosterNames.get(u.id) || "", muted: true, isSelf: u.id === nodeId, lastUnmutedAt: 0 };
+											const prevInfo = rosterState.get(u.id) || { id: "user-" + u.id, nodeId: u.id, name: rosterNames.get(u.id) || "", muted: true, isSelf: u.id === nodeId };
 											const newMuted = typeof u.muted === "boolean" ? u.muted : u.bMuted;
 											prevInfo.muted = newMuted;
-											if (!prevInfo.isSelf && !newMuted) {
-												prevInfo.lastUnmutedAt = Date.now();
-												activeSpeakerNodeId = u.id;
-												activeSpeakerUntil = Date.now() + 6000;
-											} else if (newMuted && activeSpeakerNodeId === u.id) {
-												activeSpeakerNodeId = 0;
-												activeSpeakerUntil = 0;
-											}
 											rosterState.set(u.id, prevInfo);
 										}
 										if (u.zoomID) {
@@ -990,26 +971,11 @@ const breakoutState = {
 					}
 					participants.push(info);
 				}
-				let activeSpeaker = null;
-				for (const [, info] of rosterState.entries()) {
-					if (!info.isSelf && !info.muted && info.name) {
-						if (breakoutState.inRoom && Array.isArray(breakoutState.roomParticipants) && !breakoutState.roomParticipants.includes(info.name)) continue;
-						activeSpeaker = { id: info.id, name: info.name };
-						break;
-					}
-				}
-				if (!activeSpeaker && Date.now() < activeSpeakerUntil && activeSpeakerNodeId && rosterState.has(activeSpeakerNodeId)) {
-					const sp = rosterState.get(activeSpeakerNodeId);
-					if (sp && !sp.isSelf && sp.name) {
-						if (!breakoutState.inRoom || !Array.isArray(breakoutState.roomParticipants) || breakoutState.roomParticipants.includes(sp.name)) {
-							activeSpeaker = { id: sp.id, name: sp.name };
-						}
-					}
-				}
 				const domTmp = `${filePrefix}-dom-state.json.tmp`;
 				await writeFile(domTmp, JSON.stringify({
 					participants,
-					activeSpeaker,
+					// The decoded mix and mute flags do not identify a speaker.
+					activeSpeaker: null,
 					breakout: {
 						available: breakoutState.available,
 						active: breakoutState.active,
