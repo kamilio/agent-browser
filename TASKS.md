@@ -540,6 +540,14 @@
   and 66 isolated Zoom media checks passed. In 15 pinned groups of four
   release runs, median ms were PCM 35.2→35.0, sine 17.9→17.8, tone capture
   70.8→68.6 and gallery canvas writes 26.2→26.1.
+  At `8b90b4e`, all seven WaveShaper pages at WPT `b05966edb` pass. The
+  expanded offline set improved from 81/102 to 88/102 (1525/1582 assertions);
+  the other 95 reports were unchanged. Sample tests verify alias suppression
+  at 2x and 4x, immutable curves, and filter tails across seeks. All 32 audio
+  lifecycle and 66 isolated Zoom checks passed. Tone capture skips the DOM
+  scan for speaker-only paths. In 15 pinned groups of four release runs,
+  median ms were tone capture 70.3→59.3, PCM 35.2→34.9, sine 17.8→17.7
+  and gallery canvas writes 27.9→27.8.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
