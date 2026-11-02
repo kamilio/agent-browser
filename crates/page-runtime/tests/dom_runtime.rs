@@ -4114,3 +4114,23 @@ fn token_lists_observe_reentrant_conversion_and_attribute_replacement() {
             throw Error('token write used a namespaced attribute');
     "#, "dom-token-list.js", Duration::from_secs(2)).unwrap();
 }
+
+#[test]
+fn attribute_callbacks_keep_the_registered_method_and_the_attribute_namespace() {
+    let mut page = PageRuntime::from_html(default_limits(), "<x-watch second='b' first='a'></x-watch>", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const calls=[];
+        class Watch extends HTMLElement {
+            static observedAttributes=['first','second','class'];
+            attributeChangedCallback(key,old,value,ns) { calls.push([key,old,value,ns]); }
+        }
+        customElements.define('x-watch',Watch);
+        Watch.prototype.attributeChangedCallback=()=>{throw Error('new method called')};
+        const el=document.querySelector('x-watch');
+        el.setAttributeNS('urn:test','a:first','n'); el.setAttribute('a:first','m');
+        el.classList.add('z'); el.removeAttributeNS('urn:test','first');
+        const expected=[['second',null,'b',null],['first',null,'a',null],['first',null,'n','urn:test'],
+            ['first','n','m','urn:test'],['class',null,'z',null],['first','m',null,'urn:test']];
+        if (JSON.stringify(calls)!==JSON.stringify(expected)) throw Error(JSON.stringify(calls));
+    "#).unwrap();
+}

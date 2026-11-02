@@ -3737,13 +3737,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     };
 
-    const origRemoveAttr = globalThis.Element.prototype.removeAttribute;
-    globalThis.Element.prototype.removeAttribute = function(name) {
-        const attrName = String(name).toLowerCase();
-        const oldVal = this.getAttribute(attrName);
-        origRemoveAttr.call(this, name);
-        globalThis.__notifyMutation('attributes', this, { attributeName: attrName, oldValue: oldVal });
-    };
     function __getBoundaryInfo(container, offset) {
         if (!container) return { root: null, charOffset: 0, order: 0 };
         let root = container;

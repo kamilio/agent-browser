@@ -2557,10 +2557,29 @@
         }
         if (connected) globalThis.__ensureIframeLoaded?.(el);
     }
+    let hasAttributeReactions = false;
+    function attrCallback(el, local) {
+        const state = customStates.get(el);
+        const def = state?.upgrading ? null : state?.def;
+        return def?.observedAttributes.includes(local) ? def.attributeChangedCallback : null;
+    }
+    function qualifiedAttrReaction(el, name) {
+        if (!customStates.get(el)?.def?.observedAttributes.length) return null;
+        // A qualified-name write can find an existing namespaced attribute.
+        const attr = attributeMap(el).getNamedItem(name);
+        const local = attr?.localName ?? (el.ownerDocument.contentType === 'text/html' ? asciiLowerName(name) : name);
+        const cb = attrCallback(el, local);
+        return cb ? {cb, local, ns:attr?.namespaceURI ?? null} : null;
+    }
+    function runAttrCallback(cb, el, local, old, value, ns) {
+        try { Reflect.apply(cb, el, [local, old, value, ns]); }
+        catch (error) { reportListenerError(error); }
+    }
     function writeAttributeNS(el, op, ns, name, localName, v, attached) {
         const observed = host.hasMutationObservers;
         const typeChange = !ns && name === 'type' && el instanceof HTMLInputElement;
-        const oldValue = observed || typeChange ? host.attrNS('get', el[ID], ns, localName, '') ?? null : null;
+        const cb = hasAttributeReactions && attrCallback(el, localName);
+        const oldValue = observed || typeChange || cb ? host.attrNS('get', el[ID], ns, localName, '') ?? null : null;
         const hasPolicy = host.attrNS(op, el[ID], ns, name, v);
         if (attached) attached();
         if (!ns && (localName==='width' || localName==='height')) canvasResets.get(el)?.();
@@ -2570,6 +2589,7 @@
         if (!ns && name.startsWith('on')) updateHandler(el, name, v, hasPolicy);
         if (typeChange) inputTypeChanged(el, oldValue, v);
         if (observed) globalThis.__notifyMutation('attributes', el, {attributeName: localName, attributeNamespace: ns, oldValue});
+        if (cb) runAttrCallback(cb, el, localName, oldValue, v, ns);
     }
     function hitTest(root, x, y, all) {
         x = +x;
@@ -2610,9 +2630,11 @@
         get id() { return host.elementId(this[ID]) ?? ''; }
         set id(v) {
             const value = `${v}`, id = this[ID], observed = host.hasMutationObservers;
-            const oldValue = observed ? host.elementId(id) ?? null : null;
+            const cb = hasAttributeReactions && attrCallback(this, 'id');
+            const oldValue = observed || cb ? host.elementId(id) ?? null : null;
             host.elementId(id, value);
             if (observed) globalThis.__notifyMutation('attributes', this, {attributeName:'id', attributeNamespace:null, oldValue});
+            if (cb) runAttrCallback(cb, this, 'id', oldValue, value, null);
         }
         get className() { return this.getAttribute('class') ?? ''; }
         set className(v) { this.setAttribute('class', String(v)); }
@@ -2824,9 +2846,10 @@
             if (typeof value !== 'string' && typeof value !== 'number') value = `${value}`;
             const observed = host.hasMutationObservers;
             const typeChange = name.length === 4 && this instanceof HTMLInputElement && name.toLowerCase() === 'type';
-            const oldValue = typeChange || observed ? this.getAttribute(name) : null;
+            const reaction = hasAttributeReactions && qualifiedAttrReaction(this, name);
+            const oldValue = typeChange || observed || reaction ? this.getAttribute(name) : null;
             const hasPolicy = writeAttribute(this[ID], name, value);
-            if (!observed && hasPolicy == null && !typeChange) return;
+            if (!observed && hasPolicy == null && !typeChange && !reaction) return;
             if (typeof value !== 'string') value = `${value}`;
             if (typeChange) inputTypeChanged(this, oldValue, value);
             const lower = name.toLowerCase();
@@ -2837,11 +2860,16 @@
             if ((lower === 'src' || lower === 'srcdoc') && this instanceof HTMLIFrameElement)
                 frameSourceChanged(this, lower, value);
             if (observed) globalThis.__notifyMutation('attributes', this, {attributeName: lower, oldValue});
+            if (reaction) runAttrCallback(reaction.cb, this, reaction.local, oldValue, value, reaction.ns);
         }
         removeAttribute(name) {
             const key = String(name);
             const typeChange = key.toLowerCase() === 'type' && this instanceof HTMLInputElement;
-            const oldType = typeChange && this.getAttribute(key);
+            const observed = host.hasMutationObservers;
+            const custom = hasAttributeReactions ? customStates.get(this)?.def : undefined;
+            const attr = custom?.observedAttributes?.length ? this.getAttributeNode(key) : null;
+            const cb = attr && attrCallback(this, attr.localName);
+            const old = observed || cb || typeChange ? this.getAttribute(key) : null;
             const handler = key.toLowerCase();
             const removedHandler = handlerValues.has(handler) && this.hasAttribute(key);
             const frameSource = (handler === 'src' || handler === 'srcdoc') && this instanceof HTMLIFrameElement && this.hasAttribute(key);
@@ -2850,7 +2878,9 @@
             if (resize) canvasResets.get(this)();
             if (frameSource) frameSourceChanged(this, handler, this.src);
             if (removedHandler) updateHandler(this, handler, null);
-            if (typeChange) inputTypeChanged(this, oldType, '');
+            if (typeChange) inputTypeChanged(this, old, '');
+            if (observed && old !== null) globalThis.__notifyMutation('attributes', this, {attributeName:handler, oldValue:old});
+            if (cb) runAttrCallback(cb, this, attr.localName, old, null, attr.namespaceURI);
         }
         hasAttribute(name) { return host.hasAttr(this[ID], String(name)); }
         getAttributeNS(namespace, localName) {
@@ -2874,7 +2904,11 @@
                 frameSourceChanged(this, name, this.src);
             if (!ns && oldValue !== null && name.startsWith('on')) updateHandler(this, name, null);
             if (!ns && name === 'type' && this instanceof HTMLInputElement) inputTypeChanged(this, oldValue, '');
-            if (oldValue !== null && typeof globalThis.__notifyMutation === 'function') globalThis.__notifyMutation('attributes', this, {attributeName: name, attributeNamespace: ns, oldValue});
+            if (oldValue !== null) {
+                if (host.hasMutationObservers) globalThis.__notifyMutation('attributes', this, {attributeName:name, attributeNamespace:ns, oldValue});
+                const cb = hasAttributeReactions && attrCallback(this, name);
+                if (cb) runAttrCallback(cb, this, name, oldValue, null, ns);
+            }
         }
         toggleAttribute(name, force) {
             if (!arguments.length) throw new TypeError('Missing attribute name');
@@ -6088,7 +6122,9 @@
     }
     const upgradeCustomElement = (el, def) => {
         if (customStates.has(el) || !(el instanceof HTMLElement) || host.navOne(el[ID], 'ownerDocument') !== docObj[ID]) return;
-        const state = {def};
+        const state = {def, upgrading:true};
+        const initialAttributes = def.observedAttributes.length
+            ? Array.from(attributeMap(el), attr => [attr.localName, attr.value, attr.namespaceURI]) : [];
         customStates.set(el, state);
         const proto = def.legacy;
         if (def.extends || !def.legacy) {
@@ -6109,12 +6145,10 @@
             }
         }
         host.finishCustomElement(el[ID], def.formAssociated);
-        if (Array.isArray(def.observedAttributes) && typeof el.attributeChangedCallback === 'function') {
-            for (const attr of def.observedAttributes) {
-                if (el.hasAttribute(attr)) {
-                    el.attributeChangedCallback(attr, null, el.getAttribute(attr));
-                }
-            }
+        state.upgrading = false;
+        for (const [local, value, ns] of initialAttributes) {
+            if (def.observedAttributes.includes(local))
+                runAttrCallback(def.attributeChangedCallback, el, local, null, value, ns);
         }
         if (el.isConnected && def.connectedCallback) {
             Reflect.apply(def.connectedCallback, el, []);
@@ -6153,9 +6187,6 @@
             const tag = `${name}`;
             if (!host.validCustomName(tag)) throw new DOMException('Invalid custom element name', 'SyntaxError');
             if (_ceDefs.has(tag)) throw new DOMException('Name already registered', 'NotSupportedError');
-            const observedAttributes = Array.isArray(constructor.observedAttributes)
-                ? constructor.observedAttributes.map(String)
-                : [];
             if (_ceConstructors.has(constructor)) throw new DOMException('Constructor already registered', 'NotSupportedError');
             const ext = _options?.extends;
             const local = ext === undefined ? null : `${ext}`;
@@ -6163,17 +6194,23 @@
             const proto = constructor.prototype;
             if (!proto || (typeof proto !== "object" && typeof proto !== "function")) throw new TypeError("Expected a constructor prototype");
             const callbacks = [];
-            for (const key of ['connectedCallback', 'disconnectedCallback', 'connectedMoveCallback']) {
+            for (const key of ['connectedCallback', 'disconnectedCallback', 'connectedMoveCallback', 'attributeChangedCallback']) {
                 const cb = proto[key];
                 if (cb !== undefined && typeof cb !== 'function') throw new TypeError('Expected a custom element lifecycle callback');
                 callbacks.push(cb);
             }
-            const [connectedCallback, disconnectedCallback, connectedMoveCallback] = callbacks;
-            const legacy = !(proto instanceof HTMLElement) && (connectedCallback || proto.attributeChangedCallback) ? proto : null;
+            const [connectedCallback, disconnectedCallback, connectedMoveCallback, attributeChangedCallback] = callbacks;
+            const observed = attributeChangedCallback ? constructor.observedAttributes : undefined;
+            if (observed !== undefined && (observed === null || !['object', 'function'].includes(typeof observed)))
+                throw new TypeError('Expected observedAttributes to be a sequence');
+            const observedAttributes = [];
+            if (observed !== undefined) for (const key of observed) observedAttributes.push(`${key}`);
+            const legacy = !(proto instanceof HTMLElement) && (connectedCallback || attributeChangedCallback) ? proto : null;
             const moveCallbacks = connectedMoveCallback ? [connectedMoveCallback] : [disconnectedCallback, connectedCallback].filter(Boolean);
-            const def = { name: tag, legacy, moveCallbacks, connectedCallback, ctor: constructor, observedAttributes, formAssociated: local === null && !!constructor.formAssociated,
+            const def = { name: tag, legacy, moveCallbacks, connectedCallback, ctor: constructor, attributeChangedCallback, observedAttributes, formAssociated: local === null && !!constructor.formAssociated,
                 noInternals: Array.from(constructor.disabledFeatures ?? [], String).includes('internals'),
                 extends: local, iface: local === null ? HTMLElement : htmlInterfaces[local], stack:[] };
+            if (observedAttributes.length) hasAttributeReactions = true;
             _ceDefs.set(tag, def);
             _ceConstructors.set(constructor, def);
             const candidateTag = local ?? tag;
