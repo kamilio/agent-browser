@@ -485,17 +485,20 @@
   The two known page-runtime failures (suites 24/25) remain. Reference Chrome's
   sandbox blocked the last live attempt; full WPT, broader performance and live
   Zoom remain unverified.
-  At `d175fa6c`, gain applies automation and connected control signals to both
-  channels; mono/stereo mixing follows playing sources and convolution tails.
-  At WPT `b05966edb`, 42/67 selected Web Audio pages pass (36 at `36069d0b`;
-  684/759 reported assertions, previously 634/741). All seven source channel-count
-  checks and all five cross-context checks pass. AudioBuffer holds at 142/142.
-  Ramp/target automation, wider graphs, incremental rendering and HTTPS remain open.
-  Across 25 groups of four pinned release runs, streaming tone playback went
-  18→16 ms (through gain 24→23), gallery resizes 79→78; stereo writes held at
-  60 ms, ordinary streaming at 15 and offline rendering at 8. All 66 offline Zoom
-  media checks passed. The two baseline Rust suite failures remain; reference Chrome
-  still aborts on about:blank with “No usable sandbox”. Live Zoom and full WPT are open.
+  At `60120319` on `wpt/deferred-frame-realms`, offline Web Audio routes up to
+  32 channels and decodes complete PCM16 WAVs at the context rate. At WPT
+  `b05966edb`, 52/72 selected offline pages pass (41/72 at `d175fa6c`);
+  944/1006 assertions pass (661/758 before), with no previously passing page lost.
+  Channel rules pass 178/178, disconnect 40/40, AudioBuffer 142/142 and 5.1
+  playback matches the reference WAV. Four HTTPS pages were excluded.
+  All 66 isolated Zoom media checks and the page speech lifecycle passed.
+  Across 25 pinned groups of four release runs, median ms: streaming 15→15,
+  tone chunks 16→16 (through gain 23→23), speech byte conversion 29→29,
+  gallery 78→78, offline stereo 8→7 and stereo PCM writes 62→63.
+  Keep the performance gate open. Two baseline Rust failures (suites 24/25)
+  remain. Incremental rendering, ramp/target automation, other codecs and
+  Uint8Array.from string mapping remain open. Full WPT and live Zoom are
+  unverified; the last reference Chrome attempt failed with “No usable sandbox”.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
