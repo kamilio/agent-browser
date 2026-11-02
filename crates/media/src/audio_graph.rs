@@ -871,7 +871,8 @@ impl NativeAudioGraph {
         let when = when.max(0.0);
         node.started = Some(when);
         if len == 0.0 {
-            node.natural_end = Some(when);
+            // A null buffer finishes as soon as the renderer processes the source.
+            node.natural_end = Some(0.0);
             return Ok(());
         }
         let region = loop_points.map(|(lo, hi)| {

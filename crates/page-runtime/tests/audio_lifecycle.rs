@@ -698,3 +698,30 @@ fn playback_completion_uses_acquired_duration_for_immediate_and_future_starts() 
         );
     }
 }
+
+#[test]
+fn offline_source_events_follow_the_render_clock() {
+    let mut page = page();
+    page.evaluate(r#"
+        const c = new OfflineAudioContext(1, 259, 8192);
+        const empty = c.createBufferSource();
+        const signal = new ConstantSourceNode(c);
+        const tail = new ConstantSourceNode(c);
+        const events = [];
+        for (const [name, node] of [['tail',tail], ['signal',signal], ['empty',empty]]) {
+            node.onended = () => events.push([name, c.currentTime * c.sampleRate, c.state].join(':'));
+        }
+        tail.start(); tail.stop(259/8192);
+        signal.start(); signal.stop(130/8192);
+        empty.start(10);
+        c.startRendering().then(() => {
+            if (events.join() !== 'empty:128:running,signal:256:running,tail:259:running')
+                throw Error(events.join());
+        }).then(()=>globalThis.outcome='ok',e=>globalThis.outcome=String(e));
+    "#, "source-events.js", Duration::from_secs(2)).unwrap();
+    assert_eq!(
+        page.evaluate_to_string("outcome", "events.js", Duration::from_secs(2))
+            .unwrap(),
+        "ok"
+    );
+}

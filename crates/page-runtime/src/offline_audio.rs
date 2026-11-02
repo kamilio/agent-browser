@@ -7,7 +7,8 @@ pub(super) fn render<'js>(
     frames: u32,
     nodes: Array<'js>,
     write: Function<'js>,
-) -> Result<Vec<usize>> {
+    on_end: Function<'js>,
+) -> Result<()> {
     let error = |msg: String| Exception::throw_message(&ctx, &msg);
     let mut graph = NativeAudioGraph::new(rate).map_err(error)?;
     let mut ids = Vec::new();
@@ -187,18 +188,6 @@ pub(super) fn render<'js>(
     let dest = *ids
         .last()
         .ok_or_else(|| error("Missing offline destination".into()))?;
-    for (frame, block) in (0..frames as usize)
-        .step_by(AUDIO_QUANTUM_FRAMES)
-        .zip(graph.render_channels(dest))
-    {
-        let pcm = block.map_err(error)?;
-        let mut args = rquickjs::function::Args::new(ctx.clone(), 1 + pcm.len());
-        args.push_arg(frame)?;
-        for channel in pcm {
-            args.push_arg(TypedArray::new(ctx.clone(), channel)?)?;
-        }
-        write.call_arg::<()>(args)?;
-    }
     let end = f64::from(frames) / f64::from(rate);
     let mut ended: Vec<_> = ids
         .iter()
@@ -211,5 +200,24 @@ pub(super) fn render<'js>(
         })
         .collect();
     ended.sort_by(|a, b| a.1.total_cmp(&b.1));
-    Ok(ended.into_iter().map(|(index, _)| index).collect())
+    let mut ended = ended.into_iter().peekable();
+    for (frame, block) in (0..frames as usize)
+        .step_by(AUDIO_QUANTUM_FRAMES)
+        .zip(graph.render_channels(dest))
+    {
+        let pcm = block.map_err(error)?;
+        let mut args = rquickjs::function::Args::new(ctx.clone(), 1 + pcm.len());
+        args.push_arg(frame)?;
+        for channel in pcm {
+            args.push_arg(TypedArray::new(ctx.clone(), channel)?)?;
+        }
+        write.call_arg::<()>(args)?;
+        let next_frame = (frame + AUDIO_QUANTUM_FRAMES).min(frames as usize);
+        while let Some((index, _)) =
+            ended.next_if(|(_, time)| *time <= next_frame as f64 / f64::from(rate))
+        {
+            on_end.call::<_, ()>((index, next_frame))?;
+        }
+    }
+    Ok(())
 }

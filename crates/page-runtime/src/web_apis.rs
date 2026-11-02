@@ -2945,15 +2945,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this.state = 'running';
             try {
                 await Promise.resolve();
-                const ended = host.renderOfflineAudio(this.sampleRate, this.#length, nodes, (frame, ...pcm) => {
+                host.renderOfflineAudio(this.sampleRate, this.#length, nodes, (frame, ...pcm) => {
                     const n = Math.min(pcm[0].length, this.#length - frame);
                     for (let i=0;i<output.length;i++) output[i].set(n === pcm[i].length ? pcm[i] : pcm[i].subarray(0,n), frame);
-                });
-                this.#time = this.#length / this.sampleRate;
-                for (const index of ended) {
+                }, (index, nextFrame) => {
+                    this.#time = nextFrame / this.sampleRate;
                     const source = graphNodes[index];
                     if (scheduled.has(source)) dispatchAudioEnded(source);
-                }
+                });
+                this.#time = this.#length / this.sampleRate;
             } finally {
                 this.state = 'closed';
             }
