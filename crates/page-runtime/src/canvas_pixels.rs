@@ -387,11 +387,11 @@ pub(crate) fn draw<'js>(
         }
         return Ok(false);
     }
-    if sx == 0.
+    let mirrored = sx == w as f64 && sw == -(w as f64);
+    if (mirrored || (sx == 0. && sw == w as f64))
         && sy == 0.
         && dx == 0.
         && dy == 0.
-        && sw == w as f64
         && sh == h as f64
         && dw == cw as f64
         && dh == ch as f64
@@ -407,13 +407,25 @@ pub(crate) fn draw<'js>(
             && opacity == 1.
             && src.chunks_exact(4).fold(255, |a, p| a & p[3]) == 255
         {
-            dst.copy_from_slice(src);
+            if mirrored {
+                let (pixels, _) = src.as_chunks::<4>();
+                let (output, _) = dst.as_chunks_mut::<4>();
+                for (row, target) in pixels.chunks_exact(w).zip(output.chunks_exact_mut(w)) {
+                    for (out, pixel) in target.iter_mut().zip(row.iter().rev()) {
+                        *out = *pixel;
+                    }
+                }
+            } else {
+                dst.copy_from_slice(src);
+            }
             return Ok(true);
         }
-        for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
-            blend(d, s);
+        if !mirrored {
+            for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                blend(d, s);
+            }
+            return Ok(false);
         }
-        return Ok(false);
     }
     let x0 = (dx.floor() as usize).min(cw);
     let x1 = ((dx + dw).ceil() as usize).min(cw);

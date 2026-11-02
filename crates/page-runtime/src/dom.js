@@ -4160,6 +4160,13 @@
                     const size=host.canvasSize(canvas[ID]), cw=size[0], ch=size[1];
                     const buf = ensurePixels(cw,ch);
                     if (!sw || !sh || !dw || !dh) return;
+                    if (frame && !matrix && !operation && !clip && !clipMask && alpha===1 &&
+                        dx===0 && dy===0 && dw===cw && dh===ch && srcW===cw && srcH===ch &&
+                        sx===0 && sy===0 && sw===srcW && sh===srcH && opaqueFrames.has(imgSource)) {
+                        byteView(buf).set(srcPixels instanceof Uint8Array ? srcPixels : byteView(srcPixels));
+                        if (bitmapPaint) publish(buf,cw,ch);
+                        return;
+                    }
                     const dest = byteView(buf);
                     const region = operation || clip || matrix || clipMask ? clipBounds(cw,ch) : null;
                     if (region) region.push(operation);
@@ -4172,10 +4179,7 @@
                         bitmapPaint=true;publish(buf,cw,ch);
                         return;
                     }
-                    if (!region && bytes && alpha===1 && frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
-                        srcW === cw && srcH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
-                        dest.set(bytes);
-                    } else if (bytes) {
+                    if (bytes) {
                         if (bytes.buffer === dest.buffer) bytes = bytes.slice();
                         const opaque = host.canvasDrawPixels(bytes,dest,[srcW,srcH,cw,ch],
                             [sx,sy,sw,sh],[dx,dy,dw,dh],alpha,region);

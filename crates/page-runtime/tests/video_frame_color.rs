@@ -419,6 +419,16 @@ fn mirrored_and_rotated_video_frames_reach_the_page_framebuffer() {
         const frame=new VideoFrame(Uint8Array.of(255,0,0,255, 0,255,0,255),
             {format:'RGBA',codedWidth:2,codedHeight:1,timestamp:0});
         c.setTransform(-1,0,0,1,2,0);
+        const preview=new OffscreenCanvas(2,2).getContext('2d');
+        preview.setTransform(-1,0,0,1,2,0);
+        for(const alpha of [255,128]) {
+            const colors=Uint8Array.of(255,0,0,255,0,255,0,alpha,0,0,255,255,255,255,0,255);
+            const sample=new VideoFrame(colors,{format:'RGBA',codedWidth:2,codedHeight:2,timestamp:0});
+            preview.fillStyle='black'; preview.fillRect(0,0,2,2); preview.drawImage(sample,0,0); sample.close();
+            const expected=[0,alpha,0,255,255,0,0,255,255,255,0,255,0,0,255,255];
+            if(String(preview.getImageData(0,0,2,2).data)!==String(expected))
+                throw Error('mirrored camera row order or alpha');
+        }
         const snapshot=c.getTransform(), copy=structuredClone(snapshot);
         snapshot.e=9;
         if (!(copy instanceof DOMMatrix) || copy.e!==2) throw Error('matrix clone');
