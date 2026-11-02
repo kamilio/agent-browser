@@ -2841,3 +2841,51 @@ fn text_banner_detection_preserves_sibling_content_and_split_messages() {
     assert_eq!(layout.style_of(id("p")).unwrap().get_property_value("display"), "none");
     assert!(layout.rect_of(id("#visible")).height > 0.);
 }
+
+#[test]
+fn transparent_stacking_context_receives_hits_without_covering_the_background() {
+    use agent_browser_dom::{DocumentQueries, parse_html_document};
+    use agent_browser_layout::{LayoutTree, render_page_to_framebuffer};
+
+    let tree = parse_html_document(
+        r#"<body style="background-color:blue"><div style="opacity:0%">
+        <button id="mute" style="background-color:red">Mute</button></div></body>"#,
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    let button = DocumentQueries::get_element_by_id(&tree, tree.root(), "mute")
+        .unwrap()
+        .unwrap();
+    let layout = LayoutTree::compute(&tree, 320., 200.);
+    let (x, y) = layout.rect_of(button).center();
+    assert_eq!(layout.element_from_point(x, y), Some(button));
+    assert_eq!(
+        render_page_to_framebuffer(&tree, &layout).get_pixel(x as u32, y as u32),
+        Some([0, 0, 255, 255])
+    );
+}
+
+#[test]
+fn descendant_can_restore_visibility_inside_a_hidden_stacking_context() {
+    use agent_browser_dom::{DocumentQueries, parse_html_document};
+    use agent_browser_layout::{LayoutTree, render_page_to_framebuffer};
+
+    let tree = parse_html_document(
+        r#"<body style="background-color:blue"><div style="visibility:hidden;position:relative;z-index:1;background-color:red">
+        <div id="tile" style="visibility:visible;background-color:lime;width:30px;height:20px"></div></div></body>"#,
+        "about:blank", None,
+    ).unwrap();
+    let tile = DocumentQueries::get_element_by_id(&tree, tree.root(), "tile")
+        .unwrap()
+        .unwrap();
+    let layout = LayoutTree::compute(&tree, 320., 200.);
+    let (x, y) = layout.rect_of(tile).center();
+    let frame = render_page_to_framebuffer(&tree, &layout);
+    assert_eq!(layout.element_from_point(x, y), Some(tile));
+    assert_eq!(frame.get_pixel(x as u32, y as u32), Some([0, 255, 0, 255]));
+    assert_eq!(
+        frame.get_pixel(x as u32 + 40, y as u32),
+        Some([0, 0, 255, 255])
+    );
+}

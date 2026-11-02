@@ -1392,6 +1392,11 @@
         return values.some(v => deferredSpacing.test(v)) ? '' : compressSpacing(values);
     }
     function setDeclaration(map, name, value, priority, parsing) {
+        if (!parsing && (name === 'opacity' || name === 'content-visibility')) {
+            if (!host.cssSupports(name, value)) return false;
+            value = host.parseDeclarations(name + ':' + value)[0]?.[1];
+            if (!value) return false;
+        }
         const prev = map.get(name);
         if (parsing && !priority && prev?.priority) return false;
         let moved = false;

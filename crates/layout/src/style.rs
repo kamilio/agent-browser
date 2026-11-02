@@ -100,6 +100,13 @@ impl Display {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContentVisibility {
+    Visible,
+    Hidden,
+    Auto,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Visibility {
     Visible,
     Hidden,
@@ -194,6 +201,7 @@ pub(crate) struct PercentageSpacing {
 pub struct ComputedStyle {
     pub display: Display,
     pub visibility: Visibility,
+    pub content_visibility: ContentVisibility,
     pub position: Position,
     pub flex_direction: FlexDirection,
     pub flex_grow: f32,
@@ -233,6 +241,7 @@ impl ComputedStyle {
     fn with_parent(parent: Option<&Self>) -> Self {
         Self {
             display: Display::Block,
+            content_visibility: ContentVisibility::Visible,
             visibility: parent.map_or(Visibility::Visible, |p| p.visibility),
             position: Position::Static,
             flex_direction: FlexDirection::Row,
@@ -498,6 +507,10 @@ impl ComputedStyle {
         let key = ascii_lowercase(trimmed);
         let key = self.physical_property(canonical_css_property(&key));
         match key {
+            "opacity" => return self.opacity.to_string(),
+            "content-visibility" => return match self.content_visibility {
+                ContentVisibility::Visible => "visible", ContentVisibility::Auto => "auto", ContentVisibility::Hidden => "hidden",
+            }.into(),
             "display" => return match self.display {
                 Display::Block => "block".to_owned(),
                 Display::Inline => "inline".to_owned(),
@@ -562,7 +575,6 @@ impl ComputedStyle {
                 Position::Sticky => "sticky".to_owned(),
             },
             "font-size" => format!("{}px", self.font_size),
-            "opacity" => format!("{}", self.opacity),
             "width" => self
                 .width
                 .map_or_else(|| "auto".to_owned(), |w| format!("{w}px")),
@@ -1336,7 +1348,21 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
             raw_prop.to_ascii_lowercase()
         };
         if !prop.is_empty() {
-            out.push((prop, raw_val.trim().to_owned(), important.is_some()));
+            let raw = raw_val.trim();
+            let value = if matches!(prop.as_str(), "opacity" | "content-visibility") {
+                let lower = ascii_lowercase(raw);
+                if lower.contains("var(") {
+                    raw.to_owned()
+                } else if matches!(lower.as_ref(), "inherit" | "unset" | "initial" | "revert" | "revert-layer") {
+                    lower.into_owned()
+                } else if prop == "opacity" {
+                    let Some((n, percent)) = crate::opacity_value(raw) else { return; };
+                    if raw.contains('(') {
+                        format!("calc({n}{})", if percent { "%" } else { "" })
+                    } else if percent { (n / 100.).to_string() } else { n.to_string() }
+                } else if matches!(lower.as_ref(), "visible" | "hidden" | "auto") { lower.into_owned() } else { return; }
+            } else { raw.to_owned() };
+            out.push((prop, value, important.is_some()));
         }
     };
     let mut quote = None;
@@ -1628,7 +1654,7 @@ pub(crate) fn compute_element_style(
         || node.get_attribute("aria-hidden") == Some("true")
         || has_hidden_utility_class
         || (tag == "dialog" && node.get_attribute("open").is_none());
-    cascade_declarations(&mut style, node, parent_style, matched, node.get_attribute("style"), hidden, (viewport_w, viewport_h));
+    cascade_declarations(&mut style, parent_style, matched, node.get_attribute("style"), hidden, (viewport_w, viewport_h));
 
     // Canvas dimensions size its bitmap; CSS sizes its box independently.
     if tag != "canvas" && style.width.is_none() && style.width_pct.is_none() {
@@ -1683,7 +1709,7 @@ pub(crate) fn compute_element_style(
 }
 
 fn cascade_declarations(
-    style: &mut ComputedStyle, node: &agent_browser_dom::DocumentNode, parent_style: Option<&ComputedStyle>,
+    style: &mut ComputedStyle, parent_style: Option<&ComputedStyle>,
     matched: Vec<&(String, String, bool)>, inline_css: Option<&str>, hidden: bool,
     (viewport_w, viewport_h): (f32, f32),
 ) {
@@ -1914,27 +1940,8 @@ fn cascade_declarations(
     }
 
     // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
-    if let Some(inline_css) = inline_css {
-        for (prop, val, important) in &inline {
-            cascade(style, prop.as_str(), val.as_str(), *important);
-        }
-        if style.opacity == 0.0 {
-            let ic_lower = inline_css.to_ascii_lowercase();
-            let cls_lower = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
-            let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
-            let is_overlay_or_menu = ["submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer", "loader"]
-                .iter()
-                .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
-            if !is_overlay_or_menu
-                && (ic_lower.contains("transform") || ic_lower.contains("transition") || !cls_lower.contains("h-0"))
-                && !ic_lower.contains("height:0")
-                && !ic_lower.contains("height: 0")
-                && !ic_lower.contains("pointer-events:none")
-                && !ic_lower.contains("pointer-events: none")
-            {
-                style.opacity = 1.0;
-            }
-        }
+    for (prop, val, important) in &inline {
+        cascade(style, prop.as_str(), val.as_str(), *important);
     }
 
     // Font-relative edges use the winning font size, even if it was declared later.
@@ -2005,7 +2012,7 @@ impl StylesheetIndex {
         viewport_h: f32,
         only_matched: bool,
     ) -> Option<ComputedStyle> {
-        let node = tree.get(id).ok()?;
+        tree.get(id).ok()?;
         let rules = self.pseudos.get(pseudo).map_or(&[][..], Vec::as_slice);
         if only_matched && rules.is_empty() { return None; }
         let mut matched = self.matched_rules(tree, id, rules);
@@ -2073,7 +2080,6 @@ impl StylesheetIndex {
         }
         cascade_declarations(
             &mut style,
-            node,
             Some(parent),
             matched,
             None,
@@ -2407,9 +2413,19 @@ fn apply_declaration_with_viewport(
         "grid-template-columns" => {
             style.grid_columns = parse_grid_columns_count(val);
         }
+        "content-visibility" => {
+            style.content_visibility = if val.eq_ignore_ascii_case("hidden") { ContentVisibility::Hidden }
+                else if val.eq_ignore_ascii_case("auto") { ContentVisibility::Auto }
+                else if val.eq_ignore_ascii_case("inherit") { parent_style.map_or(ContentVisibility::Visible, |p| p.content_visibility) }
+                else { ContentVisibility::Visible };
+        }
         "opacity" => {
-            if let Ok(op) = val.trim().parse::<f32>() {
-                style.opacity = op.clamp(0.0, 1.0);
+            if val.eq_ignore_ascii_case("inherit") {
+                style.opacity = parent_style.map_or(1., |p| p.opacity);
+            } else if let Some((n, percent)) = crate::opacity_value(val) {
+                style.opacity = (if percent { n / 100. } else { n }).clamp(0., 1.) as f32;
+            } else {
+                style.opacity = 1.;
             }
         }
         "border-width" => {

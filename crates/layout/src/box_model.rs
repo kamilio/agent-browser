@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, HashMap};
 use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
 
 use crate::flex_layout::{IntrinsicWidths, measure_intrinsic_widths, resolve_rows, wraps};
-use crate::style::{ComputedStyle, Display, FlexDirection, Position, compute_layout_styles};
+use crate::style::{ComputedStyle, ContentVisibility, Display, FlexDirection, Position, compute_layout_styles};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -53,6 +53,7 @@ pub struct LayoutTree {
     has_percentage_spacing: bool,
     stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     paint_order: Vec<NodeId>,
+    hit_order: Option<Vec<NodeId>>,
     scroll_sizes: BTreeMap<NodeId, (f32, f32)>,
     scroll_offsets: BTreeMap<NodeId, (f32, f32)>,
     // Each clipped descendant links directly to its nearest clipping ancestor.
@@ -89,6 +90,36 @@ struct LayoutPass {
     has_percentage_spacing: bool,
     columns: BTreeMap<NodeId, std::sync::Arc<grid::Columns>>,
     caption_heights: BTreeMap<NodeId, (f32, f32)>,
+}
+
+fn non_atomic_inline(
+    node: &agent_browser_dom::DocumentNode,
+    style: &ComputedStyle,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+) -> bool {
+    style.is_non_replaced_inline(&node.tag_name)
+        && !matches!(style.position, Position::Absolute | Position::Fixed)
+        && !style
+            .properties
+            .get("float")
+            .is_some_and(|v| matches!(v.as_str(), "left" | "right" | "inline-start" | "inline-end"))
+        && !node
+            .parent
+            .and_then(|p| styles.get(&p))
+            .is_some_and(|p| matches!(p.display, Display::Flex | Display::Grid))
+}
+
+fn can_skip_contents(
+    node: &agent_browser_dom::DocumentNode,
+    style: &ComputedStyle,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+) -> bool {
+    style.has_principal_box()
+        && !matches!(
+            style.display,
+            Display::Table | Display::TableRow | Display::TableCell
+        )
+        && !non_atomic_inline(node, style, styles)
 }
 
 fn shift_subtree(
@@ -264,7 +295,7 @@ impl LayoutTree {
         let mut scroll_parents = BTreeMap::new();
         let mut scroll_clips = BTreeMap::new();
         let mut viewport_fixed = Default::default();
-        let paint_order = stacking_paint_order(tree, root, &styles, &mut scroll_parents, &mut scroll_clips, &mut viewport_fixed);
+        let (paint_order, hit_order) = stacking_paint_order(tree, root, &styles, &mut scroll_parents, &mut scroll_clips, &mut viewport_fixed);
 
         Self {
             viewport_width,
@@ -272,6 +303,7 @@ impl LayoutTree {
             styles,
             boxes,
             paint_order,
+            hit_order,
             untranslated_boxes,
             scroll_sizes: BTreeMap::new(),
             scroll_offsets: BTreeMap::new(),
@@ -473,10 +505,7 @@ impl LayoutTree {
         if !node.is_html_element() || !s.has_principal_box() || !self.boxes.contains_key(&id) {
             return None;
         }
-        if s.is_non_replaced_inline(&node.tag_name)
-            && !matches!(s.position, Position::Absolute | Position::Fixed)
-            && !s.properties.get("float").is_some_and(|v| matches!(v.as_str(),"left"|"right"|"inline-start"|"inline-end"))
-            && !node.parent.and_then(|p| self.styles.get(&p)).is_some_and(|p| matches!(p.display, Display::Flex | Display::Grid)) {
+        if non_atomic_inline(node, s, &self.styles) {
             return None;
         }
         let r = self.grid_or_border_rect(id, self.untranslated_rect_of(id));
@@ -632,7 +661,7 @@ impl LayoutTree {
         scroll_x: f32,
         scroll_y: f32,
     ) -> impl Iterator<Item = NodeId> + '_ {
-        self.paint_order.iter().rev().copied().filter(move |id| {
+        self.hit_order.as_ref().unwrap_or(&self.paint_order).iter().rev().copied().filter(move |id| {
             let Some(rect) = self.boxes.get(id) else {
                 return false;
             };
@@ -657,7 +686,7 @@ impl LayoutTree {
                 && px < rect.right()
                 && py >= rect.y
                 && py < rect.bottom()
-                && style.is_visible()
+                && style.visibility == crate::style::Visibility::Visible
                 && !style.properties.get("pointer-events").is_some_and(|value| {
                     crate::parse_pointer_events(value) == Some(crate::PointerEventsStyle::None)
                 })
@@ -675,7 +704,7 @@ fn stacking_paint_order(
     scroll_parents: &mut BTreeMap<NodeId, NodeId>,
     scroll_clips: &mut BTreeMap<NodeId, scroll::ScrollClip>,
     viewport_fixed: &mut std::collections::BTreeSet<NodeId>,
-) -> Vec<NodeId> {
+) -> (Vec<NodeId>, Option<Vec<NodeId>>) {
     // Each stacking context orders only its own members. Descendant contexts
     // sit at one position in their parent and paint immediately after their box.
     struct Entry {
@@ -683,11 +712,14 @@ fn stacking_paint_order(
         order: usize,
         id: NodeId,
         children: Option<usize>,
+        transparent: bool,
+        visible: bool,
     }
     let mut contexts: Vec<Vec<Entry>> = vec![Vec::new()];
-    let mut pending = vec![(root, 0usize, None, None, false)];
+    let mut pending = vec![(root, 0usize, None, None, false, true)];
+    let mut has_transparent = false;
     let mut tree_order = 0usize;
-    while let Some((id, mut context, mut positioned_group, mut port, mut fixed)) = pending.pop() {
+    while let Some((id, mut context, mut positioned_group, mut port, mut fixed, mut visible)) = pending.pop() {
         let Ok(node) = tree.get(id) else { continue };
         let index = tree_order;
         tree_order += 1;
@@ -695,9 +727,8 @@ fn stacking_paint_order(
             let Some(style) = styles.get(&id) else {
                 continue;
             };
-            if !style.is_visible() {
-                continue;
-            }
+            if style.display == Display::None { continue; }
+            visible = style.visibility == crate::style::Visibility::Visible;
             if style.position == Position::Fixed || port.is_some() && style.position == Position::Absolute {
                 let cb = scroll::containing_block(tree, styles, id, style.position == Position::Fixed);
                 if style.position == Position::Fixed {
@@ -736,8 +767,9 @@ fn stacking_paint_order(
             if creates_context {
                 let z = if positioned_z { i64::from(z.unwrap()) } else { 0 };
                 let new = contexts.len();
+                has_transparent |= style.opacity == 0.;
                 contexts[context].push(Entry {
-                    level: if z < 0 { z } else { z + 1 }, order: index, id, children: Some(new),
+                    level: if z < 0 { z } else { z + 1 }, order: index, id, children: Some(new), transparent: style.opacity == 0., visible,
                 });
                 contexts.push(Vec::new());
                 context = new;
@@ -748,21 +780,25 @@ fn stacking_paint_order(
                 if style.position != Position::Static { positioned_group = Some(index); }
                 contexts[context].push(Entry {
                     level: i64::from(positioned_group.is_some()), order: positioned_group.unwrap_or(index),
-                    id, children: None,
+                    id, children: None, transparent: false, visible,
                 });
+            }
+            if style.content_visibility == ContentVisibility::Hidden && can_skip_contents(node, style, styles) {
+                if fixed { viewport_fixed.insert(id); }
+                continue;
             }
         } else if node.kind.is_text() {
             if let Some(parent) = port { scroll_parents.insert(id, parent); }
             if fixed { viewport_fixed.insert(id); }
             contexts[context].push(Entry {
                 level: i64::from(positioned_group.is_some()), order: positioned_group.unwrap_or(index),
-                id, children: None,
+                id, children: None, transparent: false, visible,
             });
             continue;
         }
         if fixed { viewport_fixed.insert(id); }
         for &child in node.children.iter().rev() {
-            pending.push((child, context, positioned_group, port, fixed));
+            pending.push((child, context, positioned_group, port, fixed, visible));
         }
     }
     for members in &mut contexts {
@@ -770,16 +806,21 @@ fn stacking_paint_order(
         members.sort_by_key(|e| (e.level, e.order));
     }
     let mut result = Vec::with_capacity(tree_order);
-    let mut stack = vec![contexts[0].iter()];
-    while let Some(members) = stack.last_mut() {
+    let mut hit = has_transparent.then(|| Vec::with_capacity(tree_order));
+    let mut stack = vec![(contexts[0].iter(), true)];
+    while let Some((members, paints)) = stack.last_mut() {
         if let Some(entry) = members.next() {
-            result.push(entry.id);
-            if let Some(child) = entry.children { stack.push(contexts[child].iter()); }
+            let paints = *paints && !entry.transparent;
+            if entry.visible {
+                if paints { result.push(entry.id); }
+                if let Some(hit) = &mut hit { hit.push(entry.id); }
+            }
+            if let Some(child) = entry.children { stack.push((contexts[child].iter(), paints)); }
         } else {
             stack.pop();
         }
     }
-    result
+    (result, hit)
 }
 
 fn item_alignment<'a>(child: Option<&'a ComputedStyle>, parent: &'a ComputedStyle) -> &'a str {
@@ -1066,10 +1107,7 @@ fn layout_node(
             let mut stretch_w = None;
             let mut stretch_h = None;
             if style.properties.has_stretch_size
-                && (!style.is_non_replaced_inline(&node.tag_name)
-                    || matches!(style.position, Position::Absolute | Position::Fixed)
-                    || style.properties.get("float").is_some_and(|v| v != "none")
-                    || node.parent.and_then(|p| styles.get(&p)).is_some_and(|p| matches!(p.display, Display::Flex | Display::Grid))) {
+                && !non_atomic_inline(node, style, styles) {
                 let has = |k| style.properties.get(k).is_some_and(|v| v.eq_ignore_ascii_case("stretch"));
                 let w = || (available_width - stretch_margins(tree, styles, node, style, false)).max(edges_w);
                 let h = || available_height.map(|h| (h - stretch_margins(tree, styles, node, style, true)).max(edges_h));

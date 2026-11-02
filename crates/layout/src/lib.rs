@@ -2343,6 +2343,8 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
             spacing_components(name, val).is_some(),
         "display" => Display::parse(val).is_some(),
         "visibility" => Visibility::parse(val).is_some(),
+        "opacity" => opacity_value(val).is_some(),
+        "content-visibility" => matches!(val, "visible" | "hidden" | "auto"),
         "flex-direction" => FlexDirection::parse(val).is_some(),
         "position" | "overflow" | "overflow-x" | "overflow-y" | "z-index" | "float" | "clear" => {
             parse_flow_declarations(canonical, val).is_some()
@@ -2386,6 +2388,7 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "clear",
     "color",
     "content",
+    "content-visibility",
     "cursor",
     "display",
     "flex-direction",
@@ -2884,6 +2887,15 @@ pub fn is_css_paint_property(property: &str) -> bool {
             | "background-clip"
             | "background-attachment"
     )
+}
+
+fn opacity_value(value: &str) -> Option<(f64, bool)> {
+    if let Some(percent) = value.strip_suffix('%') {
+        return Some((css_double(percent)?, true));
+    }
+    if !value.contains('(') { return Some((css_double(value)?, false)); }
+    let (n, power, angles) = evaluate_css_math_double(value, |s| Some((css_double(s.strip_suffix('%')?)?, 1)))?;
+    (angles == 0 && matches!(power, 0 | 1)).then_some((n, power == 1))
 }
 
 /// Validates and normalizes a CSS paint property value (`src/css-paint.ts` `parsePaintValue`).
