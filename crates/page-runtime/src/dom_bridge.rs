@@ -6598,9 +6598,9 @@ pub fn install_dom_bindings<'js>(
                         && let Some(px) = layout.resolved_css_dimension(tree, id, prop == "width") {
                         return Ok(Some(format!("{px}px")));
                     }
-                    if prop == "grid-template-columns"
-                        && let Some(columns) = layout.resolved_grid_columns(id) {
-                        return Ok(Some(columns));
+                    if matches!(prop.as_str(), "grid-template-columns" | "grid-template-rows")
+                        && let Some(tracks) = layout.resolved_grid_tracks(id, prop == "grid-template-rows") {
+                        return Ok(Some(tracks));
                     }
                     Ok(layout.style_of(id).map(|s| s.get_property_value(&prop)))
                 },

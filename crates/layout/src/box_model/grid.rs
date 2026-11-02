@@ -1,8 +1,7 @@
-//! Explicit column sizes for horizontal grids. Intrinsic and implicit tracks
-//! need item contributions and placement before their sizes can be resolved.
+//! Grid layout and track sizing shared with grid lanes.
 use super::{
-    BTreeMap, ComputedStyle, DocumentTree, HashMap, IntrinsicHeight, IntrinsicWidths, LayoutPass, NodeId,
-    Rect,
+    BTreeMap, ComputedStyle, DocumentTree, HashMap, IntrinsicHeight, IntrinsicWidths, LayoutPass,
+    NodeId, Rect,
 };
 use crate::{GRID_TRACK_MAX_TRACKS, GridResolvedTrack, GridTrackDefinition, resolve_grid_tracks};
 use std::fmt::Write;
@@ -10,59 +9,10 @@ use std::fmt::Write;
 #[derive(Clone, Debug)]
 pub(super) struct Columns {
     pub tracks: Vec<GridResolvedTrack>,
-    lines: Vec<(usize, std::sync::Arc<str>)>,
+    pub(super) lines: Vec<(usize, std::sync::Arc<str>)>,
 }
 
 impl Columns {
-    // Resolve definite lines and spans inside the explicit grid. Negative lines
-    // count back from its end, and a span counts tracks rather than gaps.
-    pub fn area(&self, style: &crate::ComputedStyle, cursor: usize) -> (usize, usize) {
-        let count = self.tracks.len();
-        let line = |s: &str| {
-            let n = s.parse::<i64>().ok()?;
-            let i = if n < 0 {
-                (count as i64 + 1).checked_add(n)?
-            } else {
-                n.checked_sub(1)?
-            };
-            usize::try_from(i).ok().filter(|&i| i <= count)
-        };
-        let span = |s: &str| {
-            s.strip_prefix("span ")?
-                .trim()
-                .parse::<usize>()
-                .ok()
-                .filter(|n| *n > 0)
-        };
-        let a = style
-            .properties
-            .get("grid-column-start")
-            .map_or("auto", String::as_str);
-        let b = style
-            .properties
-            .get("grid-column-end")
-            .map_or("auto", String::as_str);
-        if a == "auto" && b == "auto" {
-            return (cursor, cursor + 1);
-        }
-        let start = line(a);
-        let end = line(b);
-        if let (Some(x), Some(y)) = (start, end)
-            && x != y
-        {
-            return (x.min(y), x.max(y));
-        }
-        let start = start
-            .or_else(|| end.map(|i| i.saturating_sub(span(a).unwrap_or(1))))
-            .unwrap_or(cursor)
-            .min(count - 1);
-        let end = end
-            .filter(|&i| i > start)
-            .unwrap_or_else(|| start.saturating_add(span(b).or_else(|| span(a)).unwrap_or(1)))
-            .min(count);
-        (start, end)
-    }
-
     pub fn css_text(&self) -> String {
         let mut text = String::new();
         let mut lines = self.lines.iter().peekable();
@@ -85,16 +35,21 @@ impl Columns {
     }
 }
 
-pub(super) struct StretchItem {
+#[derive(Clone, Copy)]
+pub(super) struct RowItem {
     pub id: NodeId,
     pub origin: (f32, f32),
     pub natural: IntrinsicHeight,
     pub cached: bool,
+    pub stretch: bool,
+    pub move_only: bool,
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn stretch_row(
-    items: &mut Vec<StretchItem>,
+pub(super) fn finish_row(
+    items: &[RowItem],
+    parent: &ComputedStyle,
+    dy: f32,
     row_height: f32,
     tree: &DocumentTree,
     intrinsic: &HashMap<NodeId, IntrinsicWidths>,
@@ -103,21 +58,42 @@ pub(super) fn stretch_row(
     positioned: &mut Vec<NodeId>,
     pass: &mut LayoutPass,
 ) {
-    for StretchItem {
+    for &RowItem {
         id,
         origin,
         natural,
         cached,
-    } in items.drain(..)
+        stretch,
+        move_only,
+    } in items
     {
+        if move_only {
+            if dy != 0. {
+                super::shift_subtree(tree, id, 0., dy, boxes);
+            }
+            continue;
+        }
         let style = &styles[&id];
-        let height = style.clamp_height(
-            (row_height - style.layout_margin().vertical()).max(0.),
-            style.layout_padding().vertical() + style.border.vertical(),
-        );
+        let edges = style.layout_padding().vertical() + style.border.vertical();
+        let height = if stretch {
+            style.clamp_height(
+                (row_height - style.layout_margin().vertical()).max(0.),
+                edges,
+            )
+        } else if let Some(p) = style.height_pct {
+            style.clamp_height(style.outer_size(row_height * p / 100., edges), edges)
+        } else {
+            natural.height
+        };
+        let free = row_height - height - style.layout_margin().vertical();
+        let dy = dy + super::flex_cross_offset(Some(style), parent, free, false, false);
         // An unchanged border box still becomes a definite containing block
         // for percentage heights once the grid has sized its track.
-        if cached || height != natural.height || pass.percentage_height_ancestors.contains(&id) {
+        if cached
+            || height != natural.height
+            || (stretch || style.height_pct.is_some())
+                && pass.percentage_height_ancestors.contains(&id)
+        {
             if !cached && !tree.get(id).unwrap().children.is_empty() {
                 pass.intrinsic_heights.insert(id, natural);
             }
@@ -125,9 +101,9 @@ pub(super) fn stretch_row(
                 tree,
                 id,
                 origin.0,
-                origin.1,
+                origin.1 + dy,
                 natural.available,
-                None,
+                Some(row_height),
                 Some((natural.width, Some(height))),
                 intrinsic,
                 styles,
@@ -135,6 +111,8 @@ pub(super) fn stretch_row(
                 positioned,
                 pass,
             );
+        } else if dy != 0. {
+            super::shift_subtree(tree, id, 0., dy, boxes);
         }
     }
 }
@@ -214,6 +192,66 @@ pub(super) fn resolve(
     font: f32,
     viewport: (f32, f32),
 ) -> Option<Columns> {
+    let (definitions, lines, fit) = template_tracks(template, Some(width), gap, font, viewport)?;
+    if !fit.is_empty() {
+        return None;
+    }
+    let definitions: Vec<_> = definitions
+        .into_iter()
+        .map(|t| match (t.min, t.max) {
+            (Breadth::Length(a), Breadth::Length(b)) if a == b => {
+                Some(GridTrackDefinition::Fixed(a.into()))
+            }
+            (Breadth::Auto, Breadth::Flex(n)) => Some(GridTrackDefinition::Flex(n.into())),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    Some(Columns {
+        tracks: resolve_grid_tracks(&definitions, width.into(), gap.into()).ok()?,
+        lines,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Breadth {
+    Length(f32),
+    Auto,
+    Min,
+    Max,
+    Flex(f32),
+    Fit(f32),
+}
+#[derive(Clone, Copy)]
+pub(super) struct Track {
+    pub min: Breadth,
+    pub max: Breadth,
+}
+impl Track {
+    pub const AUTO: Self = Self {
+        min: Breadth::Auto,
+        max: Breadth::Auto,
+    };
+    pub fn definite(self) -> Option<f32> {
+        match (self.min, self.max) {
+            (Breadth::Length(a), Breadth::Length(b)) => Some(a.max(b)),
+            (_, Breadth::Length(b)) | (Breadth::Length(b), _) => Some(b),
+            _ => None,
+        }
+    }
+}
+
+pub(super) fn template_tracks(
+    template: &str,
+    space: Option<f32>,
+    gap: f32,
+    font: f32,
+    viewport: (f32, f32),
+) -> Option<(
+    Vec<Track>,
+    Vec<(usize, std::sync::Arc<str>)>,
+    std::ops::Range<usize>,
+)> {
+    let width = space.unwrap_or(0.);
     let mut tracks = Vec::new();
     let mut lines = Vec::new();
     let length = |value: &str| {
@@ -227,12 +265,64 @@ pub(super) fn resolve(
             crate::length_dimension(value, Some(width), font, 16., viewport)
         }
     };
+    let parse_track = |token: &str| {
+        let breadth = |v: &str| {
+            Some(match v.trim() {
+                "auto" => Breadth::Auto,
+                "min-content" => Breadth::Min,
+                "max-content" => Breadth::Max,
+                v if v.ends_with("fr") => {
+                    Breadth::Flex(crate::css_number(v.strip_suffix("fr")?).filter(|n| *n >= 0.)?)
+                }
+                v if space.is_none() && v.contains('%') => Breadth::Auto,
+                v => Breadth::Length(length(v).filter(|n| n.is_finite() && *n >= 0.)?),
+            })
+        };
+        if let Some(body) = token
+            .strip_prefix("minmax(")
+            .and_then(|v| v.strip_suffix(')'))
+        {
+            let (a, b) = body.split_once(',')?;
+            let min = breadth(a)?;
+            if matches!(min, Breadth::Flex(_)) {
+                return None;
+            }
+            return Some(Track {
+                min,
+                max: breadth(b)?,
+            });
+        }
+        if let Some(body) = token
+            .strip_prefix("fit-content(")
+            .and_then(|v| v.strip_suffix(')'))
+        {
+            let max = if space.is_none() && body.contains('%') {
+                Breadth::Max
+            } else {
+                Breadth::Fit(length(body.trim())?.max(0.))
+            };
+            return Some(Track {
+                min: Breadth::Auto,
+                max,
+            });
+        }
+        let max = breadth(token)?;
+        Some(Track {
+            min: if matches!(max, Breadth::Flex(_)) {
+                Breadth::Auto
+            } else {
+                max
+            },
+            max,
+        })
+    };
     fn append(
         mut text: &str,
-        length: &impl Fn(&str) -> Option<f32>,
+        parse: &impl Fn(&str) -> Option<Track>,
         repeat_allowed: bool,
-        tracks: &mut Vec<GridTrackDefinition>,
+        tracks: &mut Vec<Track>,
         lines: &mut Vec<(usize, std::sync::Arc<str>)>,
+        auto: &mut Option<(std::ops::Range<usize>, usize, usize, bool)>,
     ) -> Option<()> {
         let start = tracks.len();
         let mut after_names = false;
@@ -279,18 +369,35 @@ pub(super) fn resolve(
                     return None;
                 }
                 let (count, pattern) = body.split_once(',')?;
-                let count = count.trim().parse::<usize>().ok()?;
+                let repeat = count.trim();
+                let automatic = matches!(repeat, "auto-fill" | "auto-fit");
+                if automatic && auto.is_some() {
+                    return None;
+                }
+                let count = if automatic {
+                    1
+                } else {
+                    repeat.parse::<usize>().ok()?
+                };
                 if !(1..=GRID_TRACK_MAX_TRACKS).contains(&count) {
                     return None;
                 }
                 let first = tracks.len();
                 let first_line = lines.len();
-                append(pattern, length, false, tracks, lines)?;
+                append(pattern, parse, false, tracks, lines, auto)?;
                 let n = tracks.len() - first;
                 if first + count * n > GRID_TRACK_MAX_TRACKS {
                     return None;
                 }
                 let last_line = lines.len();
+                if automatic {
+                    *auto = Some((
+                        first..first + n,
+                        first_line,
+                        last_line,
+                        repeat == "auto-fit",
+                    ));
+                }
                 for k in 1..count {
                     tracks.extend_from_within(first..first + n);
                     for j in first_line..last_line {
@@ -302,11 +409,7 @@ pub(super) fn resolve(
                     return None;
                 }
                 let token = token.to_ascii_lowercase();
-                let track = if let Some(fr) = token.strip_suffix("fr") {
-                    GridTrackDefinition::Flex(crate::css_number(fr)? as f64)
-                } else {
-                    GridTrackDefinition::Fixed(length(&token)? as f64)
-                };
+                let track = parse(&token)?;
                 tracks.push(track);
             }
         }
@@ -315,9 +418,1072 @@ pub(super) fn resolve(
     if template.len() > 4096 {
         return None;
     }
-    append(template, &length, true, &mut tracks, &mut lines)?;
-    Some(Columns {
-        tracks: resolve_grid_tracks(&tracks, width.into(), gap.into()).ok()?,
-        lines,
-    })
+    let mut auto = None;
+    append(
+        template,
+        &parse_track,
+        true,
+        &mut tracks,
+        &mut lines,
+        &mut auto,
+    )?;
+    let mut fit = 0..0;
+    if let Some((range, first_line, last_line, collapse)) = auto {
+        let n = range.len();
+        let sizes = |t: &Track| t.definite().unwrap_or(0.);
+        let used = tracks.iter().map(sizes).sum::<f32>() + gap * (tracks.len() - 1) as f32;
+        // Floor repeated tracks at one CSS pixel to bound repetition of zero-sized tracks.
+        let step = tracks[range.clone()]
+            .iter()
+            .map(|t| sizes(t).max(1.) + gap)
+            .sum::<f32>();
+        let extra = space
+            .map_or(0, |s| ((s - used) / step).floor().max(0.) as usize)
+            .min((GRID_TRACK_MAX_TRACKS - tracks.len()) / n);
+        if collapse {
+            fit = range.start..range.end + extra * n;
+        }
+        if extra > 0 {
+            let pattern = tracks[range.clone()].to_vec();
+            tracks.splice(
+                range.end..range.end,
+                (0..extra).flat_map(|_| pattern.iter().copied()),
+            );
+            let names = lines[first_line..last_line].to_vec();
+            for (idx, _) in &mut lines[last_line..] {
+                *idx += extra * n;
+            }
+            lines.splice(
+                last_line..last_line,
+                (1..=extra).flat_map(|k| names.iter().map(move |(i, v)| (i + k * n, v.clone()))),
+            );
+        }
+    }
+    Some((tracks, lines, fit))
+}
+
+// Resolve track minima first. Distribute available space up to growth limits,
+// then size flexible tracks and stretch any remaining auto tracks.
+pub(super) fn size_tracks(
+    tracks: &[Track],
+    contributions: &[[f32; 3]],
+    collapsed: &[bool],
+    space: Option<f32>,
+    gap: f32,
+    align: &str,
+) -> Vec<GridResolvedTrack> {
+    let mut base = Vec::with_capacity(tracks.len());
+    let mut limits = Vec::with_capacity(tracks.len());
+    let mut flex = 0.;
+    for ((t, c), &empty) in tracks.iter().zip(contributions).zip(collapsed) {
+        if empty {
+            base.push(0.);
+            limits.push(0.);
+            continue;
+        }
+        let n = match t.min {
+            Breadth::Length(n) => n,
+            Breadth::Min => c[1],
+            Breadth::Max => c[2],
+            _ => c[0],
+        };
+        base.push(n);
+        let max = match t.max {
+            Breadth::Length(n) => n,
+            Breadth::Min => c[1],
+            Breadth::Fit(n) => n.min(c[2]),
+            Breadth::Flex(fr) => {
+                flex += fr;
+                n
+            }
+            _ => c[2],
+        };
+        limits.push(max.max(n));
+    }
+    let gaps = gap * (collapsed.iter().filter(|v| !**v).count().saturating_sub(1)) as f32;
+    if let Some(space) = space {
+        let mut free = (space - gaps - base.iter().sum::<f32>()).max(0.);
+        // Water-fill all growing tracks without iterating once per distinct limit.
+        let mut caps: Vec<_> = limits
+            .iter()
+            .zip(&base)
+            .map(|(max, min)| max - min)
+            .filter(|d| *d > 0.)
+            .collect();
+        caps.sort_unstable_by(f32::total_cmp);
+        let mut level = 0.;
+        for (i, &cap) in caps.iter().enumerate() {
+            let active = (caps.len() - i) as f32;
+            let used = free.min((cap - level) * active);
+            level += used / active;
+            free -= used;
+            if free <= 0. {
+                break;
+            }
+        }
+        for (n, limit) in base.iter_mut().zip(&limits) {
+            *n = (*n + level).min(*limit);
+        }
+        if free > 0. && flex > 0. {
+            let mut available = space - gaps;
+            let mut flexible = Vec::new();
+            for (i, t) in tracks.iter().enumerate() {
+                if let Breadth::Flex(fr) = t.max
+                    && !collapsed[i]
+                    && fr > 0.
+                {
+                    flexible.push((base[i] / fr, i, fr));
+                } else {
+                    available -= base[i];
+                }
+            }
+            flexible.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+            for (min_fr, i, fr) in flexible {
+                let unit = available / flex.max(1.);
+                if min_fr > unit {
+                    available -= base[i];
+                    flex -= fr;
+                } else {
+                    base[i] = fr * unit;
+                }
+            }
+            free = (space - gaps - base.iter().sum::<f32>()).max(0.);
+        }
+        if free > 0. && matches!(align, "stretch" | "normal") {
+            let autos = tracks
+                .iter()
+                .zip(collapsed)
+                .filter(|(t, e)| !**e && t.max == Breadth::Auto)
+                .count();
+            if autos > 0 {
+                for (i, t) in tracks.iter().enumerate() {
+                    if !collapsed[i] && t.max == Breadth::Auto {
+                        base[i] += free / autos as f32;
+                    }
+                }
+            }
+        }
+    } else {
+        let fraction = tracks
+            .iter()
+            .zip(contributions)
+            .filter_map(|(t, c)| {
+                if let Breadth::Flex(fr) = t.max {
+                    Some(c[2] / fr.max(1.))
+                } else {
+                    None
+                }
+            })
+            .fold(0., f32::max);
+        for (i, t) in tracks.iter().enumerate() {
+            base[i] = if let Breadth::Flex(fr) = t.max {
+                base[i].max(fr * fraction)
+            } else {
+                limits[i]
+            };
+        }
+    }
+    let free = space.map_or(0., |s| s - gaps - base.iter().sum::<f32>());
+    let active = collapsed.iter().filter(|v| !**v).count();
+    let (mut pos, spacing) = match align {
+        "center" => (free / 2., gap),
+        "end" | "flex-end" => (free, gap),
+        "space-between" if active > 1 && free > 0. => (0., gap + free / (active - 1) as f32),
+        "space-around" if active > 0 && free > 0. => {
+            (free / (2 * active) as f32, gap + free / active as f32)
+        }
+        "space-evenly" if free > 0. => {
+            (free / (active + 1) as f32, gap + free / (active + 1) as f32)
+        }
+        _ => (0., gap),
+    };
+    let mut seen = false;
+    base.into_iter()
+        .zip(collapsed)
+        .map(|(n, &empty)| {
+            if !empty && seen {
+                pos += spacing;
+            }
+            seen |= !empty;
+            let t = GridResolvedTrack {
+                offset: pos as f64,
+                size: n as f64,
+            };
+            pos += n;
+            t
+        })
+        .collect()
+}
+
+pub(super) fn resolve_rows(
+    s: &ComputedStyle,
+    height: Option<f32>,
+    rows: impl ExactSizeIterator<Item = f32> + Clone,
+    viewport: (f32, f32),
+) -> Columns {
+    let align = s
+        .properties
+        .get("align-content")
+        .map_or("normal", String::as_str);
+    let template = s
+        .properties
+        .get("grid-template-rows")
+        .filter(|v| v.as_str() != "none");
+    let implicit = s.properties.get("grid-auto-rows");
+    if template.is_none()
+        && implicit.is_none_or(|s| s == "auto")
+        && matches!(align, "normal" | "stretch")
+    {
+        let natural = rows.clone().sum::<f32>() + s.row_gap * rows.len().saturating_sub(1) as f32;
+        let share = (height.unwrap_or(natural) - natural).max(0.) / rows.len().max(1) as f32;
+        let mut offset = 0.;
+        let tracks = rows
+            .map(|natural| {
+                let size = natural + share;
+                let track = GridResolvedTrack {
+                    offset: offset as f64,
+                    size: size as f64,
+                };
+                offset += size + s.row_gap;
+                track
+            })
+            .collect();
+        return Columns {
+            tracks,
+            lines: Vec::new(),
+        };
+    }
+    let parse = |v: &String| template_tracks(v, height, s.row_gap, s.font_size, viewport);
+    let (mut defs, mut lines, fit) = template.and_then(parse).unwrap_or_default();
+    let count = defs.len().max(rows.len());
+    extend_implicit(
+        &mut defs,
+        &mut lines,
+        0,
+        count,
+        implicit,
+        height,
+        s.row_gap,
+        s.font_size,
+        viewport,
+    );
+    let mut contributions = vec![[0.; 3]; count];
+    let occupied = rows.len();
+    for (c, h) in contributions.iter_mut().zip(rows) {
+        *c = [h; 3];
+    }
+    let collapsed: Vec<_> = (0..count)
+        .map(|i| i >= occupied && fit.contains(&i))
+        .collect();
+    let tracks = size_tracks(&defs, &contributions, &collapsed, height, s.row_gap, align);
+    Columns { tracks, lines }
+}
+
+// Keep signed line positions until implicit tracks before line 1 are known.
+pub(super) fn placement(
+    s: Option<&ComputedStyle>,
+    rows: bool,
+    explicit: usize,
+) -> (Option<isize>, usize) {
+    let get = |name| {
+        s.and_then(|s| s.properties.get(name))
+            .map(String::as_str)
+            .unwrap_or("auto")
+    };
+    let (a, b) = if rows {
+        (get("grid-row-start"), get("grid-row-end"))
+    } else {
+        (get("grid-column-start"), get("grid-column-end"))
+    };
+    let bound = GRID_TRACK_MAX_TRACKS as isize;
+    let line = |v: &str| {
+        let n = v.parse::<isize>().ok()?.clamp(-bound, bound);
+        (n != 0).then_some(if n > 0 {
+            n - 1
+        } else {
+            explicit as isize + 1 + n
+        })
+    };
+    let span = |v: &str| {
+        v.strip_prefix("span ")?
+            .trim()
+            .parse::<usize>()
+            .ok()
+            .filter(|&n| n > 0)
+            .map(|n| n.min(GRID_TRACK_MAX_TRACKS))
+    };
+    let n = span(a).or_else(|| span(b)).unwrap_or(1);
+    match (line(a), line(b)) {
+        (Some(i), Some(j)) => (
+            Some(i.min(j)),
+            i.abs_diff(j).clamp(1, GRID_TRACK_MAX_TRACKS),
+        ),
+        (Some(i), None) => (Some(i), n),
+        (None, Some(j)) => (Some(j - n as isize), n),
+        _ => (None, n),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn extend_implicit(
+    tracks: &mut Vec<Track>,
+    lines: &mut [(usize, std::sync::Arc<str>)],
+    first: isize,
+    count: usize,
+    pattern: Option<&String>,
+    space: Option<f32>,
+    gap: f32,
+    font: f32,
+    viewport: (f32, f32),
+) {
+    let explicit = tracks.len();
+    if first == 0 && explicit == count {
+        return;
+    }
+    let implicit = pattern.and_then(|v| template_tracks(v, space, gap, font, viewport));
+    let def = |i: isize| {
+        implicit.as_ref().map_or(Track::AUTO, |p| {
+            p.0[i.rem_euclid(p.0.len() as isize) as usize]
+        })
+    };
+    *tracks = (0..count)
+        .map(|i| {
+            let i = i as isize + first;
+            if i < 0 {
+                def(i)
+            } else {
+                tracks
+                    .get(i as usize)
+                    .copied()
+                    .unwrap_or_else(|| def(i - explicit as isize))
+            }
+        })
+        .collect();
+    for (n, _) in lines {
+        *n += (-first) as usize;
+    }
+}
+
+// Place items before sizing intrinsic and implicit columns: unlike lanes, an
+// auto-placed item contributes only to the columns it actually occupies.
+pub(super) fn item_columns(
+    plan: Option<&super::grid_placement::Placement>,
+    children: &[NodeId],
+    s: &ComputedStyle,
+    width: f32,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    intrinsic: &HashMap<NodeId, IntrinsicWidths>,
+    viewport: (f32, f32),
+) -> Option<Columns> {
+    let template = s
+        .properties
+        .get("grid-template-columns")
+        .filter(|v| v.as_str() != "none");
+    let pattern = s.properties.get("grid-auto-columns");
+    let inflow = || {
+        children.iter().filter_map(|id| {
+            styles
+                .get(id)
+                .filter(|cs| {
+                    cs.display != super::Display::None
+                        && !matches!(
+                            cs.position,
+                            super::Position::Absolute | super::Position::Fixed
+                        )
+                })
+                .map(|cs| (*id, cs))
+        })
+    };
+    let (mut tracks, mut lines, fit) = if let Some(v) = template {
+        template_tracks(v, Some(width), s.column_gap, s.font_size, viewport)?
+    } else {
+        Default::default()
+    };
+    let first = plan.map_or(0, |p| p.first_column);
+    let count = plan.map_or_else(
+        || tracks.len().max(usize::from(inflow().next().is_some())),
+        |p| p.columns,
+    );
+    if count == 0 {
+        return None;
+    }
+    extend_implicit(
+        &mut tracks,
+        &mut lines,
+        first,
+        count,
+        pattern,
+        Some(width),
+        s.column_gap,
+        s.font_size,
+        viewport,
+    );
+    let mut contributions = vec![[0.; 3]; count];
+    let mut collapsed: Vec<_> = (0..count)
+        .map(|i| usize::try_from(i as isize + first).is_ok_and(|i| fit.contains(&i)))
+        .collect();
+    let mut cursor = 0;
+    let mut spans = Vec::new();
+    for (id, cs) in inflow() {
+        let (a, b) = plan.map_or_else(|| (cursor, cursor + 1), |p| p.areas[&id].column);
+        cursor = if b == count { 0 } else { b };
+        collapsed[a..b].fill(false);
+        let margin = cs.layout_margin().horizontal();
+        let widths = intrinsic[&id];
+        let min = if cs.width.is_some() {
+            widths.max
+        } else {
+            widths.min
+        };
+        let minimum =
+            if cs.width.is_none() && cs.properties.get("min-width").is_some_and(|v| v != "auto") {
+                cs.outer_size(
+                    cs.min_width,
+                    cs.layout_padding().horizontal() + cs.border.horizontal(),
+                )
+            } else {
+                min
+            };
+        let parts = [minimum + margin, min + margin, widths.max + margin];
+        if b - a == 1 {
+            for (v, n) in contributions[a].iter_mut().zip(parts) {
+                *v = f32::max(*v, n);
+            }
+        } else {
+            spans.push((a, b, parts));
+        }
+    }
+    distribute_spans(&mut contributions, &mut spans, &tracks, s.column_gap);
+    let align = s
+        .properties
+        .get("justify-content")
+        .map_or("normal", String::as_str);
+    let tracks = size_tracks(
+        &tracks,
+        &contributions,
+        &collapsed,
+        Some(width),
+        s.column_gap,
+        align,
+    );
+    Some(Columns { tracks, lines })
+}
+
+pub(super) fn distribute_spans(
+    contributions: &mut [[f32; 3]],
+    spans: &mut [(usize, usize, [f32; 3])],
+    tracks: &[Track],
+    gap: f32,
+) {
+    spans.sort_by_key(|(a, b, _)| b - a);
+    for &(a, b, parts) in spans.iter() {
+        for (k, n) in parts.into_iter().enumerate() {
+            let mut used = gap * (b - a - 1) as f32;
+            let mut growing = 0;
+            for i in a..b {
+                if let (Breadth::Length(min), Breadth::Length(max)) = (tracks[i].min, tracks[i].max)
+                {
+                    used += min.max(max);
+                } else {
+                    used += contributions[i][k];
+                    growing += 1;
+                }
+            }
+            if used < n && growing > 0 {
+                for i in a..b {
+                    if !matches!(
+                        (tracks[i].min, tracks[i].max),
+                        (Breadth::Length(_), Breadth::Length(_))
+                    ) {
+                        contributions[i][k] += (n - used) / growing as f32;
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn placed_rows(
+    style: &ComputedStyle,
+    height: Option<f32>,
+    plan: &super::grid_placement::Placement,
+    items: &[RowItem],
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    viewport: (f32, f32),
+) -> Columns {
+    let gap = style.row_gap;
+    let (mut defs, mut lines, fit) = style
+        .properties
+        .get("grid-template-rows")
+        .and_then(|v| template_tracks(v, height, gap, style.font_size, viewport))
+        .unwrap_or_default();
+    extend_implicit(
+        &mut defs,
+        &mut lines,
+        plan.first_row,
+        plan.rows,
+        style.properties.get("grid-auto-rows"),
+        height,
+        gap,
+        style.font_size,
+        viewport,
+    );
+    let mut collapsed: Vec<_> = (0..plan.rows)
+        .map(|i| usize::try_from(i as isize + plan.first_row).is_ok_and(|n| fit.contains(&n)))
+        .collect();
+    let mut contributions = vec![[0.; 3]; plan.rows];
+    let mut spans = Vec::new();
+    for item in items {
+        let (a, b) = plan.areas[&item.id].row;
+        let h = item.natural.height + styles[&item.id].layout_margin().vertical();
+        collapsed[a..b].fill(false);
+        if b - a == 1 {
+            contributions[a] = [f32::max(h, contributions[a][0]); 3];
+        } else {
+            spans.push((a, b, [h; 3]));
+        }
+    }
+    distribute_spans(&mut contributions, &mut spans, &defs, gap);
+    let align = style
+        .properties
+        .get("align-content")
+        .map_or("normal", String::as_str);
+    let tracks = size_tracks(&defs, &contributions, &collapsed, height, gap, align);
+    Columns { tracks, lines }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn layout(
+    tree: &DocumentTree,
+    node: &agent_browser_dom::DocumentNode,
+    style: &ComputedStyle,
+    inner_x: f32,
+    inner_y: f32,
+    inner_avail_w: f32,
+    content_height: Option<f32>,
+    is_rtl: bool,
+    intrinsic: &HashMap<NodeId, IntrinsicWidths>,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    boxes: &mut BTreeMap<NodeId, Rect>,
+    positioned_nodes: &mut Vec<NodeId>,
+    pass: &mut LayoutPass,
+) -> (f32, f32) {
+    use super::{Display, FlexDirection, Position, item_alignment, layout_node, shift_subtree};
+    let node_id = node.id;
+    let sizes = intrinsic[&node_id];
+    let padding = style.layout_padding();
+    let mut children_max_right = inner_x;
+    let mut children_max_bottom = inner_y;
+    let vertical = style.has_vertical_writing_mode();
+    let measuring = pass.measuring_item == Some(node_id);
+    let plan = (!vertical
+        && (sizes.placed_items
+            || style
+                .properties
+                .get("grid-auto-flow")
+                .is_some_and(|v| v.contains("column") || v.contains("dense"))))
+    .then(|| {
+        let count = |name, gap, space| {
+            style
+                .properties
+                .get(name)
+                .and_then(|v| template_tracks(v, space, gap, style.font_size, pass.viewport))
+                .map_or(0, |t| t.0.len())
+        };
+        super::grid_placement::place(
+            &node.children,
+            style,
+            [
+                count("grid-template-rows", style.row_gap, content_height),
+                count(
+                    "grid-template-columns",
+                    style.column_gap,
+                    Some(inner_avail_w),
+                ),
+            ],
+            styles,
+        )
+    });
+    let mut columns = style
+        .properties
+        .get("grid-template-columns")
+        .filter(|_| !vertical && plan.is_none())
+        .and_then(|raw| {
+            pass.tracks.resolve(
+                raw,
+                inner_avail_w,
+                style.column_gap,
+                style.font_size,
+                pass.viewport,
+            )
+        });
+    if columns.is_none()
+        && !vertical
+        && (plan.is_some()
+            || style.properties.get("grid-auto-columns").is_some()
+            || style
+                .properties
+                .get("grid-template-columns")
+                .is_some_and(|s| s != "none"))
+        && let Some(sized) = item_columns(
+            plan.as_ref(),
+            &node.children,
+            style,
+            inner_avail_w,
+            styles,
+            intrinsic,
+            pass.viewport,
+        )
+    {
+        columns = Some(std::sync::Arc::new(sized));
+    }
+    let cols = columns
+        .as_ref()
+        .map_or(style.grid_columns.max(1), |c| c.tracks.len());
+    let equal_width = ((inner_avail_w - style.column_gap * (cols - 1) as f32) / cols as f32)
+        .max(32.)
+        .max(sizes.grid_column_min);
+    let justify_items = style
+        .properties
+        .get("justify-items")
+        .map_or("normal", String::as_str);
+    let mut col_idx = 0usize;
+    let mut row_y = inner_y;
+    let mut row_h = 0.0f32;
+    let mut stretch = Vec::new();
+    let template = style
+        .properties
+        .get("grid-template-rows")
+        .filter(|v| v.as_str() != "none");
+    let implicit = style.properties.get("grid-auto-rows");
+    let deferred = !vertical
+        && (plan.is_some() || content_height.is_some() || template.is_some() || implicit.is_some());
+    // When all row contributions are definite, place each item and its subtree at
+    // the final row offset on the first layout. Percentage margins and padding
+    // must wait until column widths are applied below.
+    let prepared = (deferred && plan.is_none())
+        .then(|| {
+            let mut heights = Vec::new();
+            let mut col = 0;
+            let mut h = 0f32;
+            for child in &node.children {
+                let Some(cs) = styles.get(child) else {
+                    continue;
+                };
+                if cs.display == Display::None
+                    || matches!(cs.position, Position::Absolute | Position::Fixed)
+                {
+                    continue;
+                }
+                if cs.display == Display::Table
+                    || cs.properties.has_stretch_size
+                    || cs.has_percentage_spacing()
+                {
+                    return None;
+                }
+                let edges = cs.layout_padding().vertical() + cs.border.vertical();
+                let outer = cs.clamp_height(cs.outer_size(cs.height?, edges), edges);
+                h = h.max(outer + cs.layout_margin().vertical());
+                col += 1;
+                if col == cols {
+                    heights.push(h);
+                    h = 0.;
+                    col = 0;
+                }
+            }
+            if col != 0 {
+                heights.push(h);
+            }
+            Some(resolve_rows(
+                style,
+                content_height,
+                heights.iter().copied(),
+                pass.viewport,
+            ))
+        })
+        .flatten();
+    let mut row_idx = 0;
+    if let Some(first) = prepared.as_ref().and_then(|r| r.tracks.first()) {
+        row_y = inner_y + first.offset as f32;
+    }
+    let mut measured_rows = Vec::new();
+    for &child in &node.children {
+        let Some(cs) = styles.get(&child) else {
+            continue;
+        };
+        if cs.display == Display::None {
+            boxes.insert(child, Rect::default());
+            continue;
+        }
+        let is_oof = matches!(cs.position, Position::Absolute | Position::Fixed);
+        let (offset, area_width, cell_avail_w, next_col) = if let Some(c) = &columns {
+            let (start, end) = plan
+                .as_ref()
+                .and_then(|p| p.areas.get(&child))
+                .map_or((col_idx, col_idx + 1), |area| area.column);
+            let first = &c.tracks[start];
+            let last = &c.tracks[end - 1];
+            let width = (last.offset + last.size - first.offset) as f32;
+            (first.offset as f32, width, width, end)
+        } else {
+            (
+                col_idx as f32 * (equal_width + style.column_gap),
+                equal_width,
+                if cols >= 3 {
+                    equal_width.max(200.)
+                } else {
+                    equal_width
+                },
+                col_idx + 1,
+            )
+        };
+        let cell_x = if is_oof {
+            inner_x - padding.left
+        } else if !vertical && is_rtl {
+            inner_x + inner_avail_w - offset - area_width
+        } else {
+            inner_x + offset
+        };
+        if pass.has_percentage_spacing
+            && !vertical
+            && !is_oof
+            && cs.has_percentage_spacing()
+            && cs.has_principal_box()
+        {
+            cs.resolve_percentage_spacing(area_width, pass.viewport);
+        }
+        let margins = cs.layout_margin();
+        let align = cs
+            .properties
+            .get("justify-self")
+            .filter(|v| *v != "auto")
+            .map_or(justify_items, String::as_str);
+        let safe = align.starts_with("safe ");
+        let align = align
+            .trim_start_matches("unsafe ")
+            .trim_start_matches("safe ");
+        let auto_width = !is_oof && !vertical && cs.width.is_none() && cs.width_pct.is_none();
+        let room = (cell_avail_w - margins.horizontal()).max(0.);
+        let assigned = if auto_width && !matches!(align, "normal" | "stretch" | "legacy") {
+            Some((intrinsic[&child].shrink_to_fit(room), None))
+        } else if auto_width
+            && matches!(cs.display, Display::Inline | Display::InlineBlock)
+            && !cs.auto_margins[1]
+            && !cs.auto_margins[3]
+            && (align == "stretch"
+                || !matches!(
+                    tree.get(child).unwrap().tag_name.as_str(),
+                    "img"
+                        | "canvas"
+                        | "video"
+                        | "audio"
+                        | "iframe"
+                        | "input"
+                        | "object"
+                        | "embed"
+                        | "svg"
+                ))
+        {
+            // An in-flow inline grid item is blockified. Its automatic
+            // width fills the track under normal/stretch alignment.
+            let edges = cs.layout_padding().horizontal() + cs.border.horizontal();
+            let w = room
+                .min(
+                    cs.max_width
+                        .map_or(f32::INFINITY, |v| cs.outer_size(v, edges)),
+                )
+                .max(cs.outer_size(cs.min_width, edges));
+            Some((w, None))
+        } else {
+            None
+        };
+        let stretchable = !is_oof
+            && !vertical
+            && cs.height.is_none()
+            && cs.height_pct.is_none()
+            && !cs.auto_margins[0]
+            && !cs.auto_margins[2]
+            && cs.properties.get("height").is_none_or(|v| v == "auto")
+            && match item_alignment(Some(cs), style) {
+                "stretch" => true,
+                "normal" => !matches!(
+                    tree.get(child).unwrap().tag_name.as_str(),
+                    "img" | "canvas" | "video" | "iframe" | "svg" | "object" | "embed"
+                ),
+                _ => false,
+            };
+        let nested = stretchable
+            && (cs.display == Display::Grid && !cs.has_vertical_writing_mode()
+                || cs.display == Display::Flex
+                    && (cs.flex_direction == FlexDirection::Row) != cs.has_vertical_writing_mode());
+        let cached = pass
+            .intrinsic_heights
+            .get(&child)
+            .filter(|m| m.available == cell_avail_w)
+            .copied();
+        let (mut child_rect, content) = if let Some(m) = cached {
+            let relative = cs.position == Position::Relative;
+            let dx = margins.left + if relative { cs.left.unwrap_or(0.) } else { 0. };
+            let dy = margins.top + if relative { cs.top.unwrap_or(0.) } else { 0. };
+            (
+                Rect {
+                    x: cell_x + dx,
+                    y: row_y + dy,
+                    width: m.width,
+                    height: m.height,
+                },
+                m.content,
+            )
+        } else if measuring
+            && !is_oof
+            && cs.display != Display::Table
+            && let Some(h) = cs.height
+        {
+            // The width is already assigned to the measured grid.
+            // Only this item's outer height can affect its row.
+            let edges = cs.layout_padding().vertical() + cs.border.vertical();
+            (
+                Rect {
+                    height: cs.clamp_height(cs.outer_size(h, edges), edges),
+                    ..Rect::default()
+                },
+                0.,
+            )
+        } else {
+            let previous = pass.measuring_item;
+            if nested {
+                pass.measuring_item = Some(child);
+            }
+            let measured = layout_node(
+                tree,
+                child,
+                cell_x,
+                if is_oof { inner_y - padding.top } else { row_y },
+                cell_avail_w,
+                None,
+                assigned,
+                intrinsic,
+                styles,
+                boxes,
+                positioned_nodes,
+                pass,
+            );
+            pass.measuring_item = previous;
+            measured
+        };
+        if !is_oof {
+            let mut origin_x = cell_x;
+            if !measuring && !vertical && (is_rtl || align != "normal" || cs.auto_margins[3]) {
+                let dx = justify_offset(
+                    cs,
+                    area_width - margins.horizontal() - child_rect.width,
+                    align,
+                    safe,
+                    is_rtl,
+                );
+                if dx != 0. {
+                    if cached.is_none() {
+                        shift_subtree(tree, child, dx, 0., boxes);
+                    }
+                    origin_x += dx;
+                    child_rect.x += dx;
+                }
+            }
+            let align_row = !vertical
+                && (cs.auto_margins[0]
+                    || cs.auto_margins[2]
+                    || !matches!(
+                        item_alignment(Some(cs), style),
+                        "normal" | "stretch" | "start"
+                    ));
+            if stretchable
+                || deferred && prepared.is_none()
+                || align_row
+                || cs.height_pct.is_some() && !vertical
+            {
+                let natural = IntrinsicHeight {
+                    available: cell_avail_w,
+                    width: child_rect.width,
+                    height: child_rect.height,
+                    content,
+                };
+                if stretchable && (measuring || nested) && cached.is_none() {
+                    pass.intrinsic_heights.insert(child, natural);
+                }
+                if !measuring || plan.is_some() {
+                    stretch.push(RowItem {
+                        id: child,
+                        origin: (origin_x, row_y),
+                        stretch: stretchable,
+                        move_only: !stretchable
+                            && !align_row
+                            && cs.height_pct.is_none()
+                            && cached.is_none(),
+                        cached: cached.is_some() || nested,
+                        natural,
+                    });
+                }
+            }
+            let outer_height = child_rect.height + margins.vertical();
+            row_h = row_h.max(outer_height);
+            children_max_right = children_max_right.max(child_rect.right());
+            children_max_bottom = children_max_bottom.max(row_y + outer_height);
+            col_idx = next_col;
+            if plan.is_some() {
+                col_idx = 0;
+            } else if col_idx >= cols {
+                col_idx = 0;
+                if let Some(rows) = &prepared {
+                    if !stretch.is_empty() {
+                        finish_row(
+                            &stretch,
+                            style,
+                            0.,
+                            rows.tracks[row_idx].size as f32,
+                            tree,
+                            intrinsic,
+                            styles,
+                            boxes,
+                            positioned_nodes,
+                            pass,
+                        );
+                        stretch.clear();
+                    }
+                    row_idx += 1;
+                    if let Some(next) = rows.tracks.get(row_idx) {
+                        row_y = inner_y + next.offset as f32;
+                    }
+                } else if deferred {
+                    measured_rows.push((row_h, stretch.len()));
+                } else {
+                    finish_row(
+                        &stretch,
+                        style,
+                        0.,
+                        row_h,
+                        tree,
+                        intrinsic,
+                        styles,
+                        boxes,
+                        positioned_nodes,
+                        pass,
+                    );
+                    stretch.clear();
+                }
+                if prepared.is_none() {
+                    row_y += row_h + style.row_gap;
+                }
+                row_h = 0.0;
+            }
+        }
+    }
+    if let Some(plan) = &plan {
+        let rows = placed_rows(style, content_height, plan, &stretch, styles, pass.viewport);
+        if !measuring {
+            for item in &stretch {
+                let (a, b) = plan.areas[&item.id].row;
+                let top = rows.tracks[a].offset;
+                let last = &rows.tracks[b - 1];
+                finish_row(
+                    std::slice::from_ref(item),
+                    style,
+                    top as f32,
+                    (last.offset + last.size - top) as f32,
+                    tree,
+                    intrinsic,
+                    styles,
+                    boxes,
+                    positioned_nodes,
+                    pass,
+                );
+            }
+        }
+        children_max_bottom = inner_y
+            + rows
+                .tracks
+                .last()
+                .map_or(0., |t| (t.offset + t.size) as f32);
+        if rows.tracks.is_empty() {
+            pass.rows.remove(&node_id);
+        } else {
+            pass.rows.insert(node_id, rows);
+        }
+    } else if let Some(rows) = prepared {
+        if col_idx != 0 && !stretch.is_empty() {
+            finish_row(
+                &stretch,
+                style,
+                0.,
+                rows.tracks[row_idx].size as f32,
+                tree,
+                intrinsic,
+                styles,
+                boxes,
+                positioned_nodes,
+                pass,
+            );
+        }
+        if let Some(last) = rows.tracks.last() {
+            children_max_bottom = inner_y + (last.offset + last.size) as f32;
+            pass.rows.insert(node_id, rows);
+        } else {
+            pass.rows.remove(&node_id);
+        }
+    } else if deferred {
+        if col_idx != 0 {
+            measured_rows.push((row_h, stretch.len()));
+        }
+        let rows = resolve_rows(
+            style,
+            content_height,
+            measured_rows.iter().map(|r| r.0),
+            pass.viewport,
+        );
+        let mut first = 0;
+        let mut natural_y = 0.;
+        children_max_bottom = inner_y;
+        for (t, (natural, end)) in rows.tracks.iter().zip(measured_rows) {
+            let dy = t.offset as f32 - natural_y;
+            finish_row(
+                &stretch[first..end],
+                style,
+                dy,
+                t.size as f32,
+                tree,
+                intrinsic,
+                styles,
+                boxes,
+                positioned_nodes,
+                pass,
+            );
+            first = end;
+            natural_y += natural + style.row_gap;
+        }
+        if let Some(last) = rows.tracks.last() {
+            children_max_bottom += (last.offset + last.size) as f32;
+            pass.rows.insert(node_id, rows);
+        } else {
+            pass.rows.remove(&node_id);
+        }
+    } else {
+        finish_row(
+            &stretch,
+            style,
+            0.,
+            row_h,
+            tree,
+            intrinsic,
+            styles,
+            boxes,
+            positioned_nodes,
+            pass,
+        );
+        pass.rows.remove(&node_id);
+    }
+    if let Some(columns) = columns {
+        pass.columns.insert(node_id, columns);
+    } else {
+        pass.columns.remove(&node_id);
+    }
+    (children_max_right, children_max_bottom)
 }

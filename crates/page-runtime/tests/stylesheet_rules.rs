@@ -275,10 +275,16 @@ fn grid_column_sizes_drive_offsets_spacing_and_resolved_style() {
         grid.style.gridTemplateColumns = '50px 10px 30px';
         check(last.offsetLeft, 100);
         grid.style.gridTemplateColumns = '25vw';
+        // With one explicit track, -3 places the start before line 1.
+        // Its leading auto track takes the space left after the 10px gap.
+        __setViewportSize(800, 600);
+        check(style.gridTemplateColumns, '0px 200px'); check(second.offsetLeft, 10);
+        __setViewportSize(400, 600);
+        check(style.gridTemplateColumns, '100px 100px'); check(second.offsetLeft, 110);
+        last.style.gridColumn = 'auto';
+        check(style.gridTemplateColumns, '100px');
         __setViewportSize(800, 600);
         check(style.gridTemplateColumns, '200px');
-        __setViewportSize(400, 600);
-        check(style.gridTemplateColumns, '100px');
     "#, "used-grid-columns.js", Duration::from_secs(2)).unwrap();
 }
 

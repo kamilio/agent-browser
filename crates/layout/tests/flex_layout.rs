@@ -536,3 +536,112 @@ fn floats_after_inline_content_move_only_the_current_line() {
         [(20., 0.), (0., 0.), (50., 0.), (105., 0.), (20., 10.)]
     );
 }
+
+#[test]
+fn auto_grid_rows_share_remaining_height_after_margins_and_gaps() {
+    let tree = parse_html_document(r#"<style>
+        body{margin:0} main{display:grid;height:150px;row-gap:10px}
+        #a{margin:5px} #a>div{height:20px} #b>div{height:30px} #c{height:50%}
+        </style><main><div id=a><div></div></div><div id=b><div id=inside></div></div><div id=c></div></main>"#, "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 200., 200.);
+    // 70px left after the three natural sizes (30, 30, 0) and two gaps.
+    let share = 70. / 3.;
+    let near = |v: f32, expected: f32| assert!((v - expected).abs() < 0.001, "{v} != {expected}");
+    near(rect(&tree, &layout, "a").height, 20. + share);
+    near(rect(&tree, &layout, "b").y, 40. + share);
+    near(rect(&tree, &layout, "inside").y, 40. + share);
+    near(rect(&tree, &layout, "c").y, 80. + 2. * share);
+    near(rect(&tree, &layout, "c").height, share / 2.);
+}
+
+#[test]
+fn grid_fixed_and_flexible_rows_resolve_percent_children_against_their_area() {
+    let tree = parse_html_document(
+        r#"<style>
+        body{margin:0} main{display:grid;height:200px;grid-template-rows:50px 1fr 2fr;row-gap:15px}
+        main>div{height:50%}
+        </style><main><div id=a></div><div id=b></div><div id=c></div></main>"#,
+        "about:blank",
+        None,
+    )
+    .unwrap();
+    let layout = LayoutTree::compute(&tree, 200., 300.);
+    for (id, y, h) in [("a", 0., 25.), ("b", 65., 20.), ("c", 120., 40.)] {
+        let r = rect(&tree, &layout, id);
+        assert_eq!((r.y, r.height), (y, h), "{id}");
+    }
+}
+
+#[test]
+fn reversed_grid_lanes_reserve_an_auto_fit_span_at_the_last_tracks() {
+    let tree = parse_html_document(r#"<style>
+        body{margin:0} main{display:grid-lanes;width:200px;grid-template-columns:repeat(auto-fit,40px);
+        grid-lanes-direction:column track-reverse;fit-tolerance:infinite}
+        #fixed{grid-column:5;height:10px} #wide{grid-column:span 2;height:20px}
+        </style><main id=grid><div id=fixed></div><div id=wide></div></main>"#, "about:blank", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 300., 200.);
+    let grid = DocumentQueries::get_element_by_id(&tree, tree.root(), "grid")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        layout.resolved_grid_columns(grid).as_deref(),
+        Some("0px 0px 40px 40px 40px")
+    );
+    let r = rect(&tree, &layout, "wide");
+    assert_eq!((r.x, r.y, r.width, r.height), (0., 0., 80., 20.));
+}
+
+#[test]
+fn explicit_lines_extend_implicit_columns_and_wrap_the_auto_cursor() {
+    let tree = parse_html_document(r#"<style>
+        body{margin:0} main{display:grid;width:180px;grid-template-columns:20px;gap:10px}
+        main>div{height:20px} #a{grid-column:2;width:40px;margin:0 5px}
+        #b{grid-column:3;width:20px} #d{grid-column:2 / span 2}
+        </style><main id=g><div id=a></div><div id=b></div><div id=c></div><div id=d></div></main>"#,"about:blank",None).unwrap();
+    let layout = LayoutTree::compute(&tree, 300., 200.);
+    let id = DocumentQueries::get_element_by_id(&tree, tree.root(), "g")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        layout.resolved_grid_columns(id).as_deref(),
+        Some("20px 85px 55px")
+    );
+    for (id, x, y, w) in [
+        ("a", 35., 0., 40.),
+        ("b", 125., 0., 20.),
+        ("c", 0., 30., 20.),
+        ("d", 30., 30., 150.),
+    ] {
+        let r = rect(&tree, &layout, id);
+        assert_eq!((r.x, r.y, r.width), (x, y, w), "{id}");
+    }
+}
+
+#[test]
+fn grid_auto_placement_skips_spanning_items_and_reserved_rows() {
+    let tree=parse_html_document(r#"<style>body{margin:0} main{display:grid;grid-template:repeat(3,30px) / repeat(3,40px);gap:5px}
+    #b{grid-area:1 / 1 / 3 / 3} #c{grid-column:2} #d{grid-row:3} #half{height:50%}</style>
+    <main><div id=a></div><div id=b><div id=half></div></div><div id=c></div><div id=d></div></main>"#,"about:blank",None).unwrap();
+    let layout = LayoutTree::compute(&tree, 300., 200.);
+    for (id, x, y, w, h) in [
+        ("a", 90., 0., 40., 30.),
+        ("b", 0., 0., 85., 65.),
+        ("half", 0., 0., 85., 32.5),
+        ("c", 45., 70., 40., 30.),
+        ("d", 0., 70., 40., 30.),
+    ] {
+        let r = rect(&tree, &layout, id);
+        assert_eq!((r.x, r.y, r.width, r.height), (x, y, w, h), "{id}");
+    }
+}
+
+#[test]
+fn grid_column_flow_extends_columns_after_filling_explicit_rows() {
+    let tree=parse_html_document(r#"<style>body{margin:0}main{display:grid;grid-template-rows:20px 40px;grid-auto-flow:column;grid-auto-columns:30px;gap:5px}</style>
+    <main><div></div><div id=b></div><div id=c></div></main>"#,"about:blank",None).unwrap();
+    let layout = LayoutTree::compute(&tree, 300., 200.);
+    for (id, x, y, h) in [("b", 0., 25., 40.), ("c", 35., 0., 20.)] {
+        let r = rect(&tree, &layout, id);
+        assert_eq!((r.x, r.y, r.width, r.height), (x, y, 30., h), "{id}");
+    }
+}

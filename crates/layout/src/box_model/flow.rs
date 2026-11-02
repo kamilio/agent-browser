@@ -51,6 +51,8 @@ pub(super) fn flow_root(style: &ComputedStyle) -> bool {
         style.display,
         Display::Flex
             | Display::Grid
+            | Display::GridLanes
+            | Display::InlineGridLanes
             | Display::Table
             | Display::InlineBlock
             | Display::TableCell
@@ -230,7 +232,7 @@ pub(super) fn layout(
                 Some(NodeKind::Element) => child_style.is_some_and(|s| {
                     matches!(
                         s.display,
-                        Display::Inline | Display::InlineBlock | Display::TableCell
+                        Display::Inline | Display::InlineBlock | Display::InlineGridLanes | Display::TableCell
                     )
                 }),
                 _ => false,
@@ -490,7 +492,7 @@ pub(super) fn layout(
             tree.get(p).is_ok_and(|n| n.kind == NodeKind::Document)
                 || styles
                     .get(&p)
-                    .is_some_and(|s| matches!(s.display, Display::Grid | Display::Flex))
+                    .is_some_and(|s| matches!(s.display, Display::Grid | Display::Flex | Display::GridLanes | Display::InlineGridLanes))
         }) || flow_root(style)
             || matches!(style.position, Position::Absolute | Position::Fixed)
             || style

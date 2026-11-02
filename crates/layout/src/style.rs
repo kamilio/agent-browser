@@ -74,6 +74,8 @@ pub enum Display {
     InlineBlock,
     Flex,
     Grid,
+    GridLanes,
+    InlineGridLanes,
     Table,
     TableCaption,
     TableRow,
@@ -89,6 +91,8 @@ impl Display {
             "inline-block" => Some(Self::InlineBlock),
             "flex" | "inline-flex" => Some(Self::Flex),
             "grid" | "inline-grid" => Some(Self::Grid),
+            "grid-lanes" | "block grid-lanes" | "grid-lanes block" => Some(Self::GridLanes),
+            "inline-grid-lanes" | "inline grid-lanes" | "grid-lanes inline" => Some(Self::InlineGridLanes),
             "table" => Some(Self::Table),
             "table-caption" => Some(Self::TableCaption),
             "table-row" => Some(Self::TableRow),
@@ -534,6 +538,8 @@ impl ComputedStyle {
                 Display::InlineBlock => "inline-block".to_owned(),
                 Display::Flex => "flex".to_owned(),
                 Display::Grid => "grid".to_owned(),
+                Display::GridLanes => "grid-lanes".to_owned(),
+                Display::InlineGridLanes => "inline-grid-lanes".to_owned(),
                 Display::Table => "table".to_owned(),
                 Display::TableCaption => "table-caption".to_owned(),
                 Display::TableRow => "table-row".to_owned(),
@@ -618,7 +624,8 @@ impl ComputedStyle {
             "accent-color" | "cursor" | "min-width" | "min-height" | "z-index" | "pointer-events"
             | "top" | "right" | "bottom" | "left" | "text-underline-offset" => "auto".into(),
             "caret-color" | "outline-color" => self.color.clone(),
-            "background-image" | "grid-template-columns" | "text-transform" => "none".into(),
+            "grid-lanes-direction" | "fit-tolerance" => "normal".into(),
+            "background-image" | "grid-template-rows" | "grid-template-columns" | "text-transform" => "none".into(),
             "align-items" | "content" | "justify-content" | "line-height" | "overflow-wrap" => "normal".into(),
             "word-spacing" | "text-indent" => "0px".into(),
             "border-collapse" => "separate".into(),
@@ -1342,6 +1349,25 @@ fn strip_css_comments(css: &str) -> std::borrow::Cow<'_, str> {
     out.into()
 }
 
+pub(crate) fn lane_direction(value: &str) -> Option<(&str, bool, bool)> {
+    let mut words = value.split_ascii_whitespace();
+    let axis = words.next()?;
+    let (mut fill, mut track) = (false, false);
+    match axis {
+        "normal" if words.next().is_none() => return Some((axis, false, false)),
+        "row" | "column" => {}
+        _ => return None,
+    }
+    for word in words {
+        match word {
+            "fill-reverse" if !fill => fill = true,
+            "track-reverse" if !track => track = true,
+            _ => return None,
+        }
+    }
+    Some((axis, fill, track))
+}
+
 pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
     let decl_text = strip_css_comments(decl_text);
     let mut out = Vec::new();
@@ -1368,12 +1394,19 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
         };
         if !prop.is_empty() {
             let raw = raw_val.trim();
-            let value = if matches!(prop.as_str(), "opacity" | "content-visibility") {
+            let value = if matches!(prop.as_str(), "opacity" | "content-visibility" | "grid-lanes-direction" | "fit-tolerance") {
                 let lower = ascii_lowercase(raw);
                 if lower.contains("var(") {
                     raw.to_owned()
                 } else if matches!(lower.as_ref(), "inherit" | "unset" | "initial" | "revert" | "revert-layer") {
                     lower.into_owned()
+                } else if prop == "grid-lanes-direction" {
+                    if lane_direction(&lower).is_none() { return; }
+                    lower.split_ascii_whitespace().collect::<Vec<_>>().join(" ")
+                } else if prop == "fit-tolerance" {
+                    if matches!(lower.as_ref(), "normal" | "infinite") { lower.into_owned() }
+                    else if let Some(mut v) = crate::spacing_components("padding-top", &lower) { v.remove(0) }
+                    else { return; }
                 } else if prop == "opacity" {
                     let Some((n, percent)) = crate::opacity_value(raw) else { return; };
                     if raw.contains('(') {
@@ -1741,6 +1774,7 @@ fn cascade_declarations(
 
     let mut background = None;
     let mut intrinsic_mask = 0u8;
+    let mut fit_tolerance = false;
     let mut spacing_mask = 0u8;
     let mut spacing = |style: &mut ComputedStyle, key: &'static str, value: &str| {
         let (base, names) = if key.starts_with("padding-") { (4, PADDINGS) } else { (0, MARGINS) };
@@ -1761,6 +1795,27 @@ fn cascade_declarations(
             return;
         }
         if !important && important_props.contains(prop) {
+            return;
+        }
+        if prop == "grid-lanes-direction" || prop == "fit-tolerance" {
+            let substituted;
+            let value = if val.contains("var(") {
+                substituted = resolve_css_variables(val, style.properties.custom());
+                substituted.trim()
+            } else { val };
+            let lower = ascii_lowercase(value);
+            let computed = match lower.as_ref() {
+                "inherit" => parent_style.map_or_else(|| "normal".into(), |p| p.get_property_value(prop)),
+                "initial" | "unset" | "revert" | "revert-layer" => "normal".into(),
+                v if prop == "grid-lanes-direction" => {
+                    let Some((axis,fill,track)) = lane_direction(v) else { return; };
+                    format!("{axis}{}{}", if fill { " fill-reverse" } else { "" }, if track { " track-reverse" } else { "" })
+                }
+                v => v.to_owned(),
+            };
+            if important { important_props.insert(prop); }
+            fit_tolerance |= prop == "fit-tolerance";
+            style.properties.insert(prop.into(), computed);
             return;
         }
         if let Some(axis) = prop.strip_prefix("contain-intrinsic-") {
@@ -1955,6 +2010,10 @@ fn cascade_declarations(
         cascade(style, prop.as_str(), val.as_str(), *important);
     }
 
+    if fit_tolerance && let Some(value) = style.properties.get("fit-tolerance")
+        && !value.contains('%') && let Some(px) = parse_px_with_viewport(value, style.font_size, viewport_w, viewport_h) {
+        style.properties.insert("fit-tolerance".into(), format!("{}px", px.max(0.)));
+    }
     let force_auto = style.content_visibility == ContentVisibility::Auto;
     if force_auto { intrinsic_mask = 3; }
     while intrinsic_mask != 0 {
@@ -2303,6 +2362,7 @@ fn apply_declaration_with_viewport(
     if matches!(prop, "contain" | "container-type") { style.properties.size_containment = true; }
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {
+        "grid-column-start" | "grid-column-end" | "grid-row-start" | "grid-row-end" => { style.properties.grid_placement = true; }
         "display" => {
             if let Some(d) = Display::parse(val) {
                 style.display = d;

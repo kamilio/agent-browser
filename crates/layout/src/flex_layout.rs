@@ -68,6 +68,7 @@ pub(crate) struct IntrinsicWidths {
     pub(crate) ratio: Option<AspectRatio>,
     pub(crate) control_width: f32,
     pub(crate) grid_column_min: f32,
+    pub(crate) placed_items: bool,
 }
 
 impl IntrinsicWidths {
@@ -236,6 +237,7 @@ pub(crate) fn measure_intrinsic_widths(
                 {
                     contribution.min = contribution.max;
                 }
+                size.placed_items |= cs.is_some_and(|c| c.properties.grid_placement);
                 let margin = cs.map_or(0.0, |s| s.margin.horizontal());
                 // The implicit auto track can exceed its container. Stretch
                 // bounds resolve against the finished track, not during this pass.
