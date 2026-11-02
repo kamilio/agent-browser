@@ -145,12 +145,20 @@
     function fontRules() {
         return fontInterfaces ??= host.fontRuleFactory()(host, CSSRule, data, updateField);
     }
-    for (const name of ['CSSFontFaceRule','CSSFontFaceDescriptors']) {
+    let loadingInterfaces;
+    function fontLoading() {
+        return loadingInterfaces ??= host.fontLoadingFactory()(host);
+    }
+    for (const name of ['CSSFontFaceRule','CSSFontFaceDescriptors','FontFace','FontFaceSet','FontFaceSetLoadEvent']) {
         Object.defineProperty(globalThis, name, {configurable:true,
-            get() { return fontRules()[name]; },
+            get() { return (name.startsWith('CSS') ? fontRules() : fontLoading())[name]; },
             set(value) { Object.defineProperty(globalThis, name, {value, configurable:true, writable:true}); }
         });
     }
+    host.registerFontUpdate(() => fontLoading().updateDocument(document));
+    Object.defineProperty(Document.prototype, 'fonts', {configurable:true, enumerable:true,
+        get() { return fontLoading().documentFonts(this); }
+    });
     class CSSGroupingRule extends CSSRule {
         get cssRules() { return ruleList(this); }
         insertRule(rule, index = 0) {

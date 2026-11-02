@@ -18,10 +18,15 @@ pub(crate) struct Loaded {
     pub fetch_options: super::ScriptFetchOptions,
 }
 
+pub(crate) enum ResourceBody {
+    Text(Loaded),
+    Font(Vec<u8>),
+}
+
 enum State {
     Waiting,
     Reading(Receiver<(Instant, ParsedUrl, Option<RawHttpExchange>)>),
-    Ready(Instant, Option<Loaded>),
+    Ready(Instant, Option<ResourceBody>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -31,6 +36,7 @@ pub(crate) enum PreparedKind {
     InlineModule,
     Stylesheet,
     CancelledStylesheet,
+    Font(u32),
 }
 
 impl PreparedKind {
@@ -70,6 +76,36 @@ pub(super) fn script_attribute<'a>(
 }
 
 impl DomState {
+    pub(super) fn queue_font(&mut self, token: u32, url: String) -> bool {
+        if self.pending_resources.len() >= crate::PAGE_NETWORK_MODULE_MAX_FETCHES {
+            return false;
+        }
+        let Ok(document) = self.document_parsed_url() else {
+            return false;
+        };
+        let id = self.tree.root();
+        self.pending_resources.push(PendingResource {
+            id,
+            ordered: false,
+            request: TextRequest {
+                kind: PreparedKind::Font(token),
+                url,
+                document_id: id,
+                origin: document.origin(),
+                document,
+                cors: Some(FetchCredentials::SameOrigin),
+                nonce: None,
+                integrity: None,
+                charset: encoding_rs::UTF_8,
+                opaque: false,
+                redirects: 0,
+                requested_url: None,
+                state: State::Waiting,
+            },
+        });
+        true
+    }
+
     pub(crate) fn fetch_http_module(
         &mut self,
         href: &str,
@@ -167,7 +203,7 @@ impl DomState {
             }
             match request.state {
                 State::Waiting => continue, // redirect
-                State::Ready(_, Some(loaded)) => return Ok(loaded),
+                State::Ready(_, Some(ResourceBody::Text(loaded))) => return Ok(loaded),
                 _ => {
                     return Err(NetError::InvalidUrl(format!(
                         "Failed to fetch script: {}",
@@ -327,7 +363,7 @@ impl DomState {
     pub(crate) fn next_resource(
         &mut self,
         limit: usize,
-    ) -> Option<(NodeId, NodeId, PreparedKind, Option<Loaded>)> {
+    ) -> Option<(NodeId, NodeId, PreparedKind, Option<ResourceBody>)> {
         let mut scripts = std::mem::take(&mut self.pending_resources);
         let mut active = scripts
             .iter()
@@ -432,7 +468,8 @@ impl TextRequest {
             return None;
         };
         if dom.script_policy(self.document_id).is_some_and(|policy|
-            if self.kind == PreparedKind::Stylesheet {
+            if matches!(self.kind, PreparedKind::Font(_)) { !policy.allows_font(&self.document, &url) }
+            else if self.kind == PreparedKind::Stylesheet {
                 !policy.allows_stylesheet(&self.document, &url, self.nonce.as_deref())
             } else { policy.allows_script_url(&self.document, &url, self.nonce.as_deref()).is_err() })
         {
@@ -448,9 +485,9 @@ impl TextRequest {
             return None;
         }
         if url.scheme == "data" {
-            if self.kind == PreparedKind::Stylesheet {
+            if matches!(self.kind, PreparedKind::Stylesheet | PreparedKind::Font(_)) {
                 let data = data_url::DataUrl::process(&self.url).ok()?;
-                if !data.mime_type().matches("text", "css") {
+                if self.kind == PreparedKind::Stylesheet && !data.mime_type().matches("text", "css") {
                     return None;
                 }
                 let mut bytes = Vec::new();
@@ -462,7 +499,9 @@ impl TextRequest {
                     Ok(())
                 })
                 .ok()?;
-                if let Some(code) = self.decode(&bytes, &data.mime_type().to_string(), false, limit)
+                if matches!(self.kind, PreparedKind::Font(_)) {
+                    self.state = State::Ready(Instant::now(), Some(ResourceBody::Font(bytes)));
+                } else if let Some(code) = self.decode(&bytes, &data.mime_type().to_string(), false, limit)
                 {
                     self.ready(code, Instant::now());
                 }
@@ -480,16 +519,20 @@ impl TextRequest {
             return None;
         }
         if url.scheme == "blob" {
-            if self.kind == PreparedKind::Stylesheet
+            if matches!(self.kind, PreparedKind::Stylesheet | PreparedKind::Font(_))
                 && ada_url::Url::parse(&self.url, None).ok()?.origin().as_str()
                     != self.document.origin()
             {
                 return None;
             }
             if let Some(blob) = dom.blob_urls.get(self.url.split('#').next().unwrap())
-                && let Some(code) = self.decode(&blob.bytes, &blob.mime, false, limit)
+                && blob.bytes.len() <= limit
             {
-                self.ready(code, Instant::now());
+                if matches!(self.kind, PreparedKind::Font(_)) {
+                    self.state = State::Ready(Instant::now(), Some(ResourceBody::Font(blob.bytes.to_vec())));
+                } else if let Some(code) = self.decode(&blob.bytes, &blob.mime, false, limit) {
+                    self.ready(code, Instant::now());
+                }
             }
             return None;
         }
@@ -504,7 +547,7 @@ impl TextRequest {
             self.finish(dom, &url, limit, response, Instant::now());
             return None;
         }
-        if self.kind != PreparedKind::Stylesheet
+        if !matches!(self.kind, PreparedKind::Stylesheet | PreparedKind::Font(_))
             && !dom.live_socket_enabled
             && !dom.cross_origin_redirects.contains(fetch_url)
             && let Some(code) = dom.modules.get(fetch_url).or_else(|| {
@@ -544,7 +587,9 @@ impl TextRequest {
             ),
             (
                 "Sec-Fetch-Dest".into(),
-                if self.kind == PreparedKind::Stylesheet {
+                if matches!(self.kind, PreparedKind::Font(_)) {
+                    "font"
+                } else if self.kind == PreparedKind::Stylesheet {
                     "style"
                 } else {
                     "script"
@@ -674,6 +719,10 @@ impl TextRequest {
         if !(200..300).contains(&r.status) {
             return;
         }
+        if matches!(self.kind, PreparedKind::Font(_)) {
+            if r.body.len() <= limit { self.state = State::Ready(when, Some(ResourceBody::Font(r.body))); }
+            return;
+        }
         if let Some(code) = self.decode(
             &r.body,
             header("content-type").unwrap_or(""),
@@ -729,7 +778,7 @@ impl TextRequest {
     fn ready(&mut self, code: String, when: Instant) {
         self.state = State::Ready(
             when,
-            Some(Loaded {
+            Some(ResourceBody::Text(Loaded {
                 url: std::mem::take(&mut self.url),
                 code,
                 muted: self.opaque,
@@ -737,7 +786,7 @@ impl TextRequest {
                     self.cors.unwrap_or(FetchCredentials::SameOrigin),
                     self.nonce.take(),
                 ),
-            }),
+            })),
         );
     }
 }
@@ -785,7 +834,7 @@ mod tests {
             page.with_dom_mut(|dom| {
                 assert_eq!(dom.pending_resources.len(), 2);
                 let first = &mut dom.pending_resources[0];
-                let State::Ready(_, Some(loaded)) =
+                let State::Ready(_, Some(ResourceBody::Text(loaded))) =
                     std::mem::replace(&mut first.request.state, State::Reading(rx))
                 else {
                     panic!("expected registered script")

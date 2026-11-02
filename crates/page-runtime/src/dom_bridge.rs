@@ -6,7 +6,7 @@ mod fetch_upload;
 mod document_stream;
 #[path = "inserted_scripts.rs"]
 mod inserted_scripts;
-pub(crate) use inserted_scripts::PreparedKind;
+pub(crate) use inserted_scripts::{PreparedKind, ResourceBody};
 
 use agent_browser_dom::{
     DocumentEvents, DocumentQueries, DocumentTree, DomError, EventPhase, EventTargetId,
@@ -303,6 +303,8 @@ pub struct DomState {
     pub now_ms: u64,
     focus_styles: agent_browser_layout::style::FocusStyles,
     focus_checked_revision: Option<u64>,
+    pub(crate) update_fonts: Option<rquickjs::Persistent<Function<'static>>>,
+    pub(crate) font_delivery: Option<rquickjs::Persistent<Function<'static>>>,
     media_delivery: Option<rquickjs::Persistent<Function<'static>>>,
     media_revision: Option<u64>,
     media_due: Option<u64>,
@@ -321,6 +323,7 @@ pub struct DomState {
     pub viewport_width: f32,
     pub viewport_height: f32,
     pub evaluated_modules: std::collections::BTreeSet<String>,
+    web_fonts: BTreeMap<u32,agent_browser_layout::font_face::LoadedFont>,
     frame_layouts: HashMap<NodeId, LayoutTree>,
     frame_layout_key: Option<(u64, u32, u32)>,
     inline_edit: Option<(u64, NodeId)>,
@@ -515,6 +518,8 @@ impl DomState {
             now_ms: 0,
             focus_styles: Default::default(),
             focus_checked_revision: None,
+            update_fonts: None,
+            font_delivery: None,
             media_delivery: None,
             media_revision: None,
             media_due: None,
@@ -533,6 +538,7 @@ impl DomState {
             viewport_width: 1280.0,
             viewport_height: 720.0,
             evaluated_modules: std::collections::BTreeSet::new(),
+            web_fonts: Default::default(),
             frame_layouts: HashMap::new(),
             frame_layout_key: None,
             inline_edit: None,
@@ -653,7 +659,7 @@ impl DomState {
         };
         if needs_recompute {
             self.inline_edit = None;
-            let computed = LayoutTree::compute_document_on_screen(&self.tree, self.tree.root(), width, height, self.screen);
+            let computed = LayoutTree::compute_with_fonts(&self.tree, self.tree.root(), width, height, self.screen, &self.web_fonts);
             self.cached_layout = Some((rev, vw_bits, vh_bits, computed));
         }
         &self.cached_layout.as_ref().unwrap().3
@@ -661,6 +667,9 @@ impl DomState {
 
     pub fn close(&mut self) {
         self.async_fetch.close();
+        self.web_fonts.clear();
+        self.update_fonts = None;
+        self.font_delivery = None;
         self.media_delivery = None;
         self.resize_delivery = None;
         self.range_text_check = None;
@@ -2636,6 +2645,141 @@ pub fn install_dom_bindings<'js>(
     host.set(
         "spacingComponents",
         Function::new(ctx.clone(), |name: String, value: String| agent_browser_layout::spacing_components(&name, &value))?,
+    )?;
+    host.set(
+        "registerFontUpdate",
+        Function::new(ctx.clone(), {
+            let state = state.clone();
+            move |ctx: Ctx<'js>, update: Function<'js>| {
+                state.borrow_mut().update_fonts = Some(rquickjs::Persistent::save(&ctx, update));
+            }
+        })?,
+    )?;
+    host.set(
+        "fontFamilies",
+        Function::new(ctx.clone(), |css: String, shorthand: bool| {
+            let font = shorthand
+                .then(|| agent_browser_layout::parse_css_font_shorthand(&css))
+                .flatten();
+            if shorthand && font.is_none() {
+                return None;
+            }
+            agent_browser_layout::font_face::families(
+                font.as_ref().map_or(css.as_str(), |f| &f.font_family),
+            )
+        })?,
+    )?;
+    host.set(
+        "usedFontText",
+        Function::new(ctx.clone(), {
+            let state = state.clone();
+            move |id: u64| {
+                let mut dom = state.borrow_mut();
+                let (tree, layout) = dom.layout_for_node(NodeId(id));
+                let mut uses = std::collections::BTreeMap::<String, String>::new();
+                for node in layout.boxes.keys().filter_map(|id| tree.get(*id).ok()) {
+                    if !node.kind.is_text() || node.data.trim().is_empty() {
+                        continue;
+                    }
+                    if let Some(family) = agent_browser_layout::font_face::text_family(
+                        tree,
+                        &layout.styles,
+                        node.parent,
+                    ) {
+                        uses.entry(family.to_owned())
+                            .or_default()
+                            .push_str(&node.data);
+                    }
+                }
+                uses.into_iter()
+                    .map(rquickjs::convert::List)
+                    .collect::<Vec<_>>()
+            }
+        })?,
+    )?;
+    host.set(
+        "fontUrls",
+        Function::new(ctx.clone(), |value: String| {
+            agent_browser_layout::font_face::font_urls(&value)
+        })?,
+    )?;
+    host.set(
+        "fontFamily",
+        Function::new(ctx.clone(), |value: String| {
+            agent_browser_layout::font_face::script_family(&value)
+        })?,
+    )?;
+    host.set(
+        "validFont",
+        Function::new(ctx.clone(), move |view: rquickjs::TypedArray<'_, u8>| {
+            // No calls into QuickJS while parsing the immutable byte snapshot.
+            unsafe { view.as_bytes() }.is_some_and(|b| {
+                b.len() <= source_limit && agent_browser_layout::font_face::valid_font(b)
+            })
+        })?,
+    )?;
+    host.set(
+        "setLayoutFont",
+        Function::new(ctx.clone(), {
+            let state = state.clone();
+            move |id: u32,
+                  family: String,
+                  range: String,
+                  view: Option<rquickjs::TypedArray<'_, u8>>| {
+                let mut dom = state.borrow_mut();
+                if let Some(view) = view {
+                    let Some(bytes) = (unsafe { view.as_bytes() }) else {
+                        return false;
+                    };
+                    if bytes.len() > source_limit
+                        || dom
+                            .web_fonts
+                            .iter()
+                            .filter(|(k, _)| **k != id)
+                            .map(|(_, f)| f.bytes.len())
+                            .sum::<usize>()
+                            .saturating_add(bytes.len())
+                            > 64 << 20
+                    {
+                        return false;
+                    }
+                    let Some(ranges) = agent_browser_layout::font_face::codepoint_ranges(&range)
+                    else {
+                        return false;
+                    };
+                    dom.web_fonts.insert(
+                        id,
+                        agent_browser_layout::font_face::LoadedFont {
+                            family,
+                            bytes: bytes.to_vec(),
+                            ranges,
+                        },
+                    );
+                } else if dom.web_fonts.remove(&id).is_none() {
+                    return true;
+                }
+                dom.cached_layout = None;
+                true
+            }
+        })?,
+    )?;
+    host.set(
+        "queueFont",
+        Function::new(ctx.clone(), {
+            let state = state.clone();
+            move |ctx: Ctx<'js>, token: u32, url: String, finish: Function<'js>| {
+                let mut dom = state.borrow_mut();
+                dom.font_delivery
+                    .get_or_insert_with(|| rquickjs::Persistent::save(&ctx, finish));
+                dom.queue_font(token, url)
+            }
+        })?,
+    )?;
+    host.set(
+        "fontLoadingFactory",
+        Function::new(ctx.clone(), |ctx: Ctx<'js>| {
+            ctx.eval::<Function<'js>, _>(include_str!("font_loading.js"))
+        })?,
     )?;
     host.set("fontRuleFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>| {
         ctx.eval::<Function<'js>, _>(include_str!("font_rules.js"))

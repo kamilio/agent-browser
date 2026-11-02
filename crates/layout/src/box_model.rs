@@ -55,6 +55,7 @@ pub struct LayoutTree {
 }
 
 struct LayoutPass {
+    text: BTreeMap<NodeId, crate::font_face::TextMetrics>,
     viewport: (f32, f32),
     has_percentage_spacing: bool,
     columns: BTreeMap<NodeId, grid::Columns>,
@@ -90,15 +91,21 @@ impl LayoutTree {
     }
 
     pub fn compute_document_on_screen(tree: &DocumentTree, root: NodeId, viewport_width: f32, viewport_height: f32, screen: crate::ScreenMetrics) -> Self {
+        Self::compute_with_fonts(tree,root,viewport_width,viewport_height,screen,&BTreeMap::new())
+    }
+
+    pub fn compute_with_fonts(tree: &DocumentTree, root: NodeId, viewport_width: f32, viewport_height: f32, screen: crate::ScreenMetrics, fonts: &BTreeMap<u32,crate::font_face::LoadedFont>) -> Self {
         let (mut styles, attribute_dependencies, stylesheet) =
             compute_layout_styles(tree, root, viewport_width, viewport_height, screen);
-        let intrinsic = measure_intrinsic_widths(tree, root, &styles);
+        let text = crate::font_face::text_metrics(tree,&styles,fonts);
+        let intrinsic = measure_intrinsic_widths(tree, root, &styles, &text);
         let mut boxes = BTreeMap::new();
         let mut positioned_nodes = Vec::new();
 
         let percentage_nodes: Vec<_> = styles.iter().filter(|(_, s)| s.has_percentage_spacing())
             .map(|(&id, _)| id).collect();
         let mut pass = LayoutPass {
+            text,
             viewport: (viewport_width, viewport_height), has_percentage_spacing: !percentage_nodes.is_empty(),
             columns: BTreeMap::new(), caption_heights: BTreeMap::new(),
         };
@@ -663,8 +670,8 @@ fn layout_node(
                 boxes.insert(node_id, r);
                 return r;
             }
-            let chars = trimmed.chars().count() as f32;
-            let raw_w = chars * 8.0;
+            let measured = pass.text.get(&node_id);
+            let raw_w = measured.map_or_else(|| trimmed.chars().count() as f32 * 8.0, |m| m.width);
             let mut is_nowrap = false;
             let mut cur_parent = node.parent;
             while let Some(pid) = cur_parent {
@@ -686,7 +693,7 @@ fn layout_node(
                 .parent
                 .and_then(|pid| styles.get(&pid))
                 .map_or(16.0, |ps| ps.font_size);
-            let line_h = (parent_fs * 1.1).clamp(12.0, 16.0);
+            let line_h = measured.map_or_else(|| (parent_fs * 1.1).clamp(12.0, 16.0), |m| m.line);
             let rect = Rect {
                 x: origin_x,
                 y: origin_y,
@@ -737,7 +744,9 @@ fn layout_node(
             let mut content_avail_w = explicit_w
                 .unwrap_or_else(|| match style.display {
                     Display::Inline | Display::InlineBlock | Display::TableCell => {
-                        intrinsic_content_w.max(padding.horizontal() + 16.0)
+                        if !pass.text.is_empty() && node.children.iter().any(|c| pass.text.contains_key(c)) {
+                            intrinsic[&node_id].shrink_to_fit(available_width)
+                        } else { intrinsic_content_w.max(padding.horizontal() + 16.0) }
                     }
                     _ => (available_width - margin.horizontal()).max(style.min_width),
                 })

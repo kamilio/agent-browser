@@ -869,6 +869,7 @@ impl PageRuntime {
         {
             return Err(err);
         }
+        page.update_document_fonts()?;
         if page.with_dom_mut(|dom| {
             dom.load_waiting_for_resources =
                 !dom.pending_resources.is_empty() || !dom.style_events.is_empty();
@@ -2046,6 +2047,26 @@ impl PageRuntime {
         })
     }
 
+    fn update_document_fonts(&self) -> Result<(), RuntimeError> {
+        let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?.borrow();
+        if !dom.tree.may_have_font_faces(dom.tree.root()) {
+            return Ok(());
+        }
+        let update = dom.update_fonts.clone();
+        drop(dom);
+        if let Some(update) = update {
+            engine.context.with(|ctx| {
+                match update.restore(&ctx).and_then(|f| f.call::<_, ()>(())) {
+                    Ok(()) => Ok(()),
+                    Err(error) => self.script_exception(&ctx, error, ScriptErrors::Report),
+                }
+            })?;
+            self.drain_jobs(engine)?;
+        }
+        Ok(())
+    }
+
     fn execute_timers_until(&self, by: Duration) -> Result<usize, RuntimeError> {
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let run_timer = engine.run_timer.as_ref().ok_or(RuntimeError::Closed)?;
@@ -2080,14 +2101,45 @@ impl PageRuntime {
             if let Some((id, document, kind, loaded)) = script {
                 fired += 1;
                 use dom_bridge::PreparedKind::*;
+                use dom_bridge::ResourceBody;
                 let event = match (kind, loaded) {
+                    (Font(token), loaded) => {
+                        engine
+                            .context
+                            .with(|ctx| {
+                                let bytes = match loaded {
+                                    Some(ResourceBody::Font(bytes)) => {
+                                        Some(rquickjs::TypedArray::new(ctx.clone(), bytes))
+                                    }
+                                    _ => None,
+                                }
+                                .transpose()?;
+                                let callback = dom
+                                    .borrow()
+                                    .font_delivery
+                                    .clone()
+                                    .ok_or(rquickjs::Error::Unknown)?;
+                                callback.restore(&ctx)?.call::<_, ()>((token, bytes))
+                            })
+                            .map_err(|e| RuntimeError::Engine(e.to_string()))?;
+                        self.drain_jobs(engine)?;
+                        continue;
+                    }
+                    (_, Some(ResourceBody::Font(_))) => {
+                        unreachable!("font bytes on a text request")
+                    }
                     (CancelledStylesheet, _) => continue,
                     (Stylesheet, sheet) => {
+                        let sheet = sheet.map(|body| match body {
+                            ResourceBody::Text(text) => text,
+                            _ => unreachable!(),
+                        });
                         dom.borrow_mut().finish_linked_style(id, document, sheet);
+                        self.update_document_fonts()?;
                         continue;
                     }
                     (_, None) => "error",
-                    (Classic, Some(script)) => {
+                    (Classic, Some(ResourceBody::Text(script))) => {
                         let errors = if script.muted {
                             ScriptErrors::Muted
                         } else {
@@ -2101,7 +2153,7 @@ impl PageRuntime {
                         )?;
                         "load"
                     }
-                    (ExternalModule | InlineModule, Some(script)) => {
+                    (ExternalModule | InlineModule, Some(ResourceBody::Text(script))) => {
                         if !self.execute_module_internal(
                             &script.code,
                             &script.url,

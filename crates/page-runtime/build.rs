@@ -14,6 +14,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../../vendor/web-streams-polyfill/polyfill.js");
     for path in [
         "web_apis.rs",
+        "stylesheets.js",
         "message_ports.js",
         "abort_interfaces.js",
         "video_frame.js",

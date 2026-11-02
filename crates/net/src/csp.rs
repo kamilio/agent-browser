@@ -220,6 +220,10 @@ impl ContentSecurityPolicy {
         })
     }
 
+    pub fn allows_font(&self, document: &ParsedUrl, target: &ParsedUrl) -> bool {
+        self.policies.iter().all(|p| p.allows_url("font-src", document, target, None))
+    }
+
     pub fn allows_connect_url(
         &self,
         document_url: &ParsedUrl,

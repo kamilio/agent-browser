@@ -38,6 +38,7 @@ pub(crate) fn measure_intrinsic_widths(
     tree: &DocumentTree,
     root: NodeId,
     styles: &BTreeMap<NodeId, ComputedStyle>,
+    text: &BTreeMap<NodeId, crate::font_face::TextMetrics>,
 ) -> BTreeMap<NodeId, IntrinsicWidths> {
     fn measure(
         tree: &DocumentTree,
@@ -45,6 +46,7 @@ pub(crate) fn measure_intrinsic_widths(
         styles: &BTreeMap<NodeId, ComputedStyle>,
         result: &mut BTreeMap<NodeId, IntrinsicWidths>,
         nowrap: bool,
+        text: &BTreeMap<NodeId, crate::font_face::TextMetrics>,
     ) -> IntrinsicWidths {
         let Ok(node) = tree.get(id) else {
             return IntrinsicWidths::default();
@@ -58,6 +60,12 @@ pub(crate) fn measure_intrinsic_widths(
             .map_or(nowrap, |v| matches!(v.as_str(), "nowrap" | "pre"));
         let mut size = IntrinsicWidths::default();
         if node.kind.is_text() {
+            if let Some(m) = text.get(&id) {
+                size.max=m.width;
+                size.min=if nowrap {m.width} else {m.word};
+                result.insert(id,size);
+                return size;
+            }
             size.max = node.data.trim().chars().count() as f32 * 8.0;
             size.min = if nowrap {
                 size.max
@@ -77,7 +85,7 @@ pub(crate) fn measure_intrinsic_widths(
             let mut inline_max: f32 = 0.0;
             let mut count = 0;
             for &child in &node.children {
-                let mut contribution = measure(tree, child, styles, result, nowrap);
+                let mut contribution = measure(tree, child, styles, result, nowrap,text);
                 let cs = styles.get(&child);
                 if !in_flow(cs) {
                     continue;
@@ -165,7 +173,7 @@ pub(crate) fn measure_intrinsic_widths(
         size
     }
     let mut result = BTreeMap::new();
-    measure(tree, root, styles, &mut result, false);
+    measure(tree, root, styles, &mut result, false,text);
     result
 }
 

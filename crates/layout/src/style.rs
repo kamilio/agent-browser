@@ -2316,6 +2316,17 @@ fn apply_declaration_with_viewport(
         }
         "top" => style.top = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h),
         "left" => style.left = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h),
+        "font" => {
+            if let Some(font) = crate::parse_css_font_shorthand(val) {
+                if let Some(px) = parse_px_with_viewport(&font.font_size, style.font_size, viewport_w, viewport_h) {
+                    style.font_size = px;
+                    style.properties.insert("font-family".into(), font.font_family);
+                    style.properties.insert("line-height".into(), font.line_height);
+                    style.properties.insert("font-weight".into(), font.font_weight);
+                    style.properties.insert("font-style".into(), font.font_style);
+                }
+            }
+        }
         "font-size" => {
             if let Some(px) = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h) {
                 style.font_size = px;

@@ -727,6 +727,36 @@ impl DocumentTree {
         !self.style_nodes.is_empty()
     }
 
+    /// Avoid constructing font interfaces on documents without a font-face rule.
+    pub fn may_have_font_faces(&self, document: NodeId) -> bool {
+        fn mentions(css: &str) -> bool {
+            memchr::memchr_iter(b'@', css.as_bytes()).any(|i| {
+                css.as_bytes()
+                    .get(i..i + 10)
+                    .is_some_and(|head| head.eq_ignore_ascii_case(b"@font-face"))
+            })
+        }
+        self.style_nodes.iter().any(|&id| {
+            let Ok(node) = self.get(id) else { return false };
+            let found = if let Some(source) = self
+                .linked_stylesheet(id)
+                .or_else(|| self.inline_sheet_source(id))
+            {
+                mentions(source)
+            } else if node.tag_name == "style" {
+                if let [id] = node.children.as_slice() {
+                    self.get(*id).is_ok_and(|n| mentions(&n.data))
+                } else {
+                    self.child_text_content(id)
+                        .is_ok_and(|text| mentions(&text))
+                }
+            } else {
+                false
+            };
+            found && self.contains(document, id)
+        })
+    }
+
     pub fn stylesheet_owners_in(&self, document: NodeId) -> Vec<NodeId> {
         self.stylesheet_nodes(document, true)
     }
