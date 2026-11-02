@@ -453,6 +453,15 @@
   tests and 66 media checks passed. Reference Chromium still aborts before joining
   (“No usable sandbox”). Font shaping/paint, workers, full WPT, broader
   performance and live Zoom remain open.
+  At WPT `b05966edb`, `86bccfc9` brings standalone Window font-loading pages
+  to 46/46 across 20 pages: URL and binary WOFF2 fonts load, and normal/italic
+  face selection follows descriptor edits. The two mixed worker pages still time out.
+  With indexed reads in `e71773ac`, 730 CSS Grid reports matched `1a4ec089`
+  (1,075/8,871), as did AudioBuffer (133/138). Across 25 groups of four release
+  runs pinned to one CPU, median times (ms) were gallery 17.5→17.0, stereo PCM
+  54.5→52.0, ordinary array reads 31.0→26.0 and byte reads 32.5→25.5.
+  Three offline Zoom page tests and 66 media checks passed. Live Zoom on this
+  build, font shaping/paint, full WPT and broader performance remain unverified.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
