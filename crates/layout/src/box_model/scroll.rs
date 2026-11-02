@@ -9,20 +9,31 @@ pub(super) struct ScrollClip {
     bounds: std::cell::Cell<[f32; 4]>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct ScrollArea {
+    size: (f32, f32),
+    // Signed maximum offsets, including reverse flow and non-scrolling axes.
+    limit: (f32, f32),
+}
+
 // CSS Overflow: a descendant's border box can protrude beyond a negative
 // end margin. Only the container's own items extend its end padding.
 impl LayoutTree {
     pub fn scroll_size(&mut self, tree: &DocumentTree, id: NodeId) -> (f32, f32) {
+        self.scroll_area(tree, id).size
+    }
+
+    fn scroll_area(&mut self, tree: &DocumentTree, id: NodeId) -> ScrollArea {
         if let Some(&size) = self.scroll_sizes.get(&id) {
             return size;
         }
         let (Some(style), Ok(node), Some(rect)) =
             (self.styles.get(&id), tree.get(id), self.boxes.get(&id))
         else {
-            return (0., 0.);
+            return ScrollArea::default();
         };
         if !style.has_principal_box() {
-            return (0., 0.);
+            return ScrollArea::default();
         }
         let client = self.client_box(tree, id);
         let padding = style.layout_padding();
@@ -31,8 +42,8 @@ impl LayoutTree {
         let (mut width, mut height) = (client.width, client.height);
         let (reverse_x, reverse_y) = scroll_direction(style);
         let (ox, oy) = overflow_axes(style);
-        let scrollable_x = !matches!(ox, "clip" | "visible");
-        let scrollable_y = !matches!(oy, "clip" | "visible");
+        let scrollable_x = matches!(ox, "scroll" | "hidden" | "auto" | "overlay");
+        let scrollable_y = matches!(oy, "scroll" | "hidden" | "auto" | "overlay");
         let layout_rect = self.untranslated_rect_of(id);
         let mut stack: Vec<_> = node
             .children
@@ -125,9 +136,16 @@ impl LayoutTree {
                 stack.extend(n.children.iter().map(|&c| (c, false, x, y)));
             }
         }
-        let size = (width, height);
-        self.scroll_sizes.insert(id, size);
-        size
+        let limit = |extent: f32, client: f32, enabled, reverse| {
+            let limit = if enabled { (extent - client).max(0.) } else { 0. };
+            if reverse { -limit } else { limit }
+        };
+        let area = ScrollArea {
+            size: (width, height),
+            limit: (limit(width, client.width, scrollable_x, reverse_x), limit(height, client.height, scrollable_y, reverse_y)),
+        };
+        self.scroll_sizes.insert(id, area);
+        area
     }
 
     pub fn scroll_offset(&self, id: NodeId) -> (f32, f32) {
@@ -140,9 +158,22 @@ impl LayoutTree {
         id: NodeId,
         (x, y): (f32, f32),
     ) -> (f32, f32) {
+        let limits = if (x, y) == (0., 0.) {
+            (0., 0.)
+        } else if let Some(area) = self.scroll_sizes.get(&id) {
+            area.limit
+        } else if self.styles.get(&id).is_some_and(|s| {
+            let (ox, oy) = overflow_axes(s);
+            x != 0. && !matches!(ox, "visible" | "clip")
+                || y != 0. && !matches!(oy, "visible" | "clip")
+        }) {
+            self.scroll_area(tree, id).limit
+        } else {
+            (0., 0.)
+        };
         let value = (
-            self.clamp_element_scroll(tree, id, x, true),
-            self.clamp_element_scroll(tree, id, y, false),
+            x.clamp(limits.0.min(0.), limits.0.max(0.)),
+            y.clamp(limits.1.min(0.), limits.1.max(0.)),
         );
         if self.scroll_offset(id) == value {
             return value;
@@ -209,41 +240,7 @@ impl LayoutTree {
         (rect, clip)
     }
 
-    fn clamp_element_scroll(
-        &mut self,
-        tree: &DocumentTree,
-        id: NodeId,
-        value: f32,
-        horizontal: bool,
-    ) -> f32 {
-        if value == 0. {
-            return 0.;
-        }
-        let Some(s) = self.styles.get(&id) else {
-            return 0.;
-        };
-        let (ox, oy) = overflow_axes(s);
-        if !matches!(
-            if horizontal { ox } else { oy },
-            "hidden" | "scroll" | "auto" | "overlay"
-        ) {
-            return 0.;
-        }
-        let (rx, ry) = scroll_direction(s);
-        let client = self.client_box(tree, id);
-        let (w, h) = self.scroll_size(tree, id);
-        let (reverse, max) = if horizontal {
-            (rx, w - client.width)
-        } else {
-            (ry, h - client.height)
-        };
-        let max = max.max(0.);
-        if reverse {
-            value.clamp(-max, 0.)
-        } else {
-            value.clamp(0., max)
-        }
-    }
+
 }
 
 pub(super) fn scroll_direction(s: &ComputedStyle) -> (bool, bool) {

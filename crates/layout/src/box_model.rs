@@ -54,7 +54,7 @@ pub struct LayoutTree {
     stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     paint_order: Vec<NodeId>,
     hit_order: Option<Vec<NodeId>>,
-    scroll_sizes: BTreeMap<NodeId, (f32, f32)>,
+    scroll_sizes: BTreeMap<NodeId, scroll::ScrollArea>,
     scroll_offsets: BTreeMap<NodeId, (f32, f32)>,
     // Each clipped descendant links directly to its nearest clipping ancestor.
     scroll_parents: BTreeMap<NodeId, NodeId>,
