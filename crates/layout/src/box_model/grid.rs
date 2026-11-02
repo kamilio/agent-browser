@@ -444,8 +444,7 @@ pub(super) fn template_tracks_with_repeat(
                 if tracks.len() == GRID_TRACK_MAX_TRACKS {
                     return None;
                 }
-                let token = token.to_ascii_lowercase();
-                let track = parse(&token)?;
+                let track = parse(&crate::style::ascii_lowercase(token))?;
                 tracks.push(track);
             }
         }
@@ -1097,49 +1096,56 @@ pub(super) fn item_columns(
     let mut collapsed: Vec<_> = (0..count)
         .map(|i| usize::try_from(i as isize + first).is_ok_and(|i| fit.contains(&i)))
         .collect();
-    let intrinsic_tracks = tracks
-        .iter()
-        .any(|t| !matches!((t.min, t.max), (Breadth::Length(_), Breadth::Length(_))));
-    let mut cursor = 0;
-    let mut spans = Vec::new();
-    for (id, cs) in inflow() {
-        let (a, b) = plan.map_or_else(|| (cursor, cursor + 1), |p| p.area(id).unwrap().column);
-        cursor = if b == count { 0 } else { b };
-        collapsed[a..b].fill(false);
-        if !intrinsic_tracks {
-            continue;
-        }
-        let widths = intrinsic[&id];
-        if widths.empty_subgrid_width {
-            continue;
-        }
-        if cs.properties.subgrid_axes != 0
-            && super::subgrid::contributions(
-                tree,
-                id,
-                s,
-                false,
-                Some(&lines),
-                (a, b),
-                s.column_gap,
-                styles,
-                viewport,
-                &|item, cs| Some(column_contribution(cs, intrinsic[&item])),
-                &mut spans,
-            )
-        {
-            continue;
-        }
-        let parts = column_contribution(cs, widths);
-        if b - a == 1 {
-            for (v, n) in contributions[a].iter_mut().zip(parts) {
-                *v = f32::max(*v, n);
+    // With definite minima, fixed and flexible maxima do not depend on
+    // items. Auto-fit still needs their placement to find empty tracks.
+    let intrinsic_tracks = tracks.iter().any(|t| {
+        !matches!(
+            (t.min, t.max),
+            (Breadth::Length(_), Breadth::Length(_) | Breadth::Flex(_))
+        )
+    });
+    if intrinsic_tracks || !fit.is_empty() {
+        let mut cursor = 0;
+        let mut spans = Vec::new();
+        for (id, cs) in inflow() {
+            let (a, b) = plan.map_or_else(|| (cursor, cursor + 1), |p| p.area(id).unwrap().column);
+            cursor = if b == count { 0 } else { b };
+            collapsed[a..b].fill(false);
+            if !intrinsic_tracks {
+                continue;
             }
-        } else {
-            spans.push((a, b, parts));
+            let widths = intrinsic[&id];
+            if widths.empty_subgrid_width {
+                continue;
+            }
+            if cs.properties.subgrid_axes != 0
+                && super::subgrid::contributions(
+                    tree,
+                    id,
+                    s,
+                    false,
+                    Some(&lines),
+                    (a, b),
+                    s.column_gap,
+                    styles,
+                    viewport,
+                    &|item, cs| Some(column_contribution(cs, intrinsic[&item])),
+                    &mut spans,
+                )
+            {
+                continue;
+            }
+            let parts = column_contribution(cs, widths);
+            if b - a == 1 {
+                for (v, n) in contributions[a].iter_mut().zip(parts) {
+                    *v = f32::max(*v, n);
+                }
+            } else {
+                spans.push((a, b, parts));
+            }
         }
+        distribute_spans(&mut contributions, &mut spans, &tracks, s.column_gap);
     }
-    distribute_spans(&mut contributions, &mut spans, &tracks, s.column_gap);
     let align = s
         .properties
         .get("justify-content")
