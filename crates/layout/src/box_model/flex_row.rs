@@ -21,7 +21,7 @@ pub(super) fn layout(
     y: f32,
     width: f32,
     definite: Option<f32>,
-    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+    intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     positioned: &mut Vec<NodeId>,

@@ -89,7 +89,7 @@ pub(super) fn layout(
     edges_h: f32,
     captioned_table: bool,
     is_rtl: bool,
-    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+    intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     positioned_nodes: &mut Vec<NodeId>,

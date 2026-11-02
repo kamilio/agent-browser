@@ -1,6 +1,6 @@
 //! Flex row sizing and line collection. Measure each subtree once, then lay it out at its
 //! assigned width; measuring by repeatedly laying out nested flexes is quadratic.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
 
@@ -41,13 +41,13 @@ pub(crate) fn measure_intrinsic_widths(
     root: NodeId,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     text: &BTreeMap<NodeId, crate::font_face::TextMetrics>,
-) -> BTreeMap<NodeId, IntrinsicWidths> {
+) -> HashMap<NodeId, IntrinsicWidths> {
     fn measure(
         tree: &DocumentTree,
         node: &agent_browser_dom::DocumentNode,
         style: Option<&ComputedStyle>,
         styles: &BTreeMap<NodeId, ComputedStyle>,
-        result: &mut BTreeMap<NodeId, IntrinsicWidths>,
+        result: &mut HashMap<NodeId, IntrinsicWidths>,
         nowrap: bool,
         text: &BTreeMap<NodeId, crate::font_face::TextMetrics>,
     ) -> IntrinsicWidths {
@@ -173,7 +173,7 @@ pub(crate) fn measure_intrinsic_widths(
         result.insert(id, size);
         size
     }
-    let mut result = BTreeMap::new();
+    let mut result = HashMap::with_capacity(styles.len());
     if let Ok(node) = tree.get(root) {
         measure(tree, node, styles.get(&root), styles, &mut result, false, text);
     }
@@ -223,7 +223,7 @@ pub(crate) fn resolve_rows(
     style: &ComputedStyle,
     width: f32,
     styles: &BTreeMap<NodeId, ComputedStyle>,
-    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+    intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     reverse: bool,
     gap: f32,
 ) -> Vec<Vec<FlexLineResolvedItem>> {

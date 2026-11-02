@@ -5,7 +5,7 @@ mod grid;
 mod positioned;
 mod scroll;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
 
@@ -880,7 +880,7 @@ fn layout_node(
     origin_y: f32,
     available_width: f32,
     assigned: Option<(f32, Option<f32>)>,
-    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+    intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     positioned_nodes: &mut Vec<NodeId>,

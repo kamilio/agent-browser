@@ -1,7 +1,7 @@
 //! Explicit column sizes for horizontal grids. Intrinsic and implicit tracks
 //! need item contributions and placement before their sizes can be resolved.
 use super::{
-    BTreeMap, ComputedStyle, DocumentTree, IntrinsicHeight, IntrinsicWidths, LayoutPass, NodeId,
+    BTreeMap, ComputedStyle, DocumentTree, HashMap, IntrinsicHeight, IntrinsicWidths, LayoutPass, NodeId,
     Rect,
 };
 use crate::{GRID_TRACK_MAX_TRACKS, GridResolvedTrack, GridTrackDefinition, resolve_grid_tracks};
@@ -97,7 +97,7 @@ pub(super) fn stretch_row(
     items: &mut Vec<StretchItem>,
     row_height: f32,
     tree: &DocumentTree,
-    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+    intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     positioned: &mut Vec<NodeId>,

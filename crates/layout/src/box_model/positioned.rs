@@ -3,7 +3,7 @@ use super::{Rect, layout_node, shift_subtree};
 use crate::flex_layout::IntrinsicWidths;
 use crate::style::{ComputedStyle, Display, FlexDirection, Position};
 use agent_browser_dom::{DocumentTree, NodeId};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 fn flex_static_offset(
     parent: &ComputedStyle,
@@ -70,7 +70,7 @@ pub(super) fn layout_positioned(
     tree: &DocumentTree,
     id: NodeId,
     viewport: Rect,
-    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+    intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     boxes: &mut BTreeMap<NodeId, Rect>,
     positioned_nodes: &mut Vec<NodeId>,
