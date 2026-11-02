@@ -1500,6 +1500,7 @@ static bool is_typed_array(JSClassID class_id);
 static bool typed_array_is_immutable(JSObject *p);
 static bool typed_array_is_oob(JSObject *p);
 static uint32_t typed_array_length(JSObject *p);
+static JSValue js_typed_array_get_length(JSContext *ctx, JSValueConst this_val);
 static int typed_array_init(JSContext *ctx, JSValue obj, JSValue buffer,
                             uint64_t offset, uint64_t len, bool track_rab);
 static JSValue JS_ThrowTypeErrorDetachedArrayBuffer(JSContext *ctx);
@@ -18796,12 +18797,25 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                         prs = find_own_property(&pr, p, atom);
                         if (prs) {
                             /* found */
-                            if (unlikely(prs->flags & JS_PROP_TMASK))
+                            if (unlikely(prs->flags & JS_PROP_TMASK)) {
+                                /* Use the current count only for the actual built-in
+                                   getter. A view or its prototypes can shadow length. */
+                                if ((prs->flags & JS_PROP_TMASK) == JS_PROP_GETSET &&
+                                    is_typed_array(JS_VALUE_GET_OBJ(obj)->class_id)) {
+                                    JSObject *getter = pr->u.getset.getter;
+                                    if (getter && getter->class_id == JS_CLASS_C_FUNCTION &&
+                                        getter->u.cfunc.c_function.getter == js_typed_array_get_length) {
+                                        val = js_int32(JS_VALUE_GET_OBJ(obj)->u.array.count);
+                                        break;
+                                    }
+                                }
                                 goto get_length_slow_path;
+                            }
                             val = js_dup(pr->u.value);
                             break;
                         }
-                        if (unlikely(p->is_exotic)) {
+                        /* Integer-indexed exotic behavior does not apply to "length". */
+                        if (unlikely(p->is_exotic) && !is_typed_array(p->class_id)) {
                             if (p->class_id == JS_CLASS_FRAME_WINDOW && fresh_frame_cached_miss(p, atom)) {
                                 val = JS_UNDEFINED;
                                 break;

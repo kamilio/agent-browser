@@ -3894,3 +3894,34 @@ fn resize_border_box_tracks_inline_edits_and_container_changes() {
         "#)).unwrap();
     }
 }
+
+#[test]
+fn typed_array_length_observes_the_view_and_current_getter() {
+    let mut page = PageRuntime::from_html(default_limits(), "", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const buffer = new ArrayBuffer(16, {maxByteLength:32});
+        const view = new Float32Array(buffer), fixed = new Float32Array(buffer, 0, 4);
+        const check = (a,b) => { if (a !== b) throw Error(a + ' != ' + b); };
+        buffer.resize(8);
+        check(view.length, 2);
+        check(fixed.length, 0);
+        buffer.resize(32);
+        check(fixed.length, 4);
+        Object.defineProperty(view, 'length', {value:77, configurable:true});
+        check(view.length, 77);
+        delete view.length;
+        const proto = Object.getPrototypeOf(Float32Array.prototype);
+        const desc = Object.getOwnPropertyDescriptor(proto, 'length');
+        Object.defineProperty(proto, 'length', {configurable:true, get() {
+            check(this, view); return 99;
+        }});
+        try { check(view.length, 99); } finally { Object.defineProperty(proto, 'length', desc); }
+        check(view.length, 8);
+        const proxy = new Proxy(view, {});
+        let rejected = false;
+        try { proxy.length; } catch(e) { rejected = e instanceof TypeError; }
+        check(rejected, true);
+        buffer.transfer();
+        check(view.length, 0);
+    "#).unwrap();
+}
