@@ -640,8 +640,16 @@ fn stacking_paint_order(
     scroll_clips: &mut BTreeMap<NodeId, scroll::ScrollClip>,
     viewport_fixed: &mut std::collections::BTreeSet<NodeId>,
 ) -> Vec<NodeId> {
-    let mut pending = vec![(root, Vec::<(i64, usize)>::new(), None, None, false)];
-    let mut entries = Vec::new();
+    // Each stacking context orders only its own members. Descendant contexts
+    // sit at one position in their parent and paint immediately after their box.
+    struct Entry {
+        level: i64,
+        order: usize,
+        id: NodeId,
+        children: Option<usize>,
+    }
+    let mut contexts: Vec<Vec<Entry>> = vec![Vec::new()];
+    let mut pending = vec![(root, 0usize, None, None, false)];
     let mut tree_order = 0usize;
     while let Some((id, mut context, mut positioned_group, mut port, mut fixed)) = pending.pop() {
         let Ok(node) = tree.get(id) else { continue };
@@ -689,42 +697,53 @@ fn stacking_paint_order(
                     .properties
                     .get("isolation")
                     .is_some_and(|value| value == "isolate");
-            let mut key;
             if creates_context {
-                // In-flow content occupies level 0; positioned auto and z-index:0
-                // share the following level, in tree order.
                 let z = if positioned_z { i64::from(z.unwrap()) } else { 0 };
-                context.push((if z < 0 { z } else { z + 1 }, index));
+                let new = contexts.len();
+                contexts[context].push(Entry {
+                    level: if z < 0 { z } else { z + 1 }, order: index, id, children: Some(new),
+                });
+                contexts.push(Vec::new());
+                context = new;
                 positioned_group = None;
-                key = context.clone();
-                key.push((i64::MIN, 0));
             } else {
-                // A positioned auto box paints its in-flow subtree together, but
+                // Positioned auto boxes group their in-flow descendants, while
                 // descendant stacking contexts still belong to the real parent.
                 if style.position != Position::Static { positioned_group = Some(index); }
-                key = context.clone();
-                if let Some(group) = positioned_group { key.push((1, group)); }
-                key.push((0, index));
+                contexts[context].push(Entry {
+                    level: i64::from(positioned_group.is_some()), order: positioned_group.unwrap_or(index),
+                    id, children: None,
+                });
             }
-            entries.push((key, id));
         } else if node.kind.is_text() {
             if let Some(parent) = port { scroll_parents.insert(id, parent); }
             if fixed { viewport_fixed.insert(id); }
-            if let Some(group) = positioned_group { context.push((1, group)); }
-            context.push((0, index));
-            entries.push((context, id));
+            contexts[context].push(Entry {
+                level: i64::from(positioned_group.is_some()), order: positioned_group.unwrap_or(index),
+                id, children: None,
+            });
             continue;
         }
         if fixed { viewport_fixed.insert(id); }
-        if let Some((&first, rest)) = node.children.split_first() {
-            for &child in rest.iter().rev() {
-                pending.push((child, context.clone(), positioned_group, port, fixed));
-            }
-            pending.push((first, context, positioned_group, port, fixed));
+        for &child in node.children.iter().rev() {
+            pending.push((child, context, positioned_group, port, fixed));
         }
     }
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    entries.into_iter().map(|(_, id)| id).collect()
+    for members in &mut contexts {
+        // Stable ordering within a positioned group is DOM traversal order.
+        members.sort_by_key(|e| (e.level, e.order));
+    }
+    let mut result = Vec::with_capacity(tree_order);
+    let mut stack = vec![contexts[0].iter()];
+    while let Some(members) = stack.last_mut() {
+        if let Some(entry) = members.next() {
+            result.push(entry.id);
+            if let Some(child) = entry.children { stack.push(contexts[child].iter()); }
+        } else {
+            stack.pop();
+        }
+    }
+    result
 }
 
 fn item_alignment<'a>(child: Option<&'a ComputedStyle>, parent: &'a ComputedStyle) -> &'a str {
