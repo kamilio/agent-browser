@@ -589,6 +589,15 @@
   All 66 isolated Zoom checks passed. In 16 paired runs, median ms for 12,000
   VideoFrame/canvas/bitmap draws were 27→25.5, 41→40, and 41→41; 4,800 scaled
   frames fell from 23 to 21. Tile writes and opaque fills held at 10 and 43 ms.
+  At `de44945`, all 44 HTML/offscreen transformation pages pass (6 before);
+  drawImage passes 34/37, with three missing offline responses. HTML paths rose
+  from 50/203 to 97/203 and offscreen paths from 50/204 to 97/204. Compositing
+  remains 196/196. Path2D, strokes, antialiasing and full DOMMatrix remain open.
+  Mirrored/rotated VideoFrame pixels matched page paint; 66 offline Zoom checks
+  passed. For 90 mirrored 640×360 frames the row sampler took 45 vs 170 ms with
+  inverse mapping; 2,000 avatar badges took 22 vs 23 ms on the previous release.
+  Paired median ms for video/canvas/bitmap draws were 26→25, 41→39, 42→40.5;
+  scaled video 22→21, tiles 10→9, opaque fills 43→43.5 (44→44 in another run).
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
