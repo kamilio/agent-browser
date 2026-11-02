@@ -485,20 +485,23 @@
   The two known page-runtime failures (suites 24/25) remain. Reference Chrome's
   sandbox blocked the last live attempt; full WPT, broader performance and live
   Zoom remain unverified.
-  At `60120319` on `wpt/deferred-frame-realms`, offline Web Audio routes up to
-  32 channels and decodes complete PCM16 WAVs at the context rate. At WPT
-  `b05966edb`, 52/72 selected offline pages pass (41/72 at `d175fa6c`);
-  944/1006 assertions pass (661/758 before), with no previously passing page lost.
-  Channel rules pass 178/178, disconnect 40/40, AudioBuffer 142/142 and 5.1
-  playback matches the reference WAV. Four HTTPS pages were excluded.
-  All 66 isolated Zoom media checks and the page speech lifecycle passed.
-  Across 25 pinned groups of four release runs, median ms: streaming 15→15,
-  tone chunks 16→16 (through gain 23→23), speech byte conversion 29→29,
-  gallery 78→78, offline stereo 8→7 and stereo PCM writes 62→63.
-  Keep the performance gate open. Two baseline Rust failures (suites 24/25)
-  remain. Incremental rendering, ramp/target automation, other codecs and
-  Uint8Array.from string mapping remain open. Full WPT and live Zoom are
-  unverified; the last reference Chrome attempt failed with “No usable sandbox”.
+  At `32f77f8e` on `wpt/deferred-frame-realms`, the selected offline Web Audio
+  set at WPT `b05966edb` passes 55/76 pages (52/76 at `60120319`) and 1040/1112
+  assertions (977/1061 before); no passing page was lost. Four HTTPS pages were
+  excluded. Channel rules pass 178/178, disconnect 40/40, AudioBuffer 142/142,
+  and six-channel playback matches the WAV reference. StereoPanner now passes
+  3/4 pages, including 100 mono and 100 stereo impulses. The remaining page
+  needs suspend-time graph changes and OscillatorNode. Ramp/target automation
+  and decoding formats beyond PCM16 WAV remain open.
+  Atomic writes reject immutable buffers: 87/87 selected Test262 Atomics cases
+  pass, up from 79. Of 30 immutable-buffer cases, 29 pass; Uint8Array.from
+  still ignores custom constructors and string mapping. All 66 isolated Zoom
+  media checks and the page speech lifecycle passed. Across 25 pinned groups
+  of four release runs, streaming tones took 16→15 ms (through gain 23→21),
+  stereo PCM writes 62→62, gallery resizes 78→79 and offline stereo 6→6.5.
+  Broader performance, full WPT and live Zoom remain unverified. Reference
+  Chrome aborted on about:blank with “No usable sandbox”. The two baseline
+  Rust failures (suites 24/25) remain.
   In earlier paired runs, 2,000 radio selections fell from 7 to 1 ms; parsing 8,000 unchecked inputs
   fell from 11 to 9 ms, checked inputs held at 12 ms, and synthetic PCM held at 45 ms.
   For 150,000 ordinary attribute writes, the median paired difference was 0 ms in
