@@ -531,6 +531,15 @@
   All 66 isolated Zoom media checks and 27 page audio lifecycle checks passed.
   In 15 pinned groups of four release runs, median ms were sine rendering
   28.4→20.9, scheduled PCM 30.8→31.1, capture 76.1→74.4 and gallery 27.5→27.4.
+  At `c5ca1ab`, adding the 11 DelayNode pages brings the selected set to 95.
+  At WPT `b05966edb`, 81/95 pages now pass (67 before), with 1440/1497
+  assertions passing (1270/1369 before). No passing page was lost. Fractional
+  and modulated delays preserve channel layout and tails across render blocks.
+  The remaining delay page changes parameters during offline suspension;
+  feedback cycles remain unsupported. All 29 page audio lifecycle checks
+  and 66 isolated Zoom media checks passed. In 15 pinned groups of four
+  release runs, median ms were PCM 35.2→35.0, sine 17.9→17.8, tone capture
+  70.8→68.6 and gallery canvas writes 26.2→26.1.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
