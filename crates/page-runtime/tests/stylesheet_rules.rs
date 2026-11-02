@@ -487,6 +487,24 @@ fn grid_line_edits_preserve_priorities_and_place_escaped_lines() {
 }
 
 #[test]
+fn vertical_grid_tracks_preserve_logical_order_and_reverse_physical_offsets() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        r#"<style>body{margin:0}#g{display:grid;width:80px;height:60px;writing-mode:vertical-rl;direction:rtl;grid-template:20px 50px / 10px 30px;gap:5px 3px}i{grid-area:2 / 2;width:10px;height:50%;writing-mode:horizontal-tb;direction:ltr;align-self:self-start;justify-self:self-end}</style><div id=g><i></i></div>"#,
+        "about:blank", None,
+    ).unwrap();
+    page.evaluate(r#"
+        const g=document.querySelector('#g'), i=g.firstElementChild, c=getComputedStyle(g);
+        const check=(x,y)=>{const r=i.getBoundingClientRect();
+            if (r.x!==x || r.y!==y || r.width!==10 || r.height!==15) throw Error([r.x,r.y,r.width,r.height]);};
+        check(5,32);
+        if (c.gridTemplateRows!=='20px 50px' || c.gridTemplateColumns!=='10px 30px') throw Error('swapped tracks');
+        g.style.direction='ltr'; check(5,28);
+        g.style.writingMode='vertical-lr'; check(25,28);
+    "#, "grid-vertical-tracks.js", Duration::from_secs(2)).unwrap();
+}
+
+#[test]
 fn inline_resize_still_updates_children_with_explicit_inheritance() {
     let mut page = PageRuntime::from_html(
         Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },

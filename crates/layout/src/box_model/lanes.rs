@@ -743,12 +743,15 @@ pub(super) fn layout(
             r.height + m.vertical()
         };
         let free = area - cross;
-        let delta = match flow_align(align) {
-            "center" => free / 2.,
-            "end" | "flex-end" if !reverse_track => free,
-            "start" | "flex-start" | "normal" | "stretch" if reverse_track => free,
-            _ => 0.,
-        };
+        let delta = cs.map_or(0., |cs| {
+            grid::alignment_offset(
+                cs,
+                free,
+                grid::baseline_fallback(flow_align(align)),
+                horizontal,
+                reverse_track,
+            )
+        });
         if delta != 0. {
             shift_subtree(
                 tree,

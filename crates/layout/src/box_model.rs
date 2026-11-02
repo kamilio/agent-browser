@@ -1220,9 +1220,13 @@ fn flex_cross_offset(
             .trim_start_matches("unsafe ")
     };
     let high = match align {
+        "self-start" | "self-end" => {
+            let (x, y) = child.map(scroll::writing_direction).unwrap_or_default();
+            (if horizontal { x } else { y }) ^ (align == "self-end")
+        }
         "center" => return free / 2.,
         "end" | "start" => reverse ^ wrap_reverse() ^ (align == "end"),
-        "flex-end" => !reverse,
+        "flex-end" | "flow-end" => !reverse,
         _ => reverse,
     };
     if high { free } else { 0. }
@@ -1652,7 +1656,7 @@ fn layout_node(
                     inner_avail_w, content_height, intrinsic, styles, boxes, positioned_nodes, pass);
             } else if style.display == Display::Grid {
                 (children_max_right, children_max_bottom) = grid::layout(tree, node, style,
-                    inner_x, inner_y, inner_avail_w, content_height, is_rtl, intrinsic, styles, boxes, positioned_nodes, pass);
+                    inner_x, inner_y, inner_avail_w, content_height, explicit_w.is_none(), is_rtl, intrinsic, styles, boxes, positioned_nodes, pass);
             } else {
                 // In normal flow a block ::before precedes the first child and
                 // ::after follows the last. Both contribute to the host's auto height.
@@ -1694,6 +1698,9 @@ fn layout_node(
                         intrinsic_media_w + padding.horizontal() + style.border.horizontal()
                     } else {
                         match style.display {
+                            Display::Grid if style.has_vertical_writing_mode() => {
+                                content_w + edges_w
+                            }
                             Display::InlineBlock if !node.children.is_empty() => content_avail_w,
                             Display::Inline | Display::InlineBlock | Display::TableCell => {
                                 content_w + padding.horizontal() + style.border.horizontal()
@@ -1716,7 +1723,10 @@ fn layout_node(
 
             // Resolve percentage heights now that the parent height is known.
             // Widths were resolved against the content box during child layout.
-            if (matches!(style.display, Display::Table | Display::TableRow) || style.display == Display::Grid && style.has_vertical_writing_mode()) && child_basis.is_some() && pass.percentage_height_ancestors.contains(&node_id) {
+            if matches!(style.display, Display::Table | Display::TableRow)
+                && child_basis.is_some()
+                && pass.percentage_height_ancestors.contains(&node_id)
+            {
                 for &child in &node.children {
                     if let Some(cs) = styles.get(&child)
                         && let Some(hp) = cs.height_pct

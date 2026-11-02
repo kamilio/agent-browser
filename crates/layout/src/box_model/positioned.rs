@@ -56,7 +56,7 @@ fn flex_static_offset(
         "end" | "last baseline" => !start,
         "self-start" => writing_start_at_end(child),
         "self-end" => !writing_start_at_end(child),
-        "flex-end" => !flex_start,
+        "flex-end" | "flow-end" => !flex_start,
         "left" if main && (!vertical || inline) => false,
         "right" if main && (!vertical || inline) => true,
         "left" | "right" if main => start,
@@ -232,12 +232,12 @@ pub(super) fn layout_positioned(
         positioned_nodes,
         pass,
     );
-    let flex_parent = node
+    let alignment_parent = node
         .parent
         .and_then(|pid| styles.get(&pid).map(|p| (pid, p)))
-        .filter(|(_, p)| p.display == Display::Flex);
+        .filter(|(_, p)| matches!(p.display, Display::Flex | Display::Grid));
     let static_axis = |vertical: bool| {
-        let (pid, p) = flex_parent?;
+        let (pid, p) = alignment_parent?;
         let cb = boxes[&pid];
         let (edge, free) = if vertical {
             (
@@ -260,7 +260,20 @@ pub(super) fn layout_positioned(
                     - mr.unwrap_or(0.),
             )
         };
-        Some(edge + flex_static_offset(p, style, vertical, free))
+        let offset = if p.display == Display::Grid {
+            let (x, y) = super::scroll::writing_direction(p);
+            let align = super::grid::alignment(style, p, vertical == p.has_vertical_writing_mode());
+            super::grid::alignment_offset(
+                style,
+                free,
+                align,
+                !vertical,
+                if vertical { y } else { x },
+            )
+        } else {
+            flex_static_offset(p, style, vertical, free)
+        };
+        Some(edge + offset)
     };
     let dx = if left.is_none() && right.is_none() {
         static_axis(false).map_or(0., |value| value - x)

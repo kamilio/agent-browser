@@ -521,6 +521,11 @@ impl ComputedStyle {
         let key = ascii_lowercase(trimmed);
         let key = self.physical_property(canonical_css_property(&key));
         match key {
+            "place-self" => {
+                let a = self.get_property_value("align-self");
+                let j = self.get_property_value("justify-self");
+                return if a == j { a } else { format!("{a} {j}") };
+            }
             "gap" => {
                 let row = self.get_property_value("row-gap");
                 let col = self.get_property_value("column-gap");
@@ -627,7 +632,7 @@ impl ComputedStyle {
             "min-height" if self.min_height > 0.0 => format!("{}px", self.min_height),
             "accent-color" | "cursor" | "min-width" | "min-height" | "z-index" | "pointer-events"
             | "top" | "right" | "bottom" | "left" | "text-underline-offset" => "auto".into(),
-            "grid-row-start" | "grid-row-end" | "grid-column-start" | "grid-column-end" => "auto".into(),
+            "align-self" | "justify-self" | "grid-row-start" | "grid-row-end" | "grid-column-start" | "grid-column-end" => "auto".into(),
             "grid-auto-flow" => "row".into(),
             "caret-color" | "outline-color" => self.color.clone(),
             "row-gap" | "column-gap" | "grid-lanes-direction" | "fit-tolerance" => "normal".into(),
@@ -1378,7 +1383,7 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
     parse_declaration_list(decl_text, true)
 }
 
-fn parse_declaration_list(decl_text: &str, expand_grid: bool) -> Vec<(String, String, bool)> {
+fn parse_declaration_list(decl_text: &str, expand_shorthands: bool) -> Vec<(String, String, bool)> {
     let decl_text = strip_css_comments(decl_text);
     let mut out = Vec::new();
     let mut start = 0;
@@ -1415,7 +1420,7 @@ fn parse_declaration_list(decl_text: &str, expand_grid: bool) -> Vec<(String, St
             }
             if let Some(keys) = crate::grid_template::grid_sides(&prop) {
                 if let Some(values) = crate::grid_components(&prop, raw) {
-                    if expand_grid {
+                    if expand_shorthands {
                         out.extend(keys.iter().copied().zip(values)
                             .map(|(name, value)| (name.into(), value, important.is_some())));
                     } else if let Some(value) = crate::serialize_grid(&values) {
@@ -1424,6 +1429,29 @@ fn parse_declaration_list(decl_text: &str, expand_grid: bool) -> Vec<(String, St
                     return;
                 }
                 if !crate::supports_css_value(&prop, raw) { return; }
+            }
+            if matches!(prop.as_str(), "place-self" | "align-self" | "justify-self") {
+                if let Some(v) = crate::self_alignment_components(&prop, raw) {
+                    if expand_shorthands && prop == "place-self" {
+                        out.push(("align-self".into(), v[0].clone(), important.is_some()));
+                        out.push((
+                            "justify-self".into(),
+                            v.last().unwrap().clone(),
+                            important.is_some(),
+                        ));
+                    } else {
+                        let value = if v.first() == v.last() {
+                            v[0].clone()
+                        } else {
+                            v.join(" ")
+                        };
+                        out.push((prop, value, important.is_some()));
+                    }
+                    return;
+                }
+                if !crate::supports_css_value(&prop, raw) {
+                    return;
+                }
             }
             let value = if matches!(prop.as_str(), "grid-row-start" | "grid-column-start" | "grid-row-end" | "grid-column-end") {
                 if let Some(line) = crate::grid_line::value(raw,false) { line }
@@ -1980,6 +2008,29 @@ fn cascade_declarations(
                 return;
             }
         }
+        if prop == "place-self" {
+            let resolved = resolve_css_variables(val, style.properties.custom());
+            let parts = crate::self_alignment_components(prop, resolved.trim());
+            for (i, key) in ["align-self", "justify-self"].into_iter().enumerate() {
+                if important || !important_props.contains(key) {
+                    if important {
+                        important_props.insert(key);
+                    }
+                    let val = parts
+                        .as_ref()
+                        .map_or("auto", |v| v[i.min(v.len() - 1)].as_str());
+                    apply_declaration_with_viewport(
+                        style,
+                        parent_style,
+                        key,
+                        val,
+                        viewport_w,
+                        viewport_h,
+                    );
+                }
+            }
+            return;
+        }
         if let Some(keys) = crate::grid_template::grid_sides(prop) {
             // Only pending variable shorthands reach the cascade unexpanded.
             let value = resolve_css_variables(val, style.properties.custom());
@@ -2419,6 +2470,25 @@ fn apply_declaration_with_viewport(
         let initial = match prop { "grid-auto-flow" => "row", "grid-auto-rows" | "grid-auto-columns" => "auto", _ => "none" };
         let value = parent_style.filter(|_| val.eq_ignore_ascii_case("inherit")).map_or_else(|| initial.into(), |p| p.get_property_value(prop));
         apply_declaration_with_viewport(style, None, prop, &value, viewport_w, viewport_h);
+        return;
+    }
+    if matches!(prop, "align-self" | "justify-self") {
+        let computed = if val.eq_ignore_ascii_case("inherit") {
+            parent_style.map_or_else(|| "auto".into(), |p| p.get_property_value(prop))
+        } else if crate::grid_template::wide(val) {
+            "auto".into()
+        } else if raw_val.contains('(') {
+            crate::self_alignment_components(prop, val)
+                .map_or_else(|| "auto".into(), |mut v| v.remove(0))
+        } else {
+            val.into()
+        };
+        let computed = if computed.contains("flex-") {
+            computed.replace("flex-", "flow-")
+        } else {
+            computed
+        };
+        style.properties.insert(prop.into(), computed);
         return;
     }
     if matches!(prop, "grid-row-start" | "grid-row-end" | "grid-column-start" | "grid-column-end") {

@@ -2348,6 +2348,7 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
             grid_template::valid(canonical, val),
         "grid-row-start" | "grid-row-end" | "grid-column-start" | "grid-column-end" => grid_line::value(value.trim(), false).is_some(),
         "grid-area" | "grid-column" | "grid-row" | "grid" | "grid-template" => grid_components(canonical, value.trim()).is_some(),
+        "place-self" | "align-self" | "justify-self" => self_alignment_components(canonical,val).is_some(),
         "grid-auto-flow" => grid_template::flow_value(val).is_some(),
         "grid-template-areas" => val == "none" || grid_template::areas(value.trim(), |_, _, _| {}).is_some(),
         "grid-lanes-direction" => style::lane_direction(val).is_some(),
@@ -2389,6 +2390,7 @@ pub fn supports_css_value(prop: &str, value: &str) -> bool {
 pub const CSS_LONGHANDS: &[&str] = &[
     "accent-color",
     "align-items",
+    "align-self",
     "background-color",
     "background-image",
     "block-size",
@@ -2427,6 +2429,7 @@ pub const CSS_LONGHANDS: &[&str] = &[
     "height",
     "inline-size",
     "justify-content",
+    "justify-self",
     "left",
     "line-height",
     "list-style-type",
@@ -2502,6 +2505,7 @@ pub const CSS_SHORTHANDS: &[&str] = &[
     "padding",
     "padding-block",
     "padding-inline",
+    "place-self",
     "text-decoration",
 ];
 
@@ -4247,8 +4251,64 @@ fn specified_dimension(token: &str) -> Option<f32> {
     length_percentage_unit(&token[n.len()..]).then(|| css_number(n))?
 }
 
+fn self_alignment_components(name: &str, raw: &str) -> Option<Vec<String>> {
+    if grid_template::wide(raw) {
+        return Some(vec![raw.to_ascii_lowercase()]);
+    }
+    let mut parser = cssparser::Parser::new(raw);
+    let component = |parser: &mut cssparser::Parser, justify| {
+        let first = parser.expect_ident().ok()?.to_ascii_lowercase();
+        if matches!(first.as_str(), "first" | "last") {
+            parser.expect_ident_matching("baseline").ok()?;
+            return Some(if first == "first" {
+                "baseline".into()
+            } else {
+                "last baseline".into()
+            });
+        }
+        let safe = matches!(first.as_str(), "safe" | "unsafe");
+        let pos = if safe {
+            parser.expect_ident().ok()?.to_ascii_lowercase()
+        } else {
+            first.clone()
+        };
+        (matches!(
+            pos.as_str(),
+            "normal"
+                | "center"
+                | "start"
+                | "end"
+                | "self-start"
+                | "self-end"
+                | "flow-start"
+                | "flow-end"
+                | "flex-start"
+                | "flex-end"
+        ) || (justify && matches!(pos.as_str(), "left" | "right"))
+            || (!safe
+                && matches!(
+                    pos.as_str(),
+                    "stretch" | "baseline" | "auto" | "anchor-center"
+                )))
+        .then(|| if safe { format!("{first} {pos}") } else { pos })
+    };
+    let first = component(&mut parser, name == "justify-self")?;
+    let second = if name == "place-self" && !parser.is_exhausted() {
+        Some(component(&mut parser, true)?)
+    } else {
+        None
+    };
+    if !parser.is_exhausted() {
+        return None;
+    }
+    Some(std::iter::once(first).chain(second).collect())
+}
+
 /// Validate and normalize specified spacing or intrinsic-size components before shorthand expansion.
 pub fn spacing_components(name: &str, value: &str) -> Option<Vec<String>> {
+    if matches!(name, "place-self" | "align-self" | "justify-self") {
+        return self_alignment_components(name, value);
+    }
     // Syntax does not depend on the element's font, viewport or containing block.
     let mut parts = split_length_components(value)?;
     let intrinsic = name.starts_with("contain-intrinsic-");

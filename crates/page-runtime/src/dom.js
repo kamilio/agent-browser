@@ -1374,6 +1374,8 @@
             }
         }
     }
+    spacingSides['place-self'] = ['align-self', 'justify-self'];
+    spacingOwner['align-self'] = spacingOwner['justify-self'] = 'place-self';
     spacingSides.gap = ['row-gap', 'column-gap'];
     spacingOwner['row-gap'] = spacingOwner['column-gap'] = 'gap';
     spacingSides['contain-intrinsic-size'] = ['contain-intrinsic-width', 'contain-intrinsic-height'];

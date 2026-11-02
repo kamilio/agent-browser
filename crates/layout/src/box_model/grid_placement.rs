@@ -134,6 +134,31 @@ pub(super) fn place(
     }
     let mut count = axes.map(|a| ((end[a] - first[a]) as usize).min(MAX));
     let mut areas = HashMap::with_capacity(items.len());
+    // Without spans or explicit positions, every item advances one cell in
+    // order. No occupancy bitmap or search is needed, including for dense flow.
+    if !items.is_empty() && items.iter().all(|(_, _, pos)| *pos == [(None, 1); 2]) {
+        count[1] = count[1].max(1);
+        count[0] = count[0].max(items.len().div_ceil(count[1]).min(MAX));
+        for (i, (id, _, _)) in items.into_iter().enumerate() {
+            let line = [(i / count[1]).min(MAX - 1), i % count[1]];
+            let [r, c] = axes.map(|a| line[a]);
+            areas.insert(
+                id,
+                Area {
+                    row: (r, r + 1),
+                    column: (c, c + 1),
+                },
+            );
+        }
+        return Placement {
+            single: None,
+            areas,
+            rows: count[axes[0]],
+            columns: count[axes[1]],
+            first_row: 0,
+            first_column: 0,
+        };
+    }
     let mut cells = Cells::default();
     let mut cursor = [0; 2];
     let mut locked_end = HashMap::new();

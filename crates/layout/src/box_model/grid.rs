@@ -14,6 +14,20 @@ pub(super) struct Columns {
 }
 
 impl Columns {
+    fn area(&self, (a, b): (usize, usize), reverse: bool, space: Option<f32>) -> (f32, f32) {
+        let low = self.tracks[a].offset;
+        let last = &self.tracks[b - 1];
+        let high = last.offset + last.size;
+        let offset = if reverse {
+            space
+                .map(f64::from)
+                .unwrap_or_else(|| self.tracks.last().map_or(0., |t| t.offset + t.size))
+                - high
+        } else {
+            low
+        };
+        (offset as f32, (high - low) as f32)
+    }
     pub fn css_text(&self) -> String {
         let mut text = String::new();
         let mut lines = self.lines.iter().peekable();
@@ -45,6 +59,7 @@ pub(super) struct RowItem {
     pub stretch: bool,
     pub move_only: bool,
     last_baseline_alone: bool,
+    baseline_shim: Option<f32>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -68,6 +83,7 @@ pub(super) fn finish_row(
         stretch,
         move_only,
         last_baseline_alone,
+        baseline_shim,
     } in items
     {
         if move_only {
@@ -90,7 +106,13 @@ pub(super) fn finish_row(
         };
         let free = row_height - height - style.layout_margin().vertical();
         let dy = dy
-            + if last_baseline_alone && !style.auto_margins[0] && !style.auto_margins[2] {
+            + if let Some(shim) = baseline_shim {
+                if alignment(style, parent, false) == "last baseline" {
+                    free - shim
+                } else {
+                    shim
+                }
+            } else if last_baseline_alone && !style.auto_margins[0] && !style.auto_margins[2] {
                 // Grid block-axis layout here is horizontal-tb. A last baseline
                 // with no other participant falls back to safe self-end.
                 if style.has_vertical_writing_mode() && super::scroll::writing_direction(style).1 {
@@ -99,7 +121,14 @@ pub(super) fn finish_row(
                     free.max(0.)
                 }
             } else {
-                super::flex_cross_offset(Some(style), parent, free, false, false)
+                let vertical = parent.has_vertical_writing_mode();
+                alignment_offset(
+                    style,
+                    free,
+                    baseline_fallback(alignment(style, parent, vertical)),
+                    false,
+                    vertical && super::scroll::writing_direction(parent).1,
+                )
             };
         // An unchanged border box still becomes a definite containing block
         // for percentage heights once the grid has sized its track.
@@ -131,43 +160,69 @@ pub(super) fn finish_row(
     }
 }
 
-pub(super) fn justify_offset(
-    style: &crate::ComputedStyle,
+// Resolve a logical alignment against the physical axis being laid out.
+pub(super) fn alignment<'a>(
+    child: &'a ComputedStyle,
+    parent: &'a ComputedStyle,
+    inline: bool,
+) -> &'a str {
+    if inline {
+        child
+            .properties
+            .get("justify-self")
+            .filter(|v| v.as_str() != "auto")
+            .or_else(|| parent.properties.get("justify-items"))
+            .map_or("normal", String::as_str)
+    } else {
+        super::item_alignment(Some(child), parent)
+    }
+}
+
+// Positional fallback for baseline alignment.
+pub(super) fn baseline_fallback(value: &str) -> &str {
+    match value {
+        "baseline" | "first baseline" => "self-start",
+        "last baseline" => "self-end",
+        v => v,
+    }
+}
+
+pub(super) fn alignment_offset(
+    style: &ComputedStyle,
     free: f32,
     align: &str,
-    safe: bool,
-    rtl: bool,
+    horizontal: bool,
+    reverse: bool,
 ) -> f32 {
-    match (style.auto_margins[3], style.auto_margins[1]) {
+    if free == 0. {
+        return 0.;
+    }
+    let (a, b) = if horizontal { (3, 1) } else { (0, 2) };
+    match (style.auto_margins[a], style.auto_margins[b]) {
         (true, true) => return free.max(0.) / 2.,
         (true, false) => return free.max(0.),
         (false, true) => return 0.,
         _ => {}
     }
-    let self_start_right = || {
-        if style.has_vertical_writing_mode() {
-            style
-                .properties
-                .get("writing-mode")
-                .is_some_and(|m| matches!(m.as_str(), "vertical-rl" | "sideways-rl"))
-        } else {
-            style
-                .properties
-                .get("direction")
-                .is_some_and(|v| v == "rtl")
-        }
+    let align = if free < 0. && align.starts_with("safe ") {
+        "start"
+    } else {
+        align
+            .trim_start_matches("safe ")
+            .trim_start_matches("unsafe ")
     };
-    let align = if safe && free < 0. { "start" } else { align };
-    let right = match align {
+    let high = match align {
         "center" => return free / 2.,
-        "left" => false,
-        "right" => true,
-        "self-start" => self_start_right(),
-        "self-end" => !self_start_right(),
-        "end" | "flex-end" => !rtl,
-        _ => rtl,
+        "left" if horizontal => false,
+        "right" if horizontal => true,
+        "self-start" | "self-end" => {
+            let (x, y) = super::scroll::writing_direction(style);
+            (if horizontal { x } else { y }) ^ (align == "self-end")
+        }
+        "end" | "flex-end" | "flow-end" => !reverse,
+        _ => reverse,
     };
-    if right { free } else { 0. }
+    if high { free } else { 0. }
 }
 
 // A grid template can be shared by many elements in one page. Viewport units
@@ -992,19 +1047,30 @@ pub(super) fn row_contribution(
 fn item_columns(
     tree: &DocumentTree,
     plan: Option<&super::grid_placement::Placement>,
+    parsed: Option<ParsedTemplate>,
     children: &[NodeId],
     s: &ComputedStyle,
-    width: f32,
+    width: Option<f32>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     viewport: (f32, f32),
     cache: &mut TrackCache,
 ) -> Option<std::sync::Arc<Columns>> {
+    let rows = s.has_vertical_writing_mode();
+    let gap = if rows { s.row_gap } else { s.column_gap };
     let template = s
         .properties
-        .get("grid-template-columns")
+        .get(if rows {
+            "grid-template-rows"
+        } else {
+            "grid-template-columns"
+        })
         .filter(|v| v.as_str() != "none" && super::subgrid::suffix(v).is_none());
-    let pattern = s.properties.get("grid-auto-columns");
+    let pattern = s.properties.get(if rows {
+        "grid-auto-rows"
+    } else {
+        "grid-auto-columns"
+    });
     let inflow = || {
         children.iter().filter_map(|id| {
             styles
@@ -1019,26 +1085,29 @@ fn item_columns(
                 .map(|cs| (*id, cs))
         })
     };
-    let (mut tracks, mut lines, fit) = if let Some(v) = template {
+    let (mut tracks, mut lines, fit) = if let Some(parsed) = parsed {
+        parsed
+    } else if let Some(v) = template {
+        let simple = plan.is_none()
+            && s.properties
+                .get("justify-content")
+                .is_none_or(|v| matches!(v.as_str(), "normal" | "stretch" | "start"));
         let inputs = [
-            width.to_bits(),
-            s.column_gap.to_bits(),
+            width.unwrap_or_default().to_bits(),
+            gap.to_bits(),
             s.font_size.to_bits(),
         ];
-        if let Some((_, cached)) = cache
-            .get(v)
-            .filter(|(prior, _)| plan.is_none() && inputs == *prior)
-        {
+        if let Some((_, cached)) = cache.get(v).filter(|(prior, _)| simple && inputs == *prior) {
             match cached {
                 CachedTemplate::Resolved(columns) => return Some(columns.clone()),
                 CachedTemplate::Parsed(template) => template.clone(),
             }
         } else {
-            let parsed = template_tracks(v, Some(width), s.column_gap, s.font_size, viewport)?;
-            if plan.is_none() {
+            let parsed = template_tracks(v, width, gap, s.font_size, viewport)?;
+            if simple {
                 let (defs, _, fit) = &parsed;
                 if fit.is_empty()
-                    && let Some(tracks) = simple_track_sizes(defs, width, s.column_gap)
+                    && let Some(tracks) = width.and_then(|w| simple_track_sizes(defs, w, gap))
                 {
                     let columns = std::sync::Arc::new(Columns {
                         subgrid: false,
@@ -1072,8 +1141,8 @@ fn item_columns(
         first,
         count,
         pattern,
-        Some(width),
-        s.column_gap,
+        width,
+        gap,
         s.font_size,
         viewport,
     );
@@ -1108,10 +1177,10 @@ fn item_columns(
                     tree,
                     id,
                     s,
-                    false,
+                    rows,
                     Some(&lines),
                     (a, b),
-                    s.column_gap,
+                    gap,
                     styles,
                     viewport,
                     &|item, cs| Some(column_contribution(cs, intrinsic[&item])),
@@ -1129,20 +1198,17 @@ fn item_columns(
                 spans.push((a, b, parts));
             }
         }
-        distribute_spans(&mut contributions, &mut spans, &tracks, s.column_gap);
+        distribute_spans(&mut contributions, &mut spans, &tracks, gap);
     }
     let align = s
         .properties
-        .get("justify-content")
+        .get(if rows {
+            "align-content"
+        } else {
+            "justify-content"
+        })
         .map_or("normal", String::as_str);
-    let tracks = size_tracks(
-        &tracks,
-        &contributions,
-        &collapsed,
-        Some(width),
-        s.column_gap,
-        align,
-    );
+    let tracks = size_tracks(&tracks, &contributions, &collapsed, width, gap, align);
     Some(std::sync::Arc::new(Columns {
         subgrid: false,
         tracks,
@@ -1191,13 +1257,16 @@ pub(super) fn placed_rows(
     style: &ComputedStyle,
     height: Option<f32>,
     plan: &super::grid_placement::Placement,
+    parsed: Option<ParsedTemplate>,
     items: &[RowItem],
     styles: &BTreeMap<NodeId, ComputedStyle>,
     viewport: (f32, f32),
 ) -> Columns {
     // Column placement alone does not require the general row sizing
     // algorithm. A single implicit auto row takes the largest item height.
-    if plan.rows == 1
+    let vertical = style.has_vertical_writing_mode();
+    if !vertical
+        && plan.rows == 1
         && style.properties.get("grid-template-rows").is_none()
         && style.properties.get("grid-auto-rows").is_none()
         && items.iter().all(|i| {
@@ -1207,22 +1276,30 @@ pub(super) fn placed_rows(
     {
         let natural = items
             .iter()
-            .map(|i| i.natural.height + styles[&i.id].layout_margin().vertical())
+            .map(|i| {
+                i.natural.height
+                    + styles[&i.id].layout_margin().vertical()
+                    + i.baseline_shim.unwrap_or(0.)
+            })
             .fold(0., f32::max);
         return resolve_rows(style, height, std::iter::once(natural), viewport);
     }
-    let gap = style.row_gap;
-    let (mut defs, mut lines, fit) = style
-        .properties
-        .get("grid-template-rows")
-        .and_then(|v| template_tracks(v, height, gap, style.font_size, viewport))
-        .unwrap_or_default();
+    let gap = if vertical {
+        style.column_gap
+    } else {
+        style.row_gap
+    };
+    let (mut defs, mut lines, fit) = parsed.unwrap_or_default();
     extend_implicit(
         &mut defs,
         &mut lines,
         plan.first_row,
         plan.rows,
-        style.properties.get("grid-auto-rows"),
+        style.properties.get(if vertical {
+            "grid-auto-columns"
+        } else {
+            "grid-auto-rows"
+        }),
         height,
         gap,
         style.font_size,
@@ -1235,14 +1312,16 @@ pub(super) fn placed_rows(
     let mut spans = Vec::new();
     for item in items {
         let (a, b) = plan.area(item.id).unwrap().row;
-        let h = item.natural.height + styles[&item.id].layout_margin().vertical();
+        let h = item.natural.height
+            + styles[&item.id].layout_margin().vertical()
+            + item.baseline_shim.unwrap_or(0.);
         collapsed[a..b].fill(false);
         if styles[&item.id].properties.subgrid_axes != 0
             && super::subgrid::contributions(
                 tree,
                 item.id,
                 style,
-                true,
+                !vertical,
                 Some(&lines),
                 (a, b),
                 gap,
@@ -1263,7 +1342,11 @@ pub(super) fn placed_rows(
     distribute_spans(&mut contributions, &mut spans, &defs, gap);
     let align = style
         .properties
-        .get("align-content")
+        .get(if vertical {
+            "justify-content"
+        } else {
+            "align-content"
+        })
         .map_or("normal", String::as_str);
     let tracks = size_tracks(&defs, &contributions, &collapsed, height, gap, align);
     Columns {
@@ -1271,6 +1354,48 @@ pub(super) fn placed_rows(
         lines,
         subgrid: false,
     }
+}
+
+// An empty atomic inline contributes its bottom margin edge to its line.
+// Follow in-flow descendants to the first or last such line, clamping the
+// baseline at each clipping ancestor. Other line types need font metrics.
+fn atomic_line_baseline(
+    tree: &DocumentTree,
+    id: NodeId,
+    last: bool,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    boxes: &BTreeMap<NodeId, Rect>,
+) -> Option<f32> {
+    let node = tree.get(id).ok()?;
+    let rect = boxes.get(&id)?;
+    let cs = styles.get(&id)?;
+    let mut children = node.children.iter().filter(|id| {
+        styles.get(id).is_some_and(|s| {
+            s.display != super::Display::None
+                && !matches!(
+                    s.position,
+                    super::Position::Absolute | super::Position::Fixed
+                )
+        }) || tree
+            .get(**id)
+            .is_ok_and(|n| !n.data.trim().is_empty() && n.kind == agent_browser_dom::NodeKind::Text)
+    });
+    let child = if last {
+        children.next_back()
+    } else {
+        children.next()
+    };
+    if let Some(child) = child {
+        let y = atomic_line_baseline(tree, *child, last, styles, boxes)?;
+        return Some(
+            if super::scroll::overflow_axes(cs).1 != "visible" {
+                y.clamp(rect.y, rect.bottom())
+            } else {
+                y
+            },
+        );
+    }
+    (cs.display == super::Display::InlineBlock).then(|| rect.bottom() + cs.layout_margin().bottom)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1282,6 +1407,7 @@ pub(super) fn layout(
     inner_y: f32,
     inner_avail_w: f32,
     content_height: Option<f32>,
+    auto_width: bool,
     is_rtl: bool,
     intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
@@ -1289,13 +1415,14 @@ pub(super) fn layout(
     positioned_nodes: &mut Vec<NodeId>,
     pass: &mut LayoutPass,
 ) -> (f32, f32) {
-    use super::{Display, FlexDirection, Position, item_alignment, layout_node, shift_subtree};
+    use super::{Display, FlexDirection, Position, layout_node, shift_subtree};
     let node_id = node.id;
     let sizes = intrinsic[&node_id];
     let padding = style.layout_padding();
     let mut children_max_right = inner_x;
     let mut children_max_bottom = inner_y;
     let vertical = style.has_vertical_writing_mode();
+    let width = (!(vertical && auto_width)).then_some(inner_avail_w);
     let measuring = pass.measuring_item == Some(node_id);
     let inherited = |rows: bool| {
         if style.properties.subgrid_axes & (1 << usize::from(rows)) != 0 {
@@ -1306,40 +1433,56 @@ pub(super) fn layout(
     };
     let subcols = inherited(false);
     let subrows = inherited(true);
-    let mut plan = (!vertical
-        && (subrows.is_some()
-            || subcols.is_some()
-            || sizes.placed_items
-            || style
-                .properties
-                .get("grid-template-areas")
-                .is_some_and(|s| s != "none")
-            || style
-                .properties
-                .get("grid-auto-flow")
-                .is_some_and(|v| v.contains("column") || v.contains("dense"))))
+    let mut parsed = [None, None];
+    let mut plan = (vertical
+        || subrows.is_some()
+        || subcols.is_some()
+        || sizes.placed_items
+        || style
+            .properties
+            .get("grid-template-areas")
+            .is_some_and(|s| s != "none")
+        || style
+            .properties
+            .get("grid-auto-flow")
+            .is_some_and(|v| v.contains("column") || v.contains("dense")))
     .then(|| {
-        let axis = |name, gap, space, sub: &Option<std::sync::Arc<Columns>>| {
+        let mut axis = |rows: bool, gap, space, sub: &Option<std::sync::Arc<Columns>>| {
             if let Some(sub) = sub {
                 return (sub.tracks.len(), sub.lines.clone());
             }
-            style
+            let name = if rows {
+                "grid-template-rows"
+            } else {
+                "grid-template-columns"
+            };
+            let slot = &mut parsed[usize::from(rows)];
+            *slot = style
                 .properties
                 .get(name)
-                .and_then(|v| template_tracks(v, space, gap, style.font_size, pass.viewport))
-                .map(|(t, n, _)| (t.len(), n))
-                .unwrap_or_default()
+                .and_then(|v| template_tracks(v, space, gap, style.font_size, pass.viewport));
+            slot.as_ref()
+                .map_or_else(Default::default, |(defs, lines, _)| {
+                    (
+                        defs.len(),
+                        if sizes.placed_items {
+                            lines.clone()
+                        } else {
+                            Vec::new()
+                        },
+                    )
+                })
         };
         let (mut nr, mut r) = axis(
-            "grid-template-rows",
+            true,
             style.row_gap,
-            content_height,
+            if vertical { width } else { content_height },
             &subrows,
         );
         let (mut nc, mut c) = axis(
-            "grid-template-columns",
+            false,
             style.column_gap,
-            Some(inner_avail_w),
+            if vertical { content_height } else { width },
             &subcols,
         );
         if let Some(v) = style
@@ -1372,51 +1515,97 @@ pub(super) fn layout(
             }
         }
     }
+    // Placement uses logical grid lines; the sizing passes below measure
+    // horizontal space first, then lay out children to measure their heights.
+    let (subcols, subrows, reverse_x, reverse_y) = if vertical {
+        let p = plan.as_mut().unwrap();
+        for area in p.areas_mut() {
+            std::mem::swap(&mut area.column, &mut area.row);
+        }
+        std::mem::swap(&mut p.columns, &mut p.rows);
+        std::mem::swap(&mut p.first_column, &mut p.first_row);
+        let (x, y) = super::scroll::writing_direction(style);
+        (subrows, subcols, x, y)
+    } else {
+        (subcols, subrows, is_rtl, false)
+    };
     let columns = subcols.clone().or_else(|| {
-        if vertical
-            || plan.is_none()
-                && style.properties.get("grid-auto-columns").is_none()
-                && style
-                    .properties
-                    .get("grid-template-columns")
-                    .is_none_or(|v| v == "none")
+        if plan.is_none()
+            && style.properties.get("grid-auto-columns").is_none()
+            && style
+                .properties
+                .get("grid-template-columns")
+                .is_none_or(|v| v == "none")
         {
             return None;
         }
         item_columns(
             tree,
             plan.as_ref(),
+            parsed[usize::from(vertical)].take(),
             &node.children,
             style,
-            inner_avail_w,
+            width,
             styles,
             intrinsic,
             pass.viewport,
             &mut pass.tracks,
         )
     });
+    let inner_avail_w = width.unwrap_or_else(|| {
+        columns
+            .as_ref()
+            .and_then(|c| c.tracks.last())
+            .map_or(0., |t| (t.offset + t.size) as f32)
+    });
+    if vertical && auto_width {
+        children_max_right = inner_x + inner_avail_w;
+    }
     let cols = columns
         .as_ref()
         .map_or(style.grid_columns.max(1), |c| c.tracks.len());
     let equal_width = ((inner_avail_w - style.column_gap * (cols - 1) as f32) / cols as f32)
         .max(32.)
         .max(sizes.grid_column_min);
-    let justify_items = style
+    let horizontal_self = if vertical {
+        "align-self"
+    } else {
+        "justify-self"
+    };
+    let vertical_self = if vertical {
+        "justify-self"
+    } else {
+        "align-self"
+    };
+    let horizontal_items = style
         .properties
-        .get("justify-items")
+        .get(if vertical {
+            "align-items"
+        } else {
+            "justify-items"
+        })
+        .map_or("normal", String::as_str);
+    let vertical_items = style
+        .properties
+        .get(if vertical {
+            "justify-items"
+        } else {
+            "align-items"
+        })
         .map_or("normal", String::as_str);
     let mut col_idx = 0usize;
     let mut row_y = inner_y;
     let mut row_h = 0.0f32;
     let mut stretch = Vec::<RowItem>::new();
+    let mut has_row_baseline = false;
     let mut last_baselines = HashMap::<usize, usize>::new();
     let template = style
         .properties
         .get("grid-template-rows")
         .filter(|v| v.as_str() != "none");
     let implicit = style.properties.get("grid-auto-rows");
-    let deferred = !vertical
-        && (plan.is_some() || content_height.is_some() || template.is_some() || implicit.is_some());
+    let deferred =
+        plan.is_some() || content_height.is_some() || template.is_some() || implicit.is_some();
     // When all row contributions are definite, place each item and its subtree at
     // the final row offset on the first layout. Percentage margins and padding
     // must wait until column widths are applied below.
@@ -1475,11 +1664,9 @@ pub(super) fn layout(
             continue;
         }
         let is_oof = matches!(cs.position, Position::Absolute | Position::Fixed);
+        let area = plan.as_ref().and_then(|p| p.area(child));
         let (offset, area_width, cell_avail_w, next_col) = if let Some(c) = &columns {
-            let (start, end) = plan
-                .as_ref()
-                .and_then(|p| p.area(child))
-                .map_or((col_idx, col_idx + 1), |area| area.column);
+            let (start, end) = area.map_or((col_idx, col_idx + 1), |area| area.column);
             let first = &c.tracks[start];
             let last = &c.tracks[end - 1];
             let width = (last.offset + last.size - first.offset) as f32;
@@ -1498,7 +1685,7 @@ pub(super) fn layout(
         };
         let cell_x = if is_oof {
             inner_x - padding.left
-        } else if !vertical && is_rtl {
+        } else if reverse_x {
             if let Some(c) = &subcols {
                 // Mirror both edges in the inherited tracks' coordinate space.
                 // Subtracting from the rounded content width can shift an edge
@@ -1530,7 +1717,7 @@ pub(super) fn layout(
                 child,
                 cs,
                 style,
-                false,
+                vertical,
                 &c.tracks,
                 Some(&c.lines),
                 area.column,
@@ -1539,19 +1726,23 @@ pub(super) fn layout(
             false
         };
         let margins = cs.layout_margin();
-        let align = if inherited_width {
+        let raw_align = if inherited_width {
             "stretch"
         } else {
             cs.properties
-                .get("justify-self")
-                .filter(|v| *v != "auto")
-                .map_or(justify_items, String::as_str)
+                .get(horizontal_self)
+                .filter(|v| v.as_str() != "auto")
+                .map_or(horizontal_items, String::as_str)
         };
-        let safe = align.starts_with("safe ");
-        let align = align
+        let row_align = cs
+            .properties
+            .get(vertical_self)
+            .filter(|v| v.as_str() != "auto")
+            .map_or(vertical_items, String::as_str);
+        let align = raw_align
             .trim_start_matches("unsafe ")
             .trim_start_matches("safe ");
-        let auto_width = !is_oof && !vertical && cs.width.is_none() && cs.width_pct.is_none();
+        let auto_width = !is_oof && cs.width.is_none() && cs.width_pct.is_none();
         let room = (cell_avail_w - margins.horizontal()).max(0.);
         let assigned = if inherited_width {
             Some((room, None))
@@ -1589,13 +1780,12 @@ pub(super) fn layout(
             None
         };
         let stretchable = !is_oof
-            && !vertical
             && cs.height.is_none()
             && cs.height_pct.is_none()
             && !cs.auto_margins[0]
             && !cs.auto_margins[2]
             && cs.properties.get("height").is_none_or(|v| v == "auto")
-            && match item_alignment(Some(cs), style) {
+            && match row_align {
                 "stretch" => true,
                 "normal" => !matches!(
                     tree.get(child).unwrap().tag_name.as_str(),
@@ -1664,13 +1854,13 @@ pub(super) fn layout(
         };
         if !is_oof {
             let mut origin_x = cell_x;
-            if !measuring && !vertical && (is_rtl || align != "normal" || cs.auto_margins[3]) {
-                let dx = justify_offset(
+            if !measuring && (reverse_x || align != "normal" || cs.auto_margins[3]) {
+                let dx = alignment_offset(
                     cs,
                     area_width - margins.horizontal() - child_rect.width,
-                    align,
-                    safe,
-                    is_rtl,
+                    baseline_fallback(raw_align),
+                    true,
+                    reverse_x,
                 );
                 if dx != 0. {
                     if cached.is_none() {
@@ -1680,17 +1870,11 @@ pub(super) fn layout(
                     child_rect.x += dx;
                 }
             }
-            let align_row = !vertical
-                && (cs.auto_margins[0]
-                    || cs.auto_margins[2]
-                    || !matches!(
-                        item_alignment(Some(cs), style),
-                        "normal" | "stretch" | "start"
-                    ));
-            if stretchable
-                || deferred && prepared.is_none()
-                || align_row
-                || cs.height_pct.is_some() && !vertical
+            let align_row = reverse_y
+                || cs.auto_margins[0]
+                || cs.auto_margins[2]
+                || !matches!(row_align, "normal" | "stretch" | "start");
+            if stretchable || deferred && prepared.is_none() || align_row || cs.height_pct.is_some()
             {
                 let natural = IntrinsicHeight {
                     available: cell_avail_w,
@@ -1702,24 +1886,26 @@ pub(super) fn layout(
                     pass.intrinsic_heights.insert(child, natural);
                 }
                 if !measuring || plan.is_some() {
-                    let last_baseline_alone =
-                        if align_row && item_alignment(Some(cs), style) == "last baseline" {
-                            let end = plan
-                                .as_ref()
-                                .and_then(|p| p.area(child))
-                                .map_or(row_idx + 1, |a| a.row.1);
-                            if let Some(&prior) = last_baselines.get(&end) {
-                                stretch[prior].last_baseline_alone = false;
-                                false
-                            } else {
-                                last_baselines.insert(end, stretch.len());
-                                true
-                            }
-                        } else {
+                    has_row_baseline |= !vertical
+                        && matches!(row_align, "first baseline" | "last baseline" | "baseline");
+                    let last_baseline_alone = if align_row && row_align == "last baseline" {
+                        let end = plan
+                            .as_ref()
+                            .and_then(|p| p.area(child))
+                            .map_or(row_idx + 1, |a| a.row.1);
+                        if let Some(&prior) = last_baselines.get(&end) {
+                            stretch[prior].last_baseline_alone = false;
                             false
-                        };
+                        } else {
+                            last_baselines.insert(end, stretch.len());
+                            true
+                        }
+                    } else {
+                        false
+                    };
                     stretch.push(RowItem {
                         last_baseline_alone,
+                        baseline_shim: None,
                         id: child,
                         origin: (origin_x, row_y),
                         stretch: stretchable,
@@ -1787,6 +1973,50 @@ pub(super) fn layout(
         }
     }
     if let Some(plan) = &plan {
+        if has_row_baseline {
+            // The largest distance from the alignment edge determines each
+            // participant's extra intrinsic contribution (its baseline shim).
+            let mut groups = HashMap::<(usize, bool), (f32, usize)>::new();
+            for item in &mut stretch {
+                let cs = &styles[&item.id];
+                let align = alignment(cs, style, false);
+                if cs.has_vertical_writing_mode()
+                    || cs.auto_margins[0]
+                    || cs.auto_margins[2]
+                    || !matches!(align, "baseline" | "first baseline" | "last baseline")
+                {
+                    continue;
+                }
+                let last = align == "last baseline";
+                let Some(y) = atomic_line_baseline(tree, item.id, last, styles, boxes) else {
+                    continue;
+                };
+                let rect = boxes[&item.id];
+                let margin = cs.layout_margin();
+                let distance = if last {
+                    rect.bottom() - y + margin.bottom
+                } else {
+                    y - rect.y + margin.top
+                };
+                let (a, b) = plan.area(item.id).unwrap().row;
+                groups
+                    .entry((if last { b } else { a }, last))
+                    .and_modify(|(max, count)| {
+                        *max = max.max(distance);
+                        *count += 1;
+                    })
+                    .or_insert((distance, 1));
+                item.baseline_shim = Some(distance);
+            }
+            for item in &mut stretch {
+                if let Some(distance) = &mut item.baseline_shim {
+                    let last = alignment(&styles[&item.id], style, false) == "last baseline";
+                    let (a, b) = plan.area(item.id).unwrap().row;
+                    let (edge, count) = groups[&(if last { b } else { a }, last)];
+                    item.baseline_shim = (count > 1).then_some(edge - *distance);
+                }
+            }
+        }
         let rows = subrows.map_or_else(
             || {
                 placed_rows(
@@ -1796,6 +2026,7 @@ pub(super) fn layout(
                     style,
                     content_height,
                     plan,
+                    parsed[usize::from(!vertical)].take(),
                     &stretch,
                     styles,
                     pass.viewport,
@@ -1814,7 +2045,7 @@ pub(super) fn layout(
                         item.id,
                         cs,
                         style,
-                        true,
+                        !vertical,
                         &rows.tracks,
                         Some(&rows.lines),
                         (a, b),
@@ -1824,13 +2055,12 @@ pub(super) fn layout(
                         item.move_only = false;
                     }
                 }
-                let top = rows.tracks[a].offset;
-                let last = &rows.tracks[b - 1];
+                let (dy, height) = rows.area((a, b), reverse_y, content_height);
                 finish_row(
                     std::slice::from_ref(&item),
                     style,
-                    top as f32,
-                    (last.offset + last.size - top) as f32,
+                    dy,
+                    height,
                     tree,
                     intrinsic,
                     styles,
@@ -1845,7 +2075,9 @@ pub(super) fn layout(
                 .tracks
                 .last()
                 .map_or(0., |t| (t.offset + t.size) as f32);
-        if rows.tracks.is_empty() {
+        if vertical {
+            pass.columns.insert(node_id, std::sync::Arc::new(rows));
+        } else if rows.tracks.is_empty() {
             pass.rows.remove(&node_id);
         } else {
             pass.rows.insert(node_id, rows);
@@ -1922,7 +2154,14 @@ pub(super) fn layout(
         );
         pass.rows.remove(&node_id);
     }
-    if let Some(columns) = columns {
+    if vertical {
+        if let Some(rows) = columns {
+            pass.rows
+                .insert(node_id, std::sync::Arc::unwrap_or_clone(rows));
+        } else {
+            pass.rows.remove(&node_id);
+        }
+    } else if let Some(columns) = columns {
         pass.columns.insert(node_id, columns);
     } else {
         pass.columns.remove(&node_id);
