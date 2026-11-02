@@ -624,6 +624,15 @@
   release runs, 20,000 matrix strings took 128→77.5 ms; worker startup, numeric
   matrices, and the four Zoom drawing workloads had zero median paired difference.
   All 66 offline Zoom checks passed.
+  At `0f23f491`, reusable Path2D passes the 20 selected geometry pages (707/707
+  assertions); all 112 matrix-dictionary checks also pass with full RGBA readback
+  in place of the current center-pixel data URL. HTML/offscreen path suites rose to
+  202/203 and 203/204; dashed stroke hit testing still fails. All 44 transformation
+  pages held. The SVG path string parser is partial; reftests remain unverified.
+  Across 24 paired release runs, 3,000 mirrored video draws fell from 26 to 14 ms
+  (`0cea5b13`), 20,000 rectangle hit tests from 34 to 25 ms. Ordinary video draws,
+  badges, panels and flat clones had zero median paired difference. All 66 offline
+  Zoom checks passed; pixel tests cover opaque and translucent mirrored frames.
   Full WPT, broad performance and live Zoom remain unverified. The last reference
   Chrome attempt aborted on about:blank with “No usable sandbox”. The two baseline
   Rust failures (suites 24/25) remain.
