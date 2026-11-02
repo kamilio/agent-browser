@@ -6489,6 +6489,10 @@ pub fn install_dom_bindings<'js>(
                     if let Some(pseudo) = pseudo {
                         return Ok(layout.pseudo_style(tree, id, &pseudo).map(|s| s.get_property_value(&prop)));
                     }
+                    if matches!(prop.as_str(), "width" | "height")
+                        && let Some(px) = layout.resolved_css_dimension(tree, id, prop == "width") {
+                        return Ok(Some(format!("{px}px")));
+                    }
                     if prop == "grid-template-columns"
                         && let Some(columns) = layout.resolved_grid_columns(id) {
                         return Ok(Some(columns));

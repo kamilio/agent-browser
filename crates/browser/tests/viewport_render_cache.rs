@@ -236,3 +236,20 @@ fn body_offset_origin_tracks_the_containing_block() {
         "true,16,13;true,3,3;true,3,3"
     );
 }
+
+#[test]
+fn stretched_canvas_reflows_its_sibling_without_resizing_its_bitmap() {
+    let page = agent_browser::PlaywrightBrowser::launch().new_page();
+    page.set_content("<style>main{display:flex;height:64px}article{border:2px solid;padding:6px}canvas{display:block;height:50%;border:1px solid;padding:2px}</style><main><article><canvas width=20 height=10></canvas><div></div></article></main>").unwrap();
+    assert_eq!(
+        page.evaluate(r#"
+            const [main, item, tile, next] = ['main','article','canvas','div'].map(s => document.querySelector(s));
+            const sizes = () => [item.offsetWidth, tile.offsetWidth, tile.offsetHeight,
+                next.offsetTop - tile.offsetTop, getComputedStyle(tile).width, getComputedStyle(tile).height, tile.width, tile.height].join(',');
+            const before = sizes();
+            main.style.height = '104px';
+            [before, sizes()].join(';')
+        "#).unwrap(),
+        "70,54,30,30,48px,24px,20,10;110,94,50,50,88px,44px,20,10"
+    );
+}

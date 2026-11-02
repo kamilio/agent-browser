@@ -127,6 +127,7 @@ pub(super) fn stretch_row(
                 origin.0,
                 origin.1,
                 natural.available,
+                None,
                 Some((natural.width, Some(height))),
                 intrinsic,
                 styles,

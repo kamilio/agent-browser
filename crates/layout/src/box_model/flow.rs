@@ -85,8 +85,7 @@ pub(super) fn layout(
     inner_x: f32,
     inner_y: f32,
     inner_avail_w: f32,
-    assigned: Option<(f32, Option<f32>)>,
-    edges_h: f32,
+    content_height: Option<f32>,
     captioned_table: bool,
     is_rtl: bool,
     intrinsic: &HashMap<NodeId, IntrinsicWidths>,
@@ -212,6 +211,7 @@ pub(super) fn layout(
                 x as f32,
                 band.2 as f32,
                 inner_avail_w,
+                content_height,
                 Some((width, None)),
                 intrinsic,
                 styles,
@@ -296,6 +296,7 @@ pub(super) fn layout(
                 } else {
                     (inner_avail_w - (line_x - inner_x)).max(64.0)
                 },
+                content_height,
                 None,
                 intrinsic,
                 styles,
@@ -330,6 +331,7 @@ pub(super) fn layout(
                         line_x,
                         line_y,
                         (line_right - line_left).max(0.),
+                        content_height,
                         None,
                         intrinsic,
                         styles,
@@ -406,6 +408,7 @@ pub(super) fn layout(
                     line_y + line_height
                 },
                 block_width,
+                content_height,
                 block_assigned,
                 intrinsic,
                 styles,
@@ -424,13 +427,10 @@ pub(super) fn layout(
                     } else {
                         block_advance
                     };
-                    let inline_size = assigned
-                        .and_then(|(_, h)| h)
-                        .or_else(|| style.height.map(|h| style.outer_size(h, edges_h)));
                     let dy = inner_y - line_y
                         + if ry {
-                            inline_size.map_or(0., |h| {
-                                (h - edges_h).max(0.) - r.height - margins.vertical()
+                            content_height.map_or(0., |h| {
+                                h - r.height - margins.vertical()
                             })
                         } else {
                             0.

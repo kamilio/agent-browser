@@ -42,7 +42,7 @@ pub(super) fn layout(
         let children = crate::flex_layout::ordered_items(tree, id, styles, |child| {
             has_anchors = true;
             layout_node(
-                tree, child, x, y, width, None, intrinsic, styles, boxes, positioned, pass,
+                tree, child, x, y, width, None, None, intrinsic, styles, boxes, positioned, pass,
             );
         });
         let lines = resolve_rows(&children, style, width, styles, intrinsic, reverse_x, gap);
@@ -107,6 +107,7 @@ pub(super) fn layout(
                         item_x(item, m.left),
                         y,
                         width,
+                        None,
                         Some((w, None)),
                         intrinsic,
                         styles,
@@ -179,10 +180,7 @@ pub(super) fn layout(
             let m = cs.map(|s| s.layout_margin()).unwrap_or_default();
             let assigned = cs.and_then(|s| {
                 specified(s).or_else(|| {
-                    (s.properties.get("height").is_none_or(|v| v == "auto")
-                        && !s.auto_margins[0]
-                        && !s.auto_margins[2]
-                        && matches!(item_alignment(Some(s), style), "normal" | "stretch"))
+                    stretches_row_height(s, style)
                     .then(|| (height - m.vertical()).max(0.))
                 })
             });
@@ -201,6 +199,7 @@ pub(super) fn layout(
                         item_x(item, m.left),
                         line_y,
                         width,
+                        None,
                         Some((item.border_box_size as f32, assigned)),
                         intrinsic,
                         styles,

@@ -5,8 +5,59 @@ use std::collections::{BTreeMap, HashMap};
 use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
 
 use crate::box_model::{direct_or_control_text_len, intrinsic_element_media_size};
-use crate::style::{ComputedStyle, Display, FlexDirection, Position};
+use crate::style::{ComputedStyle, Display, FlexDirection, Position, StylesheetIndex};
 use crate::{FlexJustification, FlexLineItemInput, FlexLineResolvedItem, resolve_flex_line_items};
+
+// Natural ratios use content dimensions. An author ratio uses the box
+// selected by box-sizing. Both conversions take and return border-box sizes.
+#[derive(Clone, Copy)]
+pub(crate) struct AspectRatio {
+    value: f32,
+    border_box: bool,
+}
+
+impl AspectRatio {
+    fn preferred(style: &ComputedStyle, natural: Option<f32>) -> Option<Self> {
+        if let Some(css) = style.properties.get("aspect-ratio") {
+            let css = css.trim();
+            let ratio = css
+                .strip_prefix("auto ")
+                .or_else(|| css.strip_suffix(" auto"));
+            if (ratio.is_none() || natural.is_none())
+                && let Some(value) = crate::parse_media_ratio(ratio.unwrap_or(css))
+                    .filter(|v| v.is_finite() && *v > 0.)
+            {
+                return Some(Self {
+                    value,
+                    border_box: style
+                        .properties
+                        .get("box-sizing")
+                        .is_some_and(|v| v == "border-box"),
+                });
+            }
+        }
+        natural.map(|value| Self {
+            value,
+            border_box: false,
+        })
+    }
+
+    pub(crate) fn width(self, h: f32, ew: f32, eh: f32) -> f32 {
+        if self.border_box {
+            (h * self.value).max(ew)
+        } else {
+            (h - eh).max(0.) * self.value + ew
+        }
+    }
+
+    pub(crate) fn height(self, w: f32, ew: f32, eh: f32) -> f32 {
+        if self.border_box {
+            (w / self.value).max(eh)
+        } else {
+            (w - ew).max(0.) / self.value + eh
+        }
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct IntrinsicWidths {
@@ -14,6 +65,7 @@ pub(crate) struct IntrinsicWidths {
     pub(crate) min: f32,
     max: f32,
     pub(crate) media: (f32, f32),
+    pub(crate) ratio: Option<AspectRatio>,
     pub(crate) control_width: f32,
 }
 
@@ -41,6 +93,7 @@ pub(crate) fn measure_intrinsic_widths(
     root: NodeId,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     text: &BTreeMap<NodeId, crate::font_face::TextMetrics>,
+    generated: Option<(&StylesheetIndex, (f32, f32))>,
 ) -> HashMap<NodeId, IntrinsicWidths> {
     fn measure(
         tree: &DocumentTree,
@@ -49,7 +102,9 @@ pub(crate) fn measure_intrinsic_widths(
         styles: &BTreeMap<NodeId, ComputedStyle>,
         result: &mut HashMap<NodeId, IntrinsicWidths>,
         nowrap: bool,
+        height: Option<f32>,
         text: &BTreeMap<NodeId, crate::font_face::TextMetrics>,
+        generated: Option<(&StylesheetIndex, (f32, f32))>,
     ) -> IntrinsicWidths {
         let id = node.id;
         if style.is_some_and(|s| s.display == Display::None) {
@@ -59,9 +114,9 @@ pub(crate) fn measure_intrinsic_widths(
         let mut size = IntrinsicWidths::default();
         if node.kind.is_text() {
             if let Some(m) = text.get(&id) {
-                size.max=m.width;
-                size.min=if nowrap {m.width} else {m.word};
-                result.insert(id,size);
+                size.max = m.width;
+                size.min = if nowrap { m.width } else { m.word };
+                result.insert(id, size);
                 return size;
             }
             size.max = node.data.trim().chars().count() as f32 * 8.0;
@@ -77,15 +132,78 @@ pub(crate) fn measure_intrinsic_widths(
             };
         } else {
             let row = style.is_some_and(|s| {
-                s.display == Display::Flex && (s.flex_direction == FlexDirection::Row) != s.has_vertical_writing_mode()
+                s.display == Display::Flex
+                    && (s.flex_direction == FlexDirection::Row) != s.has_vertical_writing_mode()
             });
+            let single_row = style.filter(|s| row && height.is_some() && !wraps(s));
             let mut captions = IntrinsicWidths::default();
             let mut inline_max: f32 = 0.0;
+            let pseudo = |pseudo: &str| {
+                let (stylesheet, (viewport_w, viewport_h)) = generated?;
+                let s = stylesheet
+                    .pseudo_style(tree, id, style?, pseudo, viewport_w, viewport_h, true)?;
+                if matches!(s.position, Position::Absolute | Position::Fixed)
+                    || !s.has_principal_box()
+                {
+                    return None;
+                }
+                let mut parser = cssparser::Parser::new(s.properties.get("content")?);
+                let mut value = String::new();
+                while !parser.is_exhausted() {
+                    value.push_str(parser.expect_string().ok()?);
+                }
+                let max = value.trim().chars().count() as f32 * 8.;
+                let min = if s.wraps_text() {
+                    value
+                        .split_whitespace()
+                        .map(|w| w.chars().count())
+                        .max()
+                        .unwrap_or(0) as f32
+                        * 8.
+                } else {
+                    max
+                };
+                Some((min, max, s.display == Display::Inline))
+            };
+            if let Some((min, max, inline)) = pseudo("before") {
+                size.min = min;
+                size.max = max;
+                if inline {
+                    inline_max = max;
+                }
+            }
             let mut count = 0;
             for &child in &node.children {
-                let Ok(child_node) = tree.get(child) else { continue };
+                let Ok(child_node) = tree.get(child) else {
+                    continue;
+                };
                 let cs = styles.get(&child);
-                let mut contribution = measure(tree, child_node, cs, styles, result, nowrap, text);
+                let child_height = cs.and_then(|c| {
+                    let specified = c
+                        .height
+                        .or_else(|| c.height_pct.zip(height).map(|(p, h)| h * p / 100.));
+                    let stretched = || {
+                        single_row
+                            .filter(|s| in_flow(cs) && crate::box_model::stretches_row_height(c, s))
+                            .and(height)
+                    };
+                    let edges = c.padding.vertical() + c.border.vertical();
+                    specified
+                        .map(|h| c.outer_size(h, edges))
+                        .or_else(|| stretched().map(|h| h - c.margin.vertical()))
+                        .map(|h| (c.clamp_height(h, edges) - edges).max(0.))
+                });
+                let mut contribution = measure(
+                    tree,
+                    child_node,
+                    cs,
+                    styles,
+                    result,
+                    nowrap,
+                    child_height,
+                    text,
+                    generated,
+                );
                 if !in_flow(cs) {
                     continue;
                 }
@@ -132,6 +250,10 @@ pub(crate) fn measure_intrinsic_widths(
                     size.min = size.min.max(contribution.min + margin);
                 }
             }
+            if let Some((min, max, inline)) = pseudo("after") {
+                size.min = size.min.max(min);
+                size.max = size.max.max(if inline { inline_max + max } else { max });
+            }
             if let Some(s) = style {
                 if row && count > 1 {
                     let gap = s.column_gap * (count - 1) as f32;
@@ -141,7 +263,14 @@ pub(crate) fn measure_intrinsic_widths(
                     size.max += gap;
                 }
                 size.media = intrinsic_element_media_size(node);
-                let media_width = size.media.0;
+                let natural = (node.tag_name == "canvas" && size.media.0 > 0. && size.media.1 > 0.)
+                    .then(|| size.media.0 / size.media.1);
+                size.ratio = AspectRatio::preferred(s, natural);
+                let media_width = size.ratio.zip(height).map_or(size.media.0, |(r, h)| {
+                    let ew = s.padding.horizontal() + s.border.horizontal();
+                    let eh = s.padding.vertical() + s.border.vertical();
+                    r.width(h + eh, ew, eh) - ew
+                });
                 size.control_width = direct_or_control_text_len(tree, node) as f32 * 8.;
                 let control_width = size.control_width;
                 size.min = size.min.max(media_width).max(s.min_width);
@@ -175,7 +304,17 @@ pub(crate) fn measure_intrinsic_widths(
     }
     let mut result = HashMap::with_capacity(styles.len());
     if let Ok(node) = tree.get(root) {
-        measure(tree, node, styles.get(&root), styles, &mut result, false, text);
+        measure(
+            tree,
+            node,
+            styles.get(&root),
+            styles,
+            &mut result,
+            false,
+            None,
+            text,
+            generated,
+        );
     }
     result
 }

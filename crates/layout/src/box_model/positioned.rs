@@ -135,31 +135,19 @@ pub(super) fn layout_positioned(
         } else {
             "justify-self"
         };
+        let align = style.properties.get(key).map_or("normal", String::as_str);
+        let transfer = intrinsic[&id].ratio.is_some() && if vertical {
+            style.width.is_some() || style.width_pct.is_some()
+        } else {
+            style.height.is_some() || style.height_pct.is_some()
+        };
         !replaced
             && style.display != Display::Table
-            && style
-                .properties
-                .get(key)
-                .is_none_or(|v| matches!(v.as_str(), "auto" | "normal" | "stretch"))
+            && (align == "stretch" || matches!(align, "auto" | "normal") && !transfer)
     };
     let room =
         (cb.width - left.unwrap_or(0.) - right.unwrap_or(0.) - ml.unwrap_or(0.) - mr.unwrap_or(0.))
             .max(0.);
-    let mut width = style
-        .width
-        .or_else(|| style.width_pct.map(|p| cb.width * p / 100.))
-        .map(|w| style.outer_size(w, ew))
-        .unwrap_or_else(|| {
-            if left.is_some() && right.is_some() && stretches(false) {
-                room.max(ew)
-            } else {
-                intrinsic[&id].shrink_to_fit(room)
-            }
-        });
-    if let Some(max) = style.max_width {
-        width = width.min(style.outer_size(max, ew));
-    }
-    width = width.max(style.outer_size(style.min_width, ew));
     let height = style
         .height
         .or_else(|| style.height_pct.map(|p| cb.height * p / 100.))
@@ -170,6 +158,23 @@ pub(super) fn layout_positioned(
             )
         })
         .map(|h| style.clamp_height(h, eh));
+    let mut width = style
+        .width
+        .or_else(|| style.width_pct.map(|p| cb.width * p / 100.))
+        .map(|w| style.outer_size(w, ew))
+        .unwrap_or_else(|| {
+            if let Some((r, h)) = intrinsic[&id].ratio.zip(height) {
+                r.width(h, ew, eh)
+            } else if left.is_some() && right.is_some() && stretches(false) {
+                room.max(ew)
+            } else {
+                intrinsic[&id].shrink_to_fit(room)
+            }
+        });
+    if let Some(max) = style.max_width {
+        width = width.min(style.outer_size(max, ew));
+    }
+    width = width.max(style.outer_size(style.min_width, ew));
 
     let axis = |vertical: bool, size: f32| {
         let (start, end, basis, m1, m2) = if vertical {
@@ -201,6 +206,7 @@ pub(super) fn layout_positioned(
         x,
         y,
         cb.width,
+        None,
         Some((width, height)),
         intrinsic,
         styles,

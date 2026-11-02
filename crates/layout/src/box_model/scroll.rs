@@ -271,7 +271,7 @@ pub(super) fn scroll_direction(s: &ComputedStyle) -> (bool, bool) {
     (x, y)
 }
 
-pub(super) fn overflow_axes(s: &ComputedStyle) -> (&str, &str) {
+pub(super) fn specified_overflow_axes(s: &ComputedStyle) -> (&str, &str) {
     let mut shorthand = s
         .properties
         .get("overflow")
@@ -283,6 +283,11 @@ pub(super) fn overflow_axes(s: &ComputedStyle) -> (&str, &str) {
         .properties
         .get("overflow-y")
         .map_or(shorthand.next().unwrap_or(first), String::as_str);
+    (x,y)
+}
+
+pub(super) fn overflow_axes(s: &ComputedStyle) -> (&str, &str) {
+    let (x,y) = specified_overflow_axes(s);
     let compute = |a, b| {
         if !matches!(b, "visible" | "clip") {
             match a {

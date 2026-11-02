@@ -82,6 +82,7 @@ struct LayoutPass {
     viewport: (f32, f32),
     intrinsic_heights: BTreeMap<NodeId, IntrinsicHeight>,
     measuring_item: Option<NodeId>,
+    indefinite_height: Option<NodeId>,
     measured_lines: BTreeMap<NodeId, flex_row::MeasuredLines>,
     tracks: grid::TrackCache,
     percentage_height_ancestors: std::collections::BTreeSet<NodeId>,
@@ -194,7 +195,8 @@ impl LayoutTree {
         stylesheet: std::sync::Arc<crate::style::StylesheetIndex>,
     ) -> Self {
         let text = crate::font_face::text_metrics(tree,&styles,fonts);
-        let intrinsic = measure_intrinsic_widths(tree, root, &styles, &text);
+        let intrinsic = measure_intrinsic_widths(tree, root, &styles, &text,
+            stylesheet.has_generated_pseudos().then_some((&stylesheet, (viewport_width, viewport_height))));
         let mut boxes = BTreeMap::new();
         let mut positioned_nodes = Vec::new();
 
@@ -213,7 +215,7 @@ impl LayoutTree {
         let mut pass = LayoutPass {
             text,
             viewport: (viewport_width, viewport_height), has_percentage_spacing: !percentage_nodes.is_empty(),
-            columns: BTreeMap::new(), caption_heights: BTreeMap::new(), intrinsic_heights: BTreeMap::new(), measuring_item: None, measured_lines: BTreeMap::new(), tracks: Default::default(), percentage_height_ancestors,
+            columns: BTreeMap::new(), caption_heights: BTreeMap::new(), intrinsic_heights: BTreeMap::new(), measuring_item: None, indefinite_height: None, measured_lines: BTreeMap::new(), tracks: Default::default(), percentage_height_ancestors,
         };
         layout_node(
             tree,
@@ -221,6 +223,7 @@ impl LayoutTree {
             0.0,
             0.0,
             viewport_width,
+            None,
             None,
             &intrinsic,
             &styles,
@@ -331,7 +334,7 @@ impl LayoutTree {
     }
 
     pub fn pseudo_style(&self, tree: &DocumentTree, id: NodeId, pseudo: &str) -> Option<ComputedStyle> {
-        self.stylesheet.pseudo_style(tree, id, self.style_of(id)?, pseudo, self.viewport_width, self.viewport_height)
+        self.stylesheet.pseudo_style(tree, id, self.style_of(id)?, pseudo, self.viewport_width, self.viewport_height, false)
     }
 
     pub fn style_of(&self, node_id: NodeId) -> Option<&ComputedStyle> {
@@ -461,6 +464,27 @@ impl LayoutTree {
         } else {
             self.untranslated_rect_of(id)
         }
+    }
+
+    /// CSSOM exposes the used width/height for HTML elements that generate a sized box.
+    pub fn resolved_css_dimension(&self, tree: &DocumentTree, id: NodeId, width: bool) -> Option<f32> {
+        let node = tree.get(id).ok()?;
+        let s = self.styles.get(&id)?;
+        if !node.is_html_element() || !s.has_principal_box() || !self.boxes.contains_key(&id) {
+            return None;
+        }
+        if s.is_non_replaced_inline(&node.tag_name)
+            && !matches!(s.position, Position::Absolute | Position::Fixed)
+            && !s.properties.get("float").is_some_and(|v| matches!(v.as_str(),"left"|"right"|"inline-start"|"inline-end"))
+            && !node.parent.and_then(|p| self.styles.get(&p)).is_some_and(|p| matches!(p.display, Display::Flex | Display::Grid)) {
+            return None;
+        }
+        let r = self.grid_or_border_rect(id, self.untranslated_rect_of(id));
+        let size = if width { r.width } else { r.height };
+        if s.properties.get("box-sizing").is_some_and(|v| v == "border-box") { return Some(size); }
+        let edges = if width { s.layout_padding().horizontal() + s.border.horizontal() }
+            else { s.layout_padding().vertical() + s.border.vertical() };
+        Some((size - edges).max(0.))
     }
 
     /// CSSOM client metrics: padding-box dimensions and its inset from the
@@ -766,6 +790,15 @@ fn item_alignment<'a>(child: Option<&'a ComputedStyle>, parent: &'a ComputedStyl
         .map_or("normal", String::as_str)
 }
 
+pub(crate) fn stretches_row_height(child: &ComputedStyle, parent: &ComputedStyle) -> bool {
+    match child.properties.get("height").map(String::as_str) {
+        Some("stretch") => true,
+        Some("auto") | None => !child.auto_margins[0] && !child.auto_margins[2]
+            && matches!(item_alignment(Some(child), parent), "normal" | "stretch"),
+        _ => false,
+    }
+}
+
 fn flex_cross_offset(
     child: Option<&ComputedStyle>,
     parent: &ComputedStyle,
@@ -879,6 +912,7 @@ fn layout_node(
     origin_x: f32,
     origin_y: f32,
     available_width: f32,
+    available_height: Option<f32>,
     assigned: Option<(f32, Option<f32>)>,
     intrinsic: &HashMap<NodeId, IntrinsicWidths>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
@@ -906,6 +940,7 @@ fn layout_node(
                     origin_x,
                     cursor_y,
                     available_width,
+                    None,
                     None,
                     intrinsic,
                     styles,
@@ -988,12 +1023,32 @@ fn layout_node(
             let edges_h = padding.vertical() + style.border.vertical();
             let min_w = style.outer_size(style.min_width, edges_w);
             let max_w = style.max_width.map(|w| style.outer_size(w, edges_w));
+            let definite = assigned.and_then(|(_, h)| h).or_else(|| style.height
+                .or_else(|| style.height_pct.zip(available_height).map(|(p,h)| p * h / 100.))
+                .map(|h| style.outer_size(h, edges_h)));
+            let child_basis = definite.filter(|_| pass.indefinite_height != Some(node_id));
+            let ratio = sizes.ratio;
             let explicit_w = resolved_width
                 .or_else(|| {
                     style
                         .width
                         .or_else(|| style.width_pct.map(|pct| available_width * (pct / 100.0)))
                         .map(|w| style.outer_size(w, edges_w))
+                }).or_else(|| ratio.zip(child_basis).map(|(r, h)| {
+                    let w = r.width(style.clamp_height(h, edges_h), edges_w, edges_h);
+                    if sizes.min > w && style.properties.get("min-width").is_none_or(|v| v == "auto")
+                        && matches!(scroll::specified_overflow_axes(style).0, "visible" | "clip") {
+                        w.max(sizes.min)
+                    } else { w }
+                }))
+                .or_else(|| {
+                    // With two auto sizes, transfer block-axis constraints through
+                    // the ratio before applying constraints on the inline axis.
+                    let r = ratio.filter(|_| node.tag_name == "canvas")?;
+                    let w = sizes.media.0 + edges_w;
+                    let min = r.width(style.outer_size(style.min_height, edges_h), edges_w, edges_h);
+                    let max = style.max_height.map_or(f32::INFINITY, |h| r.width(style.outer_size(h, edges_h), edges_w, edges_h));
+                    Some(w.min(max).max(min))
                 });
 
             let mut content_avail_w = explicit_w
@@ -1039,13 +1094,19 @@ fn layout_node(
                 _ => origin_y + margin.top,
             };
 
+            // A definite width transfers through the preferred ratio before
+            // laying out percentage-height descendants.
+            let child_basis = child_basis.or_else(|| {
+                let r = ratio?;
+                (explicit_w.is_some() && pass.indefinite_height != Some(node_id))
+                    .then(|| r.height(content_avail_w, edges_w, edges_h))
+            });
+            let content_height = child_basis.map(|h| (style.clamp_height(h, edges_h) - edges_h).max(0.));
             let inner_avail_w = (content_avail_w - edges_w).max(0.);
             if pass.has_percentage_spacing && (style.display != Display::Grid || style.has_vertical_writing_mode()) {
                 let viewport = pass.viewport;
                 let basis = if style.has_vertical_writing_mode() {
-                    assigned.and_then(|(_, h)| h)
-                        .or_else(|| style.height.map(|h| style.outer_size(h, edges_h)))
-                        .map(|h| (style.clamp_height(h, edges_h) - edges_h).max(0.))
+                    content_height
                 } else { Some(inner_avail_w) };
                 if let Some(basis) = basis {
                     for &child in &node.children { resolve_child_spacing(styles, child, basis, viewport); }
@@ -1075,6 +1136,7 @@ fn layout_node(
                             y + height,
                             content_avail_w,
                             None,
+                            None,
                             intrinsic,
                             styles,
                             boxes,
@@ -1098,13 +1160,11 @@ fn layout_node(
 
             let vertical_main = style.display == Display::Flex && (style.flex_direction == FlexDirection::Column) != style.has_vertical_writing_mode();
             if vertical_main {
-                let definite = assigned.and_then(|(_, h)| h).or_else(|| style.height.map(|h| style.outer_size(h, edges_h)));
-                let (right, height) = flex_column::layout(tree, node_id, style, inner_x, inner_y, inner_avail_w, definite, intrinsic, styles, boxes, positioned_nodes, pass);
+                let (right, height) = flex_column::layout(tree, node_id, style, inner_x, inner_y, inner_avail_w, child_basis, intrinsic, styles, boxes, positioned_nodes, pass);
                 children_max_right = right;
                 children_max_bottom = inner_y + height;
             } else if style.display == Display::Flex {
-                let definite = assigned.and_then(|(_, h)| h).or_else(|| style.height.map(|h| style.outer_size(h, edges_h)));
-                let (right, height) = flex_row::layout(tree, node_id, style, inner_x, inner_y, inner_avail_w, definite, intrinsic, styles, boxes, positioned_nodes, pass);
+                let (right, height) = flex_row::layout(tree, node_id, style, inner_x, inner_y, inner_avail_w, child_basis, intrinsic, styles, boxes, positioned_nodes, pass);
                 children_max_right = right;
                 children_max_bottom = inner_y + height;
             } else if style.display == Display::TableRow {
@@ -1118,6 +1178,7 @@ fn layout_node(
                         if is_out_of_flow { inner_x } else { cur_x },
                         inner_y,
                         inner_avail_w,
+                        None,
                         None,
                         intrinsic,
                         styles,
@@ -1212,6 +1273,7 @@ fn layout_node(
                         if nested { pass.measuring_item = Some(child); }
                         let measured = layout_node(
                             tree, child, cell_x, if is_oof { inner_y } else { row_y }, cell_avail_w,
+                            None,
                             assigned, intrinsic, styles, boxes, positioned_nodes, pass,
                         );
                         pass.measuring_item = previous;
@@ -1256,13 +1318,15 @@ fn layout_node(
                 else { pass.columns.remove(&node_id); }
             } else if !node.children.is_empty() {
                 (children_max_right, children_max_bottom) = flow::layout(tree, node, style,
-                    inner_x, inner_y, inner_avail_w, assigned, edges_h, captioned_table,
+                    inner_x, inner_y, inner_avail_w, content_height, captioned_table,
                     is_rtl, intrinsic, styles, boxes, positioned_nodes, pass);
             }
 
             let (raw_media_w, raw_media_h) = sizes.media;
             let intrinsic_media_w = if style.width_pct.is_some() && matches!(style.position, Position::Absolute | Position::Fixed) { 0.0 } else { raw_media_w };
-            let intrinsic_media_h = if style.height_pct.is_some() && matches!(style.position, Position::Absolute | Position::Fixed) { 0.0 } else { raw_media_h };
+            let intrinsic_media_h = if let Some(r) = ratio && definite.is_none() {
+                r.height(content_avail_w, edges_w, edges_h) - edges_h
+            } else if style.height_pct.is_some() && matches!(style.position, Position::Absolute | Position::Fixed) { 0.0 } else { raw_media_h };
             let content_h = (children_max_bottom - inner_y).max(intrinsic_media_h).max(
                 if sizes.control_width > 0.0 {
                     style.font_size * 1.1
@@ -1270,9 +1334,12 @@ fn layout_node(
                     0.0
                 },
             );
-            let total_h = assigned.and_then(|(_, h)| h)
-                .or_else(|| style.height.map(|h| style.outer_size(h, edges_h)))
-                .unwrap_or(content_h + padding.vertical() + style.border.vertical());
+            let auto_h = if ratio.is_some() && definite.is_none()
+                && (style.properties.get("min-height").is_some_and(|v| v != "auto")
+                    || !matches!(scroll::specified_overflow_axes(style).1, "visible" | "clip")) {
+                intrinsic_media_h
+            } else { content_h };
+            let total_h = definite.unwrap_or(auto_h + edges_h);
             let total_h = style.clamp_height(total_h, edges_h);
 
             let content_w = (children_max_right - inner_x)
@@ -1280,7 +1347,7 @@ fn layout_node(
                 .max(intrinsic_content_w);
             let mut total_w = explicit_w
                 .unwrap_or_else(|| {
-                    if intrinsic_media_w > 0.0 {
+                    if intrinsic_media_w > 0.0 || node.tag_name == "canvas" {
                         intrinsic_media_w + padding.horizontal() + style.border.horizontal()
                     } else {
                         match style.display {
@@ -1306,7 +1373,7 @@ fn layout_node(
 
             // Resolve percentage heights now that the parent height is known.
             // Widths were resolved against the content box during child layout.
-            if style.display != Display::Flex && pass.percentage_height_ancestors.contains(&node_id) {
+            if matches!(style.display, Display::Grid | Display::Table | Display::TableRow) && child_basis.is_some() && pass.percentage_height_ancestors.contains(&node_id) {
                 for &child in &node.children {
                     if let Some(cs) = styles.get(&child)
                         && let Some(hp) = cs.height_pct
@@ -1394,7 +1461,11 @@ pub(crate) fn intrinsic_element_media_size(node: &agent_browser_dom::DocumentNod
         }
         return (attr_w.unwrap_or(0.0), attr_h.unwrap_or(0.0));
     }
-    if matches!(node.tag_name.as_str(), "canvas" | "iframe") {
+    if node.tag_name == "canvas" {
+        let (w,h) = agent_browser_dom::resolve_canvas_intrinsic_size(node.get_attribute("width"), node.get_attribute("height"));
+        return (w as f32, h as f32);
+    }
+    if node.tag_name == "iframe" {
         let w = node
             .get_attribute("width")
             .and_then(|v| v.trim_end_matches("px").trim().parse::<f32>().ok())

@@ -1629,15 +1629,15 @@ pub(crate) fn compute_element_style(
         || (tag == "dialog" && node.get_attribute("open").is_none());
     cascade_declarations(&mut style, node, parent_style, matched, node.get_attribute("style"), hidden, (viewport_w, viewport_h));
 
-    // Width/height HTML attributes fallback for img/svg/canvas/input
-    if style.width.is_none() && style.width_pct.is_none() {
+    // Canvas dimensions size its bitmap; CSS sizes its box independently.
+    if tag != "canvas" && style.width.is_none() && style.width_pct.is_none() {
         if let Some(w_attr) = node.get_attribute("width") {
             if let Some(px) = parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h) {
                 style.width = Some(px);
             }
         }
     }
-    if style.height.is_none() && style.height_pct.is_none() {
+    if tag != "canvas" && style.height.is_none() && style.height_pct.is_none() {
         if let Some(h_attr) = node.get_attribute("height") {
             if let Some(px) = parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h) {
                 style.height = Some(px);
@@ -1969,6 +1969,10 @@ fn cascade_declarations(
 }
 
 impl StylesheetIndex {
+    pub(crate) fn has_generated_pseudos(&self) -> bool {
+        self.pseudos.contains_key("before") || self.pseudos.contains_key("after")
+    }
+
     pub(crate) fn pseudo_style(
         &self,
         tree: &DocumentTree,
@@ -1977,11 +1981,14 @@ impl StylesheetIndex {
         pseudo: &str,
         viewport_w: f32,
         viewport_h: f32,
+        only_matched: bool,
     ) -> Option<ComputedStyle> {
         let node = tree.get(id).ok()?;
-        let mut style = default_style_for_tag("span", Some(parent));
         let rules = self.pseudos.get(pseudo).map_or(&[][..], Vec::as_slice);
+        if only_matched && rules.is_empty() { return None; }
         let mut matched = self.matched_rules(tree, id, rules);
+        if only_matched && matched.is_empty() { return None; }
+        let mut style = default_style_for_tag("span", Some(parent));
         if pseudo == "marker" {
             // Marker boxes take their display and positioning from the list, not from author rules.
             style.display = if parent
@@ -2064,7 +2071,7 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
         "span" | "a" | "strong" | "em" | "b" | "i" | "code" | "label" | "small" | "sub"
         | "sup" | "abbr" | "acronym" | "cite" | "dfn" | "kbd" | "mark" | "q" | "s" | "samp"
         | "time" | "tt" | "u" | "var" | "del" | "ins" | "big" | "font" | "bdi" | "bdo"
-        | "wbr" | "ruby" | "rt" | "rp" | "iframe" => Display::Inline,
+        | "wbr" | "ruby" | "rt" | "rp" | "iframe" | "canvas" => Display::Inline,
         "button" | "input" | "select" | "textarea" | "img" => Display::InlineBlock,
         "table" => Display::Table,
         "caption" => Display::TableCaption,

@@ -30,7 +30,7 @@ pub(super) fn layout(
     };
     let children = crate::flex_layout::ordered_items(tree, id, styles, |child| {
         layout_node(
-            tree, child, x, y, width, None, intrinsic, styles, boxes, positioned, pass,
+            tree, child, x, y, width, None, None, intrinsic, styles, boxes, positioned, pass,
         );
     });
     let cross_width = |child: NodeId, available: f32, stretch: bool| {
@@ -119,7 +119,10 @@ pub(super) fn layout(
             && tree.get(child).is_ok_and(|n| n.children.is_empty())
         {
             let intrinsic = intrinsic[&child];
-            intrinsic.media.1.max(if intrinsic.control_width > 0. {
+            let media_height = intrinsic.ratio.map_or(intrinsic.media.1, |ratio| {
+                ratio.height(item_w, s.layout_padding().horizontal() + s.border.horizontal(), e) - e
+            });
+            media_height.max(if intrinsic.control_width > 0. {
                 s.font_size * 1.1
             } else {
                 0.
@@ -131,12 +134,16 @@ pub(super) fn layout(
         {
             m.content
         } else {
+            // Content contributions are measured before flexing; the specified
+            // main size is not a percentage basis for descendants at this point.
+            let previous = pass.indefinite_height.replace(child);
             let (r, h) = layout_node(
                 tree,
                 child,
                 x,
                 y,
                 width,
+                None,
                 Some((item_w, None)),
                 intrinsic,
                 styles,
@@ -144,6 +151,7 @@ pub(super) fn layout(
                 positioned,
                 pass,
             );
+            pass.indefinite_height = previous;
             pass.intrinsic_heights.insert(
                 child,
                 IntrinsicHeight {
@@ -179,7 +187,7 @@ pub(super) fn layout(
             margin_end: if reverse { mt } else { mb },
             border_padding: e as f64,
         });
-        measured.push((laid_out, item_w, m.horizontal()));
+        measured.push((laid_out, item_w, m.horizontal(), basis.is_some() || definite.is_some() || cs.is_some_and(|s| s.has_vertical_writing_mode()) || parent.has_vertical_writing_mode()));
     }
     let height = definite.unwrap_or_else(|| {
         // The anonymous content box of an auto-height fieldset does not inherit
@@ -201,7 +209,7 @@ pub(super) fn layout(
             let w = line
                 .iter()
                 .map(|i| {
-                    let (_, w, margin) = measured[i.index];
+                    let (_, w, margin, _) = measured[i.index];
                     w + margin
                 })
                 .fold(0., f32::max);
@@ -227,7 +235,7 @@ pub(super) fn layout(
             let child = children[item.index];
             let cs = styles.get(&child);
             let m = cs.map(|s| s.layout_margin()).unwrap_or_default();
-            let (prior_box, item_w, _) = measured[item.index];
+            let (prior_box, item_w, _, definite_item) = measured[item.index];
             let w = if wraps {
                 cross_width(child, line_width, true)
             } else {
@@ -248,12 +256,15 @@ pub(super) fn layout(
                 }
                 r
             } else {
-                layout_node(
+                let previous = pass.indefinite_height;
+                if !definite_item { pass.indefinite_height = Some(child); }
+                let r = layout_node(
                     tree,
                     child,
                     target_x,
                     target_y,
                     line_width,
+                    None,
                     Some((w, Some(h))),
                     intrinsic,
                     styles,
@@ -261,7 +272,9 @@ pub(super) fn layout(
                     positioned,
                     pass,
                 )
-                .0
+                .0;
+                pass.indefinite_height = previous;
+                r
             };
             right = right.max(r.right());
         }
