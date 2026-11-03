@@ -15,6 +15,19 @@
 
 ## Current status
 
+- Document parsing now honors the absence of declarative shadow flags (`42327b32`).
+  A closed root without explicit permission cannot be copied by cloning its host
+  or exposed by serializing it. In the registry, clone and shadow selection,
+  3,342/3,484 assertions passed on 76 reporting pages (up 7, none lost);
+  13/13 additional shadow assertions and all 6,908 getHTML cases passed.
+  In 21 paired release runs, parsing 600 default/explicit shadow roots took
+  11/10 ms (11/11 before); 2,000 ordinary fragment replacements stayed at 6 ms.
+  None of six clone/import medians rose. All 124 targeted runtime tests, 11
+  viewport tests, two Zoom fixtures and 67 offline media checks passed. Live
+  Zoom remains unverified: reference Chrome aborts on about:blank without a
+  usable sandbox. Cross-document adoption still mishandles null registries;
+  the earlier performance regressions below remain open.
+
 - Range and sibling markup (`e1b78528`, `8f574e55`): fragments use their context's
   document and registry. Inserting or replacing a sibling inside a closed shadow
   root keeps the markup private. Clean release builds gained 5 assertions without
