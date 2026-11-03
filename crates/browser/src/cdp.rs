@@ -4267,6 +4267,17 @@ fn handle_cdp_ws_rpc(
                 r#"{"plainText":""}"#.to_owned()
             }
         }
+        "Zoom.participantAudio" => {
+            let result=state.targets.get(&target_id_from_path).and_then(|t| {
+                let url=agent_browser_net::ParsedUrl::parse(&t.url).ok()?;
+                if url.scheme!="https" || (url.host!="zoom.us" && !url.host.ends_with(".zoom.us")) {return None;}
+                crate::zoom::parse_zoom_meeting_url(&t.url).ok()?;
+                let owner=extract_json_string_field(payload_text,"owner")?;
+                let op=extract_json_string_field(payload_text,"op")?;
+                crate::zoom_media_pipe::participant_audio(&target_id_from_path,&owner,&op)
+            });
+            result.unwrap_or_else(||r#"{"running":false}"#.into())
+        }
         "Zoom.getAudioPlayoutStats" => {
             match crate::zoom_media_pipe::stats() {
                 Some(stats) =>

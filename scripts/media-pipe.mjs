@@ -1,6 +1,6 @@
 /** Framed binary messages over ordinary child stdin/stdout pipes. The length
  * prefix handles partial/coalesced reads; limits apply before allocation. */
-export const MediaMessage = Object.freeze({ SPEECH: 1, VIDEO_STATE: 2, STOP: 3, PCM: 16, STATS: 17, READY: 18, ENDED: 19 });
+export const MediaMessage = Object.freeze({ SPEECH: 1, VIDEO_STATE: 2, STOP: 3, TRACK_CONTROL: 4, TRACK: 20, PCM: 16, STATS: 17, READY: 18, ENDED: 19 });
 const LIMIT = 32768;
 
 export class MediaDecoder {

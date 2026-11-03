@@ -13,6 +13,7 @@ const SCRIPTS: &[(&str, &str)] = &[
         "zoom-video-publisher.mjs",
         include_str!("../../../scripts/zoom-video-publisher.mjs"),
     ),
+    ("zoom-participant-audio.mjs", include_str!("../../../scripts/zoom-participant-audio.mjs")),
     (
         "audio-readiness.mjs",
         include_str!("../../../scripts/audio-readiness.mjs"),

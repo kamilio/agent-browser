@@ -67262,13 +67262,7 @@ impl LiveWssWasmZoomMeetingEngine {
             let Ok(route) = parse_zoom_meeting_url(&url_owned) else { return; };
             let mut transport =
                 agent_browser_net::LiveSocketTransport::new(std::time::Duration::from_secs(15));
-            let is_primary_bot = name_owned == "PoeTeamBot" || name_owned == "Agent Notetaker";
-            let file_prefix = if is_primary_bot {
-                live_zoom_media_prefix()
-            } else {
-                let slug: String = name_owned.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' }).collect();
-                format!("{}-sim-{slug}", live_zoom_media_prefix())
-            };
+            let file_prefix = live_zoom_media_prefix();
             let _ = std::fs::write(format!("{file_prefix}-video-state.json"), r#"{"videoOn":false,"mouth":0,"visemeId":0,"headFrame":0}"#);
             let _ = std::fs::write(format!("{file_prefix}-speech-24k.pcm"), b"");
             let _ = std::fs::write(format!("{file_prefix}-speech-in.pcm"), b"");
@@ -67332,7 +67326,7 @@ impl LiveWssWasmZoomMeetingEngine {
                 let meeting_num_u64 = route.meeting_number.parse::<u64>().unwrap_or(0);
                 let post_body = format!(
                     r#"{{"meetingId":{},"name":"{}","pwd":"{}","email":"{}"}}"#,
-                    meeting_num_u64, name_owned, pwd_raw, if is_primary_bot { "kjopek@quora.com" } else { "" }
+                    meeting_num_u64, name_owned, pwd_raw, if name_owned == "PoeTeamBot" || name_owned == "Agent Notetaker" { "kjopek@quora.com" } else { "" }
                 );
                 if let Ok(post_ex) = transport.send("POST", &post_parsed, &post_headers, Some(post_body.as_bytes())) {
                     Self::collect_set_cookies(&post_ex.headers, &mut guest_cookies);
@@ -67472,7 +67466,7 @@ impl LiveWssWasmZoomMeetingEngine {
                 let _ = std::fs::write(format!("{file_prefix}-pcm-in.raw"), b"");
                 let _ = std::fs::write(format!("{file_prefix}-leave.signal"), "");
                 let _ = std::fs::write(format!("{file_prefix}-mute.signal"), "");
-                if is_primary_bot {
+                {
                     let _ = std::fs::write(live_zoom_media_path("breakout-control.json"), "");
                     let _ = std::fs::write(live_zoom_media_path("breakout-actions.jsonl"), "");
                     let _ = std::fs::write(
@@ -67494,7 +67488,7 @@ impl LiveWssWasmZoomMeetingEngine {
                         let mut last_video_on: Option<bool> = None;
                         let mut last_microphone_muted: Option<bool> = None;
                         while alive_bg.load(std::sync::atomic::Ordering::Relaxed) {
-                            let controlled_mute = if is_primary_bot { live_microphone_muted() } else { None };
+                            let controlled_mute = live_microphone_muted();
                             if let Some(muted) = controlled_mute
                                 && last_microphone_muted != Some(muted)
                             {
@@ -67547,8 +67541,7 @@ impl LiveWssWasmZoomMeetingEngine {
                                     let _ = ws_sender.send_text(&frame_str);
                                 }
                             }
-                            if is_primary_bot
-                                && let Ok(bo_act) = std::fs::read_to_string(live_zoom_media_path("breakout-actions.jsonl"))
+                            if let Ok(bo_act) = std::fs::read_to_string(live_zoom_media_path("breakout-actions.jsonl"))
                             {
                                 let nid = node_bg.load(std::sync::atomic::Ordering::Relaxed);
                                 if nid > 0 {
@@ -67867,7 +67860,7 @@ impl LiveWssWasmZoomMeetingEngine {
                                                 "--file-prefix", &file_prefix,
                                                 "--speech-protocol", "pipe-v1",
                                                 "--parent-pid", &std::process::id().to_string(),
-                                                "--primary", if is_primary_bot { "true" } else { "false" },
+                                                "--primary", "true",
                                                 "--camera-frame", &camera_frame_source(),
                                             ])
                                             .stdin(std::process::Stdio::piped())

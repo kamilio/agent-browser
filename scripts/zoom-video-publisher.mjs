@@ -1,3 +1,4 @@
+import { ParticipantAudio, tapParticipantAudio } from "./zoom-participant-audio.mjs";
 import { watchParent } from "./parent-lifetime.mjs";
 import { startMediaClock } from "./media-clock.mjs";
 import { audioReadiness } from "./audio-readiness.mjs";
@@ -193,7 +194,7 @@ const muteSignal = latestTextFile(`${filePrefix}-mute.signal`);
 const speechProtocol = args["speech-protocol"] ?? "raw-v0";
 let pipeVideoState = { videoOn: false };
 let videoInputControl;
-let audioInputCommand, audioInputStats;
+let audioInputCommand, audioInputStats, participantAudio, trackOwner;
 const pipeOutput = speechProtocol === "pipe-v1" ? mediaWriter(process.stdout) : null;
 const audioState = audioReadiness(() => {
 	ports.snapshot(true);
@@ -211,6 +212,12 @@ if (pipeOutput) {
         if (kind === MediaMessage.STOP && data.toString() === "host-ended") {
             process.stdout.once("finish", () => process.exit(0));
             pipeOutput(MediaMessage.ENDED, "host-ended");
+        }
+        else if (kind === MediaMessage.TRACK_CONTROL) {
+            const owner=data.toString();
+            trackOwner=owner;
+            if (participantAudio) participantAudio.control(owner!=="stop");
+            else if (owner!=="stop") pipeOutput(MediaMessage.TRACK, owner+JSON.stringify({failure:"TRACK_CODEC_UNAVAILABLE"}));
         }
         else if (kind === MediaMessage.SPEECH) {
             if (!audioInputCommand) throw Error("Audio worker not initialized");
@@ -477,9 +484,23 @@ const breakoutState = {
 		const audioWorker = ports.attach(new Worker(
 			URL.createObjectURL(new Blob([audioClockModule, wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
 		), "audio-encode");
+		const tapped = pipeOutput ? tapParticipantAudio(audioRaw) : audioRaw;
 		const audioDecodeWorker = ports.attach(new Worker(
-			URL.createObjectURL(new Blob([audioClockModule, wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
+			URL.createObjectURL(new Blob([audioClockModule, wrapWorkerCode(tapped, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
 		), "audio-decode");
+		if (tapped !== audioRaw) participantAudio = new ParticipantAudio({
+			primary:audioDecodeWorker, wasm:audioWasm, selfId:nodeId,
+			output:m=>pipeOutput(MediaMessage.TRACK,trackOwner+JSON.stringify(m)),
+			createWorker:()=>{
+				const code = wrapWorkerCode('globalThis.WebSocket=class {constructor(){throw Error("Offline decoder")}};'+audioRaw,"/tmp/audio.encode.wasm")
+					+'\nself.addEventListener("message",({data})=>{if(data.sourcePacket)self.audio_websocket_on_message(data.sourcePacket);});';
+				const url=URL.createObjectURL(new Blob([audioClockModule,code],{type:"application/javascript"}));
+				const worker=new Worker(url);
+				worker.addEventListener("message",()=>URL.revokeObjectURL(url),{once:true});
+				worker.addEventListener("error",()=>URL.revokeObjectURL(url),{once:true});
+				return worker;
+			}
+		});
 		if (pipeOutput) audioInputCommand = workerAudioCommands(audioWorker);
 		audioWorker.onerror = ignoreWorkerErr("audioWorker");
 		audioDecodeWorker.onerror = ignoreWorkerErr("audioDecodeWorker");
@@ -556,6 +577,7 @@ const breakoutState = {
 		};
 
 		syncAudioEncodeKeysAndUnmute = () => {
+			if (!audioEncodeStarted) return;
 			try {
 				const userNodeList = buildCurrentUserNodeList();
 				if (encryptKeyBytes.length === 32) {
@@ -615,19 +637,21 @@ const breakoutState = {
 			}, 10);
 		};
 
+		const configureDecoder = message => { audioDecodeWorker.postMessage(message); participantAudio?.config(message); };
 		syncAudioDecodeKeys = () => {
+			if (!audioDecodeStarted) return;
 			try {
 				const userNodeList = buildCurrentUserNodeList();
 				if (encryptKeyBytes.length === 32) {
 					// Apply the signaling server's negotiated key to both codec workers.
 					// The combined media socket does not forward its key to both handles.
-					audioDecodeWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
-					audioDecodeWorker.postMessage({ command: 133, data: { content_type: "PDU", type: 1, master: false, cmd: Buffer.from(audioKey).toString("base64") } });
+					configureDecoder({ command: 156, data: { KK: encryptKeyBytes } });
+					configureDecoder({ command: 133, data: { content_type: "PDU", type: 1, master: false, cmd: Buffer.from(audioKey).toString("base64") } });
 				}
 				if (userNodeList.length > 0) {
-					audioDecodeWorker.postMessage({ command: 129, data: { userNodeList } });
+					configureDecoder({ command: 129, data: { userNodeList } });
 				}
-				audioDecodeWorker.postMessage({ command: "ENCRYPT", encrypt: e2eEncrypt });
+				configureDecoder({ command: "ENCRYPT", encrypt: e2eEncrypt });
 			} catch {}
 		};
 
@@ -696,6 +720,7 @@ const breakoutState = {
 		};
 
 		audioDecodeWorker.onmessage = e => {
+			if (participantAudio?.receive(e.data)) return;
 			if (e.data?.__agentBrowserDecodedAudio) { receiveDecodedAudio({ data: e.data.__agentBrowserDecodedAudio }); return; }
 			if (e.data?.__agentBrowserAudioClockError) { speechCommands.failed = true; log("[audio-decode] worker clock failed"); process.exit(1); }
 			logAudioWorker("audioDecodeWorker", e.data);
@@ -709,7 +734,7 @@ const breakoutState = {
 					const audioDecWsUrl = audioWsUrl.replace("mode=2", "mode=5");
 					log(`starting audio decode session`);
 					audioDecodeWorker.postMessage({ command: 136, workerType: "3" });
-					audioDecodeWorker.postMessage({
+					const decodeStart = {
 						command: 1,
 						_id: 3,
 						websocket_ip_address: audioDecWsUrl,
@@ -725,7 +750,9 @@ const breakoutState = {
 						isSafari: false,
 						isPreviewMode: false,
 						currentTime: Date.now(),
-					});
+					};
+					if (participantAudio) participantAudio.begin=decodeStart;
+					audioDecodeWorker.postMessage(decodeStart);
 				}, 50);
 			} else if (e.data?.cmd === 133) {
 				log(`bridging audio decode transportId=${e.data.transportId} type=${e.data.transportType}`);
@@ -818,12 +845,13 @@ const breakoutState = {
 							if (Array.isArray(list)) {
 								for (const u of list) {
 									if (u?.id) {
+										participantAudio?.update(u, u.dn2 ? decodeZoomName(u.dn2) : undefined);
 										if (u.dn2) {
 		const rawName = decodeZoomName(u.dn2);
-		const dName = u.id === nodeId ? "PoeTeamBot" : rawName;
+		const dName = rawName;
 		rosterNames.set(u.id, dName);
 		const prevInfo = rosterState.get(u.id) || { id: "user-" + u.id, nodeId: u.id, name: dName, muted: true, isSelf: u.id === nodeId };
-		prevInfo.name = u.id === nodeId ? "PoeTeamBot" : (dName || prevInfo.name);
+		prevInfo.name = dName || prevInfo.name;
 		if (typeof u.muted === "boolean") prevInfo.muted = u.muted;
 		if (typeof u.bMuted === "boolean") prevInfo.muted = u.bMuted;
 		prevInfo.isSelf = u.id === nodeId;
@@ -859,6 +887,7 @@ const breakoutState = {
 						if (Array.isArray(obj?.body?.remove)) {
 							for (const u of obj.body.remove) {
 								if (u?.id) {
+		participantAudio?.remove(u.id);
 		const oldName = rosterNames.get(u.id);
 		if (oldName) greetedNames.delete(oldName);
 		rosterNames.delete(u.id);
@@ -965,7 +994,6 @@ const breakoutState = {
 				const participants = [];
 				for (const [, info] of rosterState.entries()) {
 					if (!info.name) continue;
-					if (!info.isSelf && (info.name === "PoeTeamBot" || info.name === "Agent Notetaker")) continue;
 					if (breakoutState.inRoom && Array.isArray(breakoutState.roomParticipants) && !info.isSelf) {
 						if (!breakoutState.roomParticipants.includes(info.name)) continue;
 					}

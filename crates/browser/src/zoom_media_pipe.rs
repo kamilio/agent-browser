@@ -22,6 +22,10 @@ struct Received {
     ending: bool,
     ended: bool,
     pcm: VecDeque<u8>,
+    tracks: VecDeque<String>,
+    track_owner: String,
+    track_target: String,
+    track_failed: bool,
     capture_end: usize,
     capture_overruns: usize,
     stats: Option<String>,
@@ -86,6 +90,16 @@ fn receive(input: &mut impl Read, state: &Mutex<Received>) -> io::Result<()> {
             }
             // Worker/socket diagnostics share the protocol's bounded payload
             // limit. Growing counters must not disconnect subsequent PCM.
+            20 if state.ready => {
+                if !state.track_owner.is_empty() && data.starts_with(state.track_owner.as_bytes()) {
+                    if state.tracks.len() >= 64 { state.track_failed=true; state.tracks.clear(); }
+                    else if !state.track_failed {
+                        if let Ok(row)=std::str::from_utf8(&data[state.track_owner.len()..]) {
+                            if row.starts_with('{') && row.ends_with('}') { state.tracks.push_back(row.to_owned()); }
+                        }
+                    }
+                }
+            }
             STATS if state.ready => {
                 let text = String::from_utf8(data).map_err(|_| failure())?;
                 if !text.starts_with('{') || !text.ends_with('}') {
@@ -163,6 +177,34 @@ fn send(kind: u8, bytes: &[u8], require_ready: bool) -> io::Result<()> {
         return Err(failure());
     }
     Ok(())
+}
+
+pub(crate) fn participant_audio(target: &str, owner: &str, op: &str) -> Option<String> {
+    if owner.len()!=36 || !owner.bytes().all(|b| b.is_ascii_hexdigit() || b==b'-') { return None; }
+    let current=CURRENT.lock().ok()?;
+    let pipe=current.as_ref()?;
+    let mut state=pipe.received.lock().ok()?;
+    if op=="start" && state.ready && !state.failed && state.track_owner.is_empty() {
+        pipe.sender.try_send(packet(4,owner.as_bytes()).ok()?).ok()?;
+        state.track_owner=owner.to_owned();
+        state.track_target=target.to_owned();
+        state.track_failed=false;
+        return Some(r#"{"running":true}"#.into());
+    }
+    if state.track_owner!=owner || state.track_target!=target {return None;}
+    if op=="stop" {
+        state.track_owner.clear();
+        state.track_target.clear();
+        state.tracks.clear();
+        pipe.sender.try_send(packet(4,b"stop").ok()?).ok()?;
+        return Some(r#"{"running":false}"#.into());
+    }
+    if op=="drain" && !state.failed && !state.track_failed {
+        let n=state.tracks.len().min(16);
+        let rows=state.tracks.drain(..n).collect::<Vec<_>>().join(",");
+        return Some(format!(r#"{{"running":true,"chunks":[{rows}]}}"#));
+    }
+    None
 }
 
 pub(crate) fn speech(command: &str) -> io::Result<()> {
