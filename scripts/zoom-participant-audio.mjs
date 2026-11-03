@@ -62,27 +62,40 @@ export class ParticipantAudio {
 		}
 		if (id === undefined) return true;
 		let d = this.decoders.get(id);
+		if (d?.failed) {
+			if (Date.now() < d.retryAt) return true;
+			d = this.start(id, d);
+		}
 		if (!d) {
-			if (this.decoders.size >= 16 || this.next >= 64) { this.degraded(); return true; }
+			if (this.decoders.size >= 16 || this.next >= 64) { this.degraded("TRACK_CHANNEL_LIMIT"); return true; }
 			d = this.start(id);
 		}
 		if (d.ready) d.worker.postMessage({sourcePacket:trackPacket});
 		else if (d.queue.length < 100) d.queue.push(trackPacket);
-		else this.degraded();
+		else this.recover(d, "TRACK_DECODER_QUEUE_FULL");
 		return true;
 	}
-	degraded() {
+	degraded(code) {
 		if (!this.enabled) return;
 		this.control(false);
-		this.output({failure:"TRACK_CAPTURE_DEGRADED"});
+		this.output({failure:code});
 	}
-	start(id) {
+	recover(d, code) {
+		if (d.failed || this.decoders.get(d.id)!==d) return;
+		d.failed=true; d.ready=false; d.retryAt=Date.now()+1000;
+		// Never join a partial frame across a decoder failure. The next packet
+		// must still match the current roster's SSRC before this worker restarts.
+		d.frames=[]; d.queue=[];
+		d.port?.close(); d.worker.terminate();
+		this.output({warning:code});
+	}
+	start(id, previous) {
 		const worker = this.createWorker();
-		const d = {worker, id, channel:this.document+":"+(++this.next), seq:0, frames:[], queue:[], ready:false};
+		const d = {worker, id, channel:previous?.channel ?? this.document+":"+(++this.next), seq:previous?.seq ?? 0, frames:[], queue:[], ready:false};
 		this.decoders.set(id,d);
-		worker.onerror = e => { e.preventDefault(); if(this.decoders.get(id)===d) this.degraded(); };
+		worker.onerror = e => { e.preventDefault(); this.recover(d, "TRACK_DECODER_ERROR"); };
 		worker.onmessage = ({data:m}) => {
-			if (!this.enabled || this.decoders.get(id)!==d) return;
+			if (!this.enabled || d.failed || this.decoders.get(id)!==d) return;
 			if (m.status===30) worker.postMessage({command:"DOWNLOAD_WASM_FROM_MAIN_THREAD_OK",data:this.wasm});
 			if (m.status===1 || m.status===7) {
 				worker.postMessage({command:136,workerType:"3"});
@@ -101,10 +114,11 @@ export class ParticipantAudio {
 				for (const packet of [...this.headers.values(),...d.queue]) worker.postMessage({sourcePacket:packet});
 				d.queue=[];
 			}
-			if (m.__agentBrowserAudioClockError || m.status<0) return this.degraded();
+			if (m.__agentBrowserAudioClockError) return this.recover(d, "TRACK_DECODER_CLOCK_FAILED");
+			if (m.status<0) return this.recover(d, "TRACK_DECODER_STATUS_FAILED");
 			const audio=m.__agentBrowserDecodedAudio;
 			if (audio?.status===0 && audio.data instanceof Float32Array) {
-				if (audio.data.length!==480) return this.degraded();
+				if (audio.data.length!==480) return this.recover(d, "TRACK_DECODER_FRAME_INVALID");
 				const pcm=Buffer.allocUnsafe(320);
 				for(let i=0;i<160;i++) {
 					const value=Math.max(-1,Math.min(1,(audio.data[3*i]+audio.data[3*i+1]+audio.data[3*i+2])/3));

@@ -76,21 +76,15 @@ test("pause drops a partial chunk and prevents delayed audio reaching a new owne
 	assert.equal(Buffer.from(output[0].data,"base64").readInt16LE(),-32768);
 });
 
-for(const limit of ["concurrent","lifetimes","queued packets","decoder error"]) test(limit+" stops named decoding without emitting another participant's samples",()=>{
+for(const limit of ["concurrent","lifetimes"]) test(limit+" stops named decoding without emitting another participant's samples",()=>{
 	const {tracks,workers,output,send,decoded}=receiver();
-	if(limit==="queued packets" || limit==="decoder error"){
-		tracks.update({id:1,audioSsrc:1},"Adam");send(1);
-		if(limit==="queued packets") for(let i=0;i<100;i++) send(1);
-		else workers[0].onerror({preventDefault(){}});
-	} else {
-		const max=limit==="concurrent"?16:64;
-		for(let id=1;id<=max+1;id++){
-			tracks.update({id,audioSsrc:id},"P"+id);send(id);
-			if(limit==="lifetimes")tracks.remove(id);
-		}
+	const max=limit==="concurrent"?16:64;
+	for(let id=1;id<=max+1;id++){
+		tracks.update({id,audioSsrc:id},"P"+id);send(id);
+		if(limit==="lifetimes")tracks.remove(id);
 	}
 	assert.equal(tracks.enabled,false); assert(workers.every(w=>w.closed));
-	decoded(workers[0],1,50);assert.deepEqual(output,[{failure:"TRACK_CAPTURE_DEGRADED"}]);
+	decoded(workers[0],1,50);assert.deepEqual(output,[{failure:"TRACK_CHANNEL_LIMIT"}]);
 });
 
 test("an omitted source is unchanged, but an explicitly cleared source cannot receive more named packets",()=>{
@@ -103,4 +97,46 @@ test("an omitted source is unchanged, but an explicitly cleared source cannot re
 	assert.equal(workers[0].messages.filter(m=>m.sourcePacket).length,2);
 	tracks.update({id:2,audioSsrc:11},"Chris"); send(11);
 	assert.equal(workers.length,2);
+});
+
+test("one failed decoder recovers on its own source while the other participant keeps recording",()=>{
+	const {tracks,workers,output,send,decoded}=receiver();
+	tracks.update({id:1,audioSsrc:11},"Adam");tracks.update({id:2,audioSsrc:22},"Chris");
+	send(11);send(22);for(const w of workers)w.onmessage({data:{status:2}});
+	decoded(workers[0],1,50);decoded(workers[0],1,20);
+	workers[0].onerror({preventDefault(){}});
+	const stoppedMessages=workers[0].messages.length;
+	tracks.config({command:123});tracks.receive({trackConfig:new Uint8Array([102])});
+	assert.equal(workers[0].messages.length,stoppedMessages);
+	decoded(workers[1],-1,50);
+	assert.equal(tracks.enabled,true);
+	assert.equal(workers[1].closed,undefined);
+	send(11);assert.equal(workers.length,2); // bounded retry rate
+	tracks.decoders.get(1).retryAt=0;
+	send(11);workers[2].onmessage({data:{status:2}});
+	decoded(workers[0],1,50); // late output from old decoder
+	decoded(workers[2],0.5,50);
+	const chunks=output.filter(m=>m.data);
+	assert.deepEqual(chunks.map(m=>[m.participantId,m.sequence,Buffer.from(m.data,"base64").readInt16LE()]),
+		[["user-1",0,32767],["user-2",0,-32768],["user-1",1,16384]]);
+	assert.equal(chunks[0].channel,chunks[2].channel);
+	assert.deepEqual(output.filter(m=>m.warning),[{warning:"TRACK_DECODER_ERROR"}]);
+});
+
+for (const failure of ["queue", "clock", "status", "frame"]) test(failure+" recovery keeps source replacement and pause boundaries",()=>{
+	const {tracks,workers,output,send,decoded}=receiver();
+	tracks.update({id:1,audioSsrc:11},"Adam");send(11);
+	if(failure==="queue") for(let i=0;i<100;i++)send(11);
+	else {
+		workers[0].onmessage({data:{status:2}});
+		const data=failure==="clock"?{__agentBrowserAudioClockError:"failed"}:failure==="status"?{status:-1}:
+			{__agentBrowserDecodedAudio:{status:0,data:new Float32Array(240)}};
+		workers[0].onmessage({data});
+	}
+	assert(tracks.enabled);assert.equal(output.length,1);assert(output[0].warning);
+	tracks.update({id:1,audioSsrc:33},"Adam");send(11);assert.equal(workers.length,1);
+	send(33);workers[1].onmessage({data:{status:2}});decoded(workers[1],.5,50);
+	assert.equal(output[1].channel,tracks.document+":2");
+	tracks.control(false);workers[1].onerror({preventDefault(){}});decoded(workers[1],1,50);
+	assert.equal(output.length,2);
 });
