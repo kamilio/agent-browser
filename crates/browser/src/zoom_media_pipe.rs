@@ -29,6 +29,7 @@ struct Received {
     capture_end: usize,
     capture_page_ms: f64,
     capture_overruns: usize,
+    independent_capture: bool,
     stats: Option<String>,
     failure_kind: Option<&'static str>,
 }
@@ -212,6 +213,149 @@ pub(crate) fn participant_audio(target: &str, owner: &str, op: &str) -> Option<S
     None
 }
 
+/// The recording stream has its own IO thread. Page evaluation, rendering and
+/// CDP output never run on it or hold its receive buffer while doing IO.
+#[cfg(unix)]
+pub(crate) fn start_audio_capture(path: &str) -> io::Result<()> {
+    use std::os::unix::net::UnixStream;
+    let current = CURRENT.lock().map_err(|_| failure())?;
+    let pipe = current.as_ref().ok_or_else(failure)?;
+    let mut state = pipe.received.lock().map_err(|_| failure())?;
+    if !state.ready || state.failed || state.ending || state.independent_capture {
+        return Err(failure());
+    }
+    let stream = UnixStream::connect(path)?;
+    stream.set_read_timeout(Some(std::time::Duration::from_millis(20)))?;
+    let position = state.capture_end;
+    state.independent_capture = true;
+    let received = pipe.received.clone();
+    let generation = pipe.generation;
+    std::thread::Builder::new()
+        .name("zoom-audio-capture".into())
+        .spawn(move || {
+            let (sender, _receiver) = mpsc::sync_channel(1);
+            let pipe = Pipe {
+                generation,
+                sender,
+                received,
+                last_video: String::new(),
+            };
+            let mut stream = stream;
+            let _ = stream_audio_capture(&pipe, position, &mut stream);
+            if let Ok(mut state) = pipe.received.lock() {
+                state.independent_capture = false;
+            }
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+        })
+        .map_err(|error| {
+            state.independent_capture = false;
+            error
+        })?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+pub(crate) fn start_audio_capture(_path: &str) -> io::Result<()> {
+    Err(failure())
+}
+
+fn stream_audio_capture(
+    pipe: &Pipe,
+    position: usize,
+    stream: &mut (impl Read + Write),
+) -> io::Result<()> {
+    let mut cursor = CaptureCursor {
+        generation: pipe.generation,
+        position,
+        initialized: true,
+        ..Default::default()
+    };
+    let mut paused = false;
+    let mut stopping = None;
+    let mut heartbeat = std::time::Instant::now();
+    stream.write_all(&packet(READY, b"pcm16-v1")?)?;
+    loop {
+        if stopping.is_none() {
+            let mut command = [0];
+            match stream.read(&mut command) {
+                Ok(0) => return Ok(()),
+                Ok(_) => match command[0] {
+                    0 => stopping = Some(pipe.received.lock().map_err(|_| failure())?.capture_end),
+                    1 | 2 => {
+                        paused = command[0] == 1;
+                        // Controls define a new capture boundary. In particular,
+                        // never archive audio received while recording was paused.
+                        cursor.position = pipe.received.lock().map_err(|_| failure())?.capture_end;
+                        stream.write_all(&packet(22, &[u8::from(paused)])?)?;
+                        heartbeat = std::time::Instant::now();
+                    }
+                    _ => return Err(failure()),
+                },
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock
+                            | io::ErrorKind::TimedOut
+                            | io::ErrorKind::Interrupted
+                    ) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        if paused {
+            cursor.position = pipe.received.lock().map_err(|_| failure())?.capture_end;
+            if heartbeat.elapsed() >= std::time::Duration::from_secs(1) {
+                stream.write_all(&packet(22, &[1])?)?;
+                heartbeat = std::time::Instant::now();
+            }
+        } else {
+            // A slow consumer must not latch the healthy Zoom transport off.
+            // Report the exact missing interval, then resume at retained audio.
+            let (missing, bytes) = independent_capture_batch(pipe, &mut cursor, stopping)?;
+            if missing > 0 {
+                stream.write_all(&packet(20, &(missing as u64).to_le_bytes())?)?;
+            }
+            if !bytes.is_empty() {
+                let mut body = cursor.end_page_ms.to_le_bytes().to_vec();
+                body.extend(bytes);
+                stream.write_all(&packet(PCM, &body)?)?;
+            }
+        }
+        if stopping.is_some_and(|end| cursor.position >= end) || capture_ended_from(pipe, &cursor) {
+            stream.write_all(&packet(ENDED, &[1])?)?;
+            return Ok(());
+        }
+        if let Some(reason) = capture_failure_from(pipe, &mut cursor) {
+            stream.write_all(&packet(21, reason.as_bytes())?)?;
+            return Ok(());
+        }
+    }
+}
+
+fn independent_capture_batch(
+    pipe: &Pipe,
+    cursor: &mut CaptureCursor,
+    stopping: Option<usize>,
+) -> io::Result<(usize, Vec<u8>)> {
+    let mut state = pipe.received.lock().map_err(|_| failure())?;
+    let start = state.capture_end - state.pcm.len();
+    let end = stopping.unwrap_or(state.capture_end).min(state.capture_end);
+    let missing = start.min(end).saturating_sub(cursor.position) / 2;
+    state.capture_overruns += missing;
+    cursor.position += missing * 2;
+    let available = end.saturating_sub(cursor.position).min(16000);
+    let count = if stopping.is_some() || state.failed || state.ended {
+        available
+    } else {
+        available / 3200 * 3200
+    };
+    let offset = cursor.position.saturating_sub(start);
+    let bytes = state.pcm.iter().skip(offset).take(count).copied().collect();
+    cursor.position += count;
+    cursor.end_page_ms =
+        state.capture_page_ms - (state.capture_end - cursor.position) as f64 / 32.0;
+    Ok((missing, bytes))
+}
+
 pub(crate) fn speech(command: &str) -> io::Result<()> {
     send(SPEECH, command.as_bytes(), true)
 }
@@ -363,17 +507,45 @@ pub(crate) fn signaling_disconnected() {
     }
 }
 
+static CDP_DELAYS: Mutex<VecDeque<String>> = Mutex::new(VecDeque::new());
+
+pub(crate) fn record_cdp_delay(method: &str, queue_ms: u128, processing_ms: u128) {
+    if queue_ms < 1000 && processing_ms < 1000 {
+        return;
+    }
+    // No expressions, URLs, command arguments or arbitrary caller-supplied names.
+    let method = match method {
+        "Runtime.evaluate"
+        | "Runtime.callFunctionOn"
+        | "Page.captureScreenshot"
+        | "Page.navigate"
+        | "Browser.periodic" => method,
+        _ => "Other",
+    };
+    let at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    if let Ok(mut delays) = CDP_DELAYS.lock() {
+        if delays.len() == 8 {
+            delays.pop_front();
+        }
+        delays.push_back(format!(r#"{{"method":"{method}","queueMs":{queue_ms},"processingMs":{processing_ms},"at":{at}}}"#));
+    }
+}
+
 pub(crate) fn stats() -> Option<String> {
     let current = CURRENT.lock().ok()?;
     let pipe = current.as_ref()?;
     let state = pipe.received.lock().ok()?;
     let json = state.stats.as_deref().unwrap_or("{}");
+    let delays = CDP_DELAYS.lock().ok()?.iter().cloned().collect::<Vec<_>>().join(",");
     Some(format!(
-        "{{\"transport\":\"stdio-pipes\",\"transportReady\":{},\"transportFailed\":{},\"transportFailure\":\"{}\",\"captureOverrunSamples\":{}{}{}",
+        "{{\"transport\":\"stdio-pipes\",\"transportReady\":{},\"transportFailed\":{},\"transportFailure\":\"{}\",\"captureOverrunSamples\":{},\"cdpDelays\":[{}]{}{}",
         state.ready,
         state.failed,
         state.failure_kind.unwrap_or(""),
         state.capture_overruns,
+        delays,
         if json.len() > 2 { "," } else { "" },
         &json[1..]
     ))
@@ -382,6 +554,177 @@ pub(crate) fn stats() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn independent_capture_drains_forty_seconds_without_any_cdp_pump() {
+        use std::os::unix::net::UnixStream;
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let state = Arc::new(Mutex::new(Received {
+            ready: true,
+            ..Default::default()
+        }));
+        let pipe = Pipe {
+            generation: 1,
+            sender,
+            received: state.clone(),
+            last_video: String::new(),
+        };
+        let (mut server, mut client) = UnixStream::pair().unwrap();
+        server
+            .set_read_timeout(Some(std::time::Duration::from_millis(2)))
+            .unwrap();
+        client
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        let worker =
+            std::thread::spawn(move || stream_audio_capture(&pipe, 0, &mut server).unwrap());
+        let producer_state = state.clone();
+        let producer = std::thread::spawn(move || {
+            for n in 0..400u16 {
+                let pcm = n.to_le_bytes().repeat(1600);
+                let _ = receive(
+                    &mut std::io::Cursor::new(packet(PCM, &pcm).unwrap()),
+                    &producer_state,
+                );
+                std::thread::sleep(std::time::Duration::from_millis(3));
+            }
+            producer_state.lock().unwrap().ended = true;
+        });
+        let mut received = Vec::new();
+        loop {
+            let mut header = [0; 5];
+            client.read_exact(&mut header).unwrap();
+            let mut body = vec![0; u32::from_le_bytes(header[1..].try_into().unwrap()) as usize];
+            client.read_exact(&mut body).unwrap();
+            match header[0] {
+                READY => assert_eq!(body, b"pcm16-v1"),
+                PCM => received.extend_from_slice(&body[8..]),
+                ENDED => break,
+                kind => panic!("unexpected capture event {kind}"),
+            }
+        }
+        worker.join().unwrap();
+        producer.join().unwrap();
+        let expected: Vec<_> = (0..400u16)
+            .flat_map(|n| n.to_le_bytes().repeat(1600))
+            .collect();
+        assert_eq!(received, expected);
+        let state = state.lock().unwrap();
+        assert_eq!(state.capture_overruns, 0);
+        assert_eq!(state.pcm.len(), MAX_CAPTURE);
+        assert!(!state.failed);
+    }
+
+    struct CaptureTransport {
+        commands: VecDeque<u8>,
+        output: Vec<u8>,
+    }
+    impl Read for CaptureTransport {
+        fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+            if let Some(command) = self.commands.pop_front() {
+                bytes[0] = command;
+                Ok(1)
+            } else {
+                Err(io::ErrorKind::TimedOut.into())
+            }
+        }
+    }
+    impl Write for CaptureTransport {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.output.extend(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn independent_capture_reports_overflow_and_continues_without_failing_transport() {
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let state = Arc::new(Mutex::new(Received {
+            ready: true,
+            ..Default::default()
+        }));
+        let pipe = Pipe {
+            generation: 1,
+            sender,
+            received: state.clone(),
+            last_video: String::new(),
+        };
+        for _ in 0..400 {
+            let _ = receive(
+                &mut std::io::Cursor::new(packet(PCM, &[7; 3200]).unwrap()),
+                &state,
+            );
+        }
+        state.lock().unwrap().ended = true;
+        let mut transport = CaptureTransport {
+            commands: VecDeque::new(),
+            output: vec![],
+        };
+        stream_audio_capture(&pipe, 0, &mut transport).unwrap();
+        let mut messages = transport.output.as_slice();
+        let mut audio = 0;
+        let mut missing = 0;
+        let mut ended = false;
+        while !messages.is_empty() {
+            let length = u32::from_le_bytes(messages[1..5].try_into().unwrap()) as usize;
+            let body = &messages[5..5 + length];
+            match messages[0] {
+                PCM => {
+                    audio += body.len() - 8;
+                    assert!(body[8..].iter().all(|byte| *byte == 7));
+                }
+                20 => missing += u64::from_le_bytes(body.try_into().unwrap()),
+                ENDED => ended = true,
+                READY => {}
+                kind => panic!("unexpected capture event {kind}"),
+            }
+            messages = &messages[5 + length..];
+        }
+        assert_eq!(audio, MAX_CAPTURE);
+        assert_eq!(missing, 10 * 16000);
+        assert!(ended);
+        assert!(!state.lock().unwrap().failed);
+    }
+
+    #[test]
+    fn independent_capture_stop_flushes_less_than_one_hundred_milliseconds() {
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let state = Arc::new(Mutex::new(Received {
+            ready: true,
+            ..Default::default()
+        }));
+        let pipe = Pipe {
+            generation: 1,
+            sender,
+            received: state.clone(),
+            last_video: String::new(),
+        };
+        let _ = receive(
+            &mut std::io::Cursor::new(packet(PCM, &[4; 1602]).unwrap()),
+            &state,
+        );
+        let mut transport = CaptureTransport {
+            commands: VecDeque::from([0]),
+            output: vec![],
+        };
+        stream_audio_capture(&pipe, 0, &mut transport).unwrap();
+        let ready_length = packet(READY, b"pcm16-v1").unwrap().len();
+        assert_eq!(transport.output[ready_length], PCM);
+        assert_eq!(
+            u32::from_le_bytes(
+                transport.output[ready_length + 1..ready_length + 5]
+                    .try_into()
+                    .unwrap()
+            ),
+            1610
+        );
+        assert!(transport.output.ends_with(&packet(ENDED, &[1]).unwrap()));
+        assert!(!state.lock().unwrap().failed);
+    }
 
     #[test]
     fn host_end_drains_final_pcm_before_completion_without_hiding_failure() {

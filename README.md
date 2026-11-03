@@ -201,7 +201,17 @@ them; use the received-audio gate as well, since quiet speech can fall below tha
 threshold. The `video` counters report frames, skipped ticks, repeated source frames, maximum
 frame gap and source age. `transportFailed` reports broken pipes or queue overflow;
 `captureOverrunSamples` reports a capture consumer falling behind the 30-second
-ring buffer. `pendingGapMs` is provisional until PCM resumes; `trailingWaitMs`
+ring buffer. `Zoom.startAudioCapture` connects a private Unix socket supplied by
+an authorized Zoom target to a dedicated PCM delivery thread, independent of
+CDP evaluation and rendering. The framed stream uses the media pipe header:
+18 = `pcm16-v1` readiness, 16 = little-endian f64 sample-end epoch milliseconds
+followed by PCM16 at 16 kHz, 20 = little-endian u64 missing samples, 22 = one-byte
+pause state/heartbeat, 19 = clean end, and 21 = a bounded failure code. Client
+control bytes are 0 = stop/drain, 1 = pause, 2 = resume. Overruns report a gap and
+resume retained audio without failing Zoom media. Legacy page capture retains
+its existing failure behavior. `cdpDelays` retains eight sanitized operations
+whose queue or processing time exceeded one second; CDP input queues are bounded
+to 128 commands. `pendingGapMs` is provisional until PCM resumes; `trailingWaitMs`
 counts quiet time discarded when the reply finishes. `silenceRebuffers` records
 margin restored during existing pauses. Video `sourceFailed` and `lastFrameAt`
 expose a disconnected or stalled frame stream; `frameRate` measures frame delivery

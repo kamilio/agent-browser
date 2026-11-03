@@ -1653,9 +1653,12 @@
   fails because document.execCommand is missing. Length-tracking views, growable shared memory, stream transfer, error stack slots, cross-realm,
   IDL and HTTP checks remain open.
 
-- Zoom capture retains 30 seconds of incoming PCM, matching the recorder archive
-  backlog. A seven-second consumer pause now drains without losing samples;
-  overflow beyond the bounded retention window still fails explicitly.
+- Native Zoom recording now has a dedicated PCM socket, independent of CDP
+  evaluation/rendering. It retains a bounded 30-second receive ring, reports
+  overflow gaps and resumes audio without failing media. Pause and stop use the
+  same independent connection. Slow CDP operations retain bounded timing history.
+  Offline tests cover 40 seconds of audio without CDP pumping, overflow and final
+  tail flushing; live long-call acceptance remains open.
 
 - Zoom guest host-end (7939/reason 8) drains the publisher and recorder before
   showing the ended state. Unexpected transport loss remains a capture failure.

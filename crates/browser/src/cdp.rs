@@ -1782,7 +1782,7 @@ impl LiveCdpServer {
         mut writer: W,
     ) -> Result<(), String> {
         let mut state = CdpEngineState::default();
-        let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<(Vec<u8>, std::time::Instant)>(128);
         std::thread::spawn(move || {
             let mut buf = [0u8; 16384];
             let mut pending: Vec<u8> = Vec::new();
@@ -1793,7 +1793,7 @@ impl LiveCdpServer {
                         pending.extend_from_slice(&buf[..n]);
                         while let Some(nul_pos) = pending.iter().position(|&b| b == 0) {
                             let packet_bytes: Vec<u8> = pending.drain(..=nul_pos).collect();
-                            if tx.send(packet_bytes).is_err() {
+                            if tx.send((packet_bytes, std::time::Instant::now())).is_err() {
                                 return;
                             }
                         }
@@ -1806,7 +1806,9 @@ impl LiveCdpServer {
 
         loop {
             match rx.recv_timeout(Duration::from_millis(50)) {
-                Ok(packet_bytes) => {
+                Ok((packet_bytes, queued_at)) => {
+                    let processing_at = std::time::Instant::now();
+                    let queue_ms = queued_at.elapsed().as_millis();
                     let json_slice = &packet_bytes[..packet_bytes.len().saturating_sub(1)];
                     let payload_text = String::from_utf8_lossy(json_slice);
                     if payload_text.trim().is_empty() {
@@ -1843,11 +1845,16 @@ impl LiveCdpServer {
                         }
                         writer.flush().map_err(|e| e.to_string())?;
                     }
+                    crate::zoom_media_pipe::record_cdp_delay(
+                        &extract_json_string_field(&payload_text, "method").unwrap_or_default(),
+                        queue_ms, processing_at.elapsed().as_millis(),
+                    );
                     if should_exit {
                         return Ok(());
                     }
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    let processing_at = std::time::Instant::now();
                     let mut periodic_events = drain_ready_slow_downloads(&mut state);
                     sync_tab_audio_tones(&mut state);
                     sync_webauthn_proxy_state(&mut state);
@@ -1900,6 +1907,7 @@ impl LiveCdpServer {
                         }
                         writer.flush().map_err(|e| e.to_string())?;
                     }
+                    crate::zoom_media_pipe::record_cdp_delay("Browser.periodic", 0, processing_at.elapsed().as_millis());
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
@@ -4278,6 +4286,16 @@ fn handle_cdp_ws_rpc(
                 crate::zoom_media_pipe::participant_audio(&target_id_from_path,&owner,&op)
             });
             result.unwrap_or_else(||r#"{"running":false}"#.into())
+        }
+        "Zoom.startAudioCapture" => {
+            let started = state.targets.get(&target_id_from_path).is_some_and(|target| {
+                let Ok(url) = agent_browser_net::ParsedUrl::parse(&target.url) else { return false; };
+                url.scheme == "https" && (url.host == "zoom.us" || url.host.ends_with(".zoom.us"))
+                    && crate::zoom::parse_zoom_meeting_url(&target.url).is_ok()
+                    && extract_json_string_field(payload_text, "path")
+                        .is_some_and(|path| crate::zoom_media_pipe::start_audio_capture(&path).is_ok())
+            });
+            format!(r#"{{"started":{started}}}"#)
         }
         "Zoom.getAudioPlayoutStats" => {
             match crate::zoom_media_pipe::stats() {
