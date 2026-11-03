@@ -13,7 +13,7 @@ const PCM: u8 = 16;
 const STATS: u8 = 17;
 const READY: u8 = 18;
 const MAX_MESSAGE: usize = 32768;
-const MAX_CAPTURE: usize = 192000; // Six seconds of mono 16 kHz PCM16.
+const MAX_CAPTURE: usize = 30 * 16000 * 2; // Match the recorder's 30-second archive backlog (PCM16).
 
 #[derive(Default)]
 struct Received {
@@ -654,18 +654,53 @@ mod tests {
     }
 
     #[test]
+    fn seven_second_consumer_pause_preserves_every_received_sample() {
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let pipe = Pipe {
+            generation: 100,
+            sender,
+            last_video: String::new(),
+            received: Arc::new(Mutex::new(Received::default())),
+        };
+        let initial = [packet(READY, b"pipe-v1").unwrap(), packet(PCM, &[0; 3200]).unwrap()].concat();
+        assert!(receive(&mut initial.as_slice(), &pipe.received).is_err());
+        let mut cursor = CaptureCursor::default();
+        assert_eq!(capture_from(&pipe, &mut cursor), vec![0; 3200]);
+
+        // The publisher keeps receiving while the CDP consumer is delayed.
+        let mut wire = Vec::new();
+        let mut expected = Vec::new();
+        for sample in 1..=70u8 {
+            let chunk = vec![sample; 3200];
+            wire.extend(packet(PCM, &chunk).unwrap());
+            expected.extend(chunk);
+        }
+        assert!(receive(&mut wire.as_slice(), &pipe.received).is_err());
+        let mut recovered = Vec::new();
+        loop {
+            let chunk = capture_from(&pipe, &mut cursor);
+            if chunk.is_empty() { break; }
+            recovered.extend(chunk);
+        }
+        assert_eq!(recovered.len(), expected.len());
+        assert_eq!(recovered, expected);
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
+        assert_eq!(pipe.received.lock().unwrap().capture_overruns, 0);
+    }
+
+    #[test]
     fn invalid_or_truncated_frames_fail_before_allocating_and_capture_memory_is_bounded() {
         for bytes in [vec![PCM, 255, 255, 255, 127], vec![PCM, 4, 0, 0, 0, 1]] {
             assert!(receive(&mut bytes.as_slice(), &Mutex::new(Received::default())).is_err());
         }
         let mut bytes = packet(READY, b"pipe-v1").unwrap();
-        for _ in 0..100 {
+        for _ in 0..400 {
             bytes.extend(packet(PCM, &[42; 3200]).unwrap());
         }
         let state = Mutex::new(Received::default());
         assert!(receive(&mut bytes.as_slice(), &state).is_err());
         let state = state.lock().unwrap();
         assert_eq!(state.pcm.len(), MAX_CAPTURE);
-        assert_eq!(state.capture_end, 320000);
+        assert_eq!(state.capture_end, 1280000);
     }
 }

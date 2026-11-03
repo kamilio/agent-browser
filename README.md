@@ -200,7 +200,7 @@ and `audibleGapMs` count gaps without at least 100 ms below 0.002 RMS preceding
 them; use the received-audio gate as well, since quiet speech can fall below that
 threshold. The `video` counters report frames, skipped ticks, repeated source frames, maximum
 frame gap and source age. `transportFailed` reports broken pipes or queue overflow;
-`captureOverrunSamples` reports a capture consumer falling behind the six-second
+`captureOverrunSamples` reports a capture consumer falling behind the 30-second
 ring buffer. `pendingGapMs` is provisional until PCM resumes; `trailingWaitMs`
 counts quiet time discarded when the reply finishes. `silenceRebuffers` records
 margin restored during existing pauses. Video `sourceFailed` and `lastFrameAt`
