@@ -13,6 +13,7 @@ const PCM: u8 = 16;
 const STATS: u8 = 17;
 const READY: u8 = 18;
 const MAX_MESSAGE: usize = 32768;
+const MAX_TRACK_BYTES: usize = 64 * 1024 * 1024;
 const MAX_CAPTURE: usize = 30 * 16000 * 2; // Match the recorder's 30-second archive backlog (PCM16).
 
 #[derive(Default)]
@@ -26,6 +27,11 @@ struct Received {
     track_owner: String,
     track_target: String,
     track_failed: bool,
+    track_bytes: usize,
+    track_batch: usize,
+    track_receipt: u64,
+    track_finished: bool,
+    track_finishing: bool,
     capture_end: usize,
     capture_page_ms: f64,
     capture_overruns: usize,
@@ -98,10 +104,11 @@ fn receive(input: &mut impl Read, state: &Mutex<Received>) -> io::Result<()> {
             // limit. Growing counters must not disconnect subsequent PCM.
             20 if state.ready => {
                 if !state.track_owner.is_empty() && data.starts_with(state.track_owner.as_bytes()) {
-                    if state.tracks.len() >= 64 { state.track_failed=true; state.tracks.clear(); }
-                    else if !state.track_failed {
-                        if let Ok(row)=std::str::from_utf8(&data[state.track_owner.len()..]) {
-                            if row.starts_with('{') && row.ends_with('}') { state.tracks.push_back(row.to_owned()); }
+                    if let Ok(row) = std::str::from_utf8(&data[state.track_owner.len()..]) {
+                        if row == r#"{"ended":true}"# { state.track_finished = true; }
+                        else if row.starts_with('{') && row.ends_with('}') && !state.track_failed {
+                            if state.track_bytes + row.len() > MAX_TRACK_BYTES { state.track_failed = true; }
+                            else { state.track_bytes += row.len(); state.tracks.push_back(row.to_owned()); }
                         }
                     }
                 }
@@ -185,30 +192,62 @@ fn send(kind: u8, bytes: &[u8], require_ready: bool) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn participant_audio(target: &str, owner: &str, op: &str) -> Option<String> {
+pub(crate) fn participant_audio(target: &str, owner: &str, op: &str, receipt: Option<u64>) -> Option<String> {
     if owner.len()!=36 || !owner.bytes().all(|b| b.is_ascii_hexdigit() || b==b'-') { return None; }
     let current=CURRENT.lock().ok()?;
     let pipe=current.as_ref()?;
+    participant_audio_from(pipe, target, owner, op, receipt)
+}
+
+fn participant_audio_from(pipe: &Pipe, target: &str, owner: &str, op: &str, receipt: Option<u64>) -> Option<String> {
     let mut state=pipe.received.lock().ok()?;
     if op=="start" && state.ready && !state.failed && state.track_owner.is_empty() {
         pipe.sender.try_send(packet(4,owner.as_bytes()).ok()?).ok()?;
         state.track_owner=owner.to_owned();
         state.track_target=target.to_owned();
         state.track_failed=false;
-        return Some(r#"{"running":true}"#.into());
+        state.track_finished=false;
+        state.track_finishing=false;
+        state.track_batch=0;
+        state.track_receipt=0;
+        state.track_bytes=0;
+        state.tracks.clear();
+        return Some(r#"{"running":true,"acknowledged":true}"#.into());
     }
     if state.track_owner!=owner || state.track_target!=target {return None;}
+    if op=="start" { return Some(r#"{"running":true,"acknowledged":true}"#.into()); }
     if op=="stop" {
         state.track_owner.clear();
         state.track_target.clear();
         state.tracks.clear();
-        pipe.sender.try_send(packet(4,b"stop").ok()?).ok()?;
+        state.track_bytes=0;
+        state.track_batch=0;
+        let _ = pipe.sender.try_send(packet(4,b"stop").ok()?);
         return Some(r#"{"running":false}"#.into());
     }
-    if op=="drain" && !state.failed && !state.track_failed {
-        let n=state.tracks.len().min(16);
-        let rows=state.tracks.drain(..n).collect::<Vec<_>>().join(",");
-        return Some(format!(r#"{{"running":true,"chunks":[{rows}]}}"#));
+    if op=="finish" {
+        if !state.track_finished && !state.track_finishing {
+            pipe.sender.try_send(packet(4,b"finish").ok()?).ok()?;
+            state.track_finishing=true;
+        }
+        return Some(r#"{"running":true}"#.into());
+    }
+    if op=="ack" {
+        let receipt=receipt?;
+        if receipt==state.track_receipt+1 && state.track_batch>0 {
+            let count=state.track_batch;
+            for _ in 0..count { let row=state.tracks.pop_front()?; state.track_bytes-=row.len(); }
+            state.track_batch=0;
+            state.track_receipt=receipt;
+        } else if receipt>state.track_receipt { return None; }
+        return Some(r#"{"running":true,"acknowledged":true}"#.into());
+    }
+    if op=="drain" {
+        if state.track_batch==0 { state.track_batch=state.tracks.len().min(16); }
+        let rows=state.tracks.iter().take(state.track_batch).cloned().collect::<Vec<_>>().join(",");
+        let failure = if state.tracks.is_empty() && (state.failed || state.track_failed) { r#","failure":"TRACK_CAPTURE_FAILED""# } else { "" };
+        return Some(format!(r#"{{"running":true,"receipt":{},"finished":{},"chunks":[{rows}]{failure}}}"#,
+            state.track_receipt+1,state.track_finished && state.tracks.is_empty()));
     }
     None
 }
@@ -554,6 +593,66 @@ pub(crate) fn stats() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn participant_batches_survive_forty_seconds_and_lost_replies() {
+        let (sender, _receiver) = mpsc::sync_channel(32);
+        let pipe = Pipe { generation: 1, sender, last_video: String::new(),
+            received: Arc::new(Mutex::new(Received { ready: true, ..Default::default() })) };
+        let owner = "11111111-1111-1111-1111-111111111111";
+        let command = |op, receipt| participant_audio_from(&pipe, "target", owner, op, receipt).unwrap();
+        assert!(command("start", None).contains("acknowledged"));
+        let mut expected = Vec::new();
+        for sequence in 0..80 {
+            for channel in 0..16 {
+                let row = format!(r#"{{"channel":{channel},"sequence":{sequence},"data":"{}"}}"#, "a".repeat(21336));
+                let bytes = packet(20, format!("{owner}{row}").as_bytes()).unwrap();
+                let _ = receive(&mut bytes.as_slice(), &pipe.received);
+                expected.push(row);
+            }
+        }
+        assert!(!pipe.received.lock().unwrap().track_failed);
+        // A retry of start must not reset a retained capture.
+        command("start", None);
+        assert_eq!(pipe.received.lock().unwrap().tracks.len(), 1280);
+        for (i, batch) in expected.chunks(16).enumerate() {
+            let first = command("drain", None);
+            assert_eq!(first, command("drain", None));
+            assert!(first.contains(&batch.join(",")));
+            let receipt = (i + 1) as u64;
+            assert!(participant_audio_from(&pipe, "wrong", owner, "ack", Some(receipt)).is_none());
+            assert!(participant_audio_from(&pipe, "target", owner, "ack", Some(receipt + 1)).is_none());
+            command("ack", Some(receipt));
+            command("ack", Some(receipt)); // ACK committed, reply lost
+        }
+        command("finish", None);
+        let bytes = packet(20, format!(r#"{owner}{{"ended":true}}"#).as_bytes()).unwrap();
+        let _ = receive(&mut bytes.as_slice(), &pipe.received);
+        assert!(command("drain", None).contains(r#""finished":true"#));
+        assert_eq!(pipe.received.lock().unwrap().track_bytes, 0);
+    }
+
+    #[test]
+    fn participant_overflow_preserves_retained_audio_and_reports_incomplete() {
+        let (sender, _receiver) = mpsc::sync_channel(32);
+        let pipe = Pipe { generation: 1, sender, last_video: String::new(),
+            received: Arc::new(Mutex::new(Received { ready: true, ..Default::default() })) };
+        let owner = "11111111-1111-1111-1111-111111111111";
+        participant_audio_from(&pipe, "target", owner, "start", None).unwrap();
+        {
+            let mut state = pipe.received.lock().unwrap();
+            state.tracks.push_back(r#"{"data":"retained"}"#.into());
+            state.track_bytes = MAX_TRACK_BYTES;
+        }
+        let bytes = packet(20, format!(r#"{owner}{{"data":"over budget"}}"#).as_bytes()).unwrap();
+        let _ = receive(&mut bytes.as_slice(), &pipe.received);
+        let read = participant_audio_from(&pipe, "target", owner, "drain", None).unwrap();
+        assert!(read.contains("retained"));
+        assert!(!read.contains("failure"));
+        participant_audio_from(&pipe, "target", owner, "ack", Some(1)).unwrap();
+        assert!(participant_audio_from(&pipe, "target", owner, "drain", None).unwrap().contains("TRACK_CAPTURE_FAILED"));
+        assert!(!pipe.received.lock().unwrap().failed);
+    }
 
     #[cfg(unix)]
     #[test]

@@ -4283,7 +4283,7 @@ fn handle_cdp_ws_rpc(
                 crate::zoom::parse_zoom_meeting_url(&t.url).ok()?;
                 let owner=extract_json_string_field(payload_text,"owner")?;
                 let op=extract_json_string_field(payload_text,"op")?;
-                crate::zoom_media_pipe::participant_audio(&target_id_from_path,&owner,&op)
+                crate::zoom_media_pipe::participant_audio(&target_id_from_path,&owner,&op,extract_json_u64_field(payload_text,"receipt"))
             });
             result.unwrap_or_else(||r#"{"running":false}"#.into())
         }

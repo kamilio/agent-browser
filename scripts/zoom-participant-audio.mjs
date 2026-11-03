@@ -24,6 +24,10 @@ export class ParticipantAudio {
 		this.primary.postMessage({trackCapture: enabled});
 		for (const id of this.decoders.keys()) this.retire(id);
 	}
+	finish() {
+		if (this.enabled) for (const d of this.decoders.values()) this.flush(d);
+		this.control(false);
+	}
 	retire(id) {
 		const d = this.decoders.get(id);
 		if (!d) return;
@@ -83,9 +87,9 @@ export class ParticipantAudio {
 	recover(d, code) {
 		if (d.failed || this.decoders.get(d.id)!==d) return;
 		d.failed=true; d.ready=false; d.retryAt=Date.now()+1000;
-		// Never join a partial frame across a decoder failure. The next packet
-		// must still match the current roster's SSRC before this worker restarts.
-		d.frames=[]; d.queue=[];
+		// Save already decoded audio before replacing a failed worker. A warning
+		// still marks any undecoded packets as incomplete.
+		this.flush(d); d.queue=[];
 		d.port?.close(); d.worker.terminate();
 		this.output({warning:code});
 	}

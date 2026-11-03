@@ -210,14 +210,23 @@ if (pipeOutput) {
     const failPipe = () => { speechCommands.failed = true; speechPlayout.cancel(); process.exit(1); };
     const decoder = new MediaDecoder((kind, data) => {
         if (kind === MediaMessage.STOP && data.toString() === "host-ended") {
+            if (trackOwner && trackOwner !== "stop") {
+                participantAudio?.finish();
+                pipeOutput(MediaMessage.TRACK, trackOwner+JSON.stringify({ended:true}));
+            }
             process.stdout.once("finish", () => process.exit(0));
             pipeOutput(MediaMessage.ENDED, "host-ended");
         }
         else if (kind === MediaMessage.TRACK_CONTROL) {
             const owner=data.toString();
-            trackOwner=owner;
-            if (participantAudio) participantAudio.control(owner!=="stop");
-            else if (owner!=="stop") pipeOutput(MediaMessage.TRACK, owner+JSON.stringify({failure:"TRACK_CODEC_UNAVAILABLE"}));
+            if (owner === "finish") {
+                participantAudio?.finish();
+                if (trackOwner && trackOwner !== "stop") pipeOutput(MediaMessage.TRACK,trackOwner+JSON.stringify({ended:true}));
+            } else {
+                trackOwner=owner;
+                if (participantAudio) participantAudio.control(owner!=="stop");
+                else if (owner!=="stop") pipeOutput(MediaMessage.TRACK, owner+JSON.stringify({failure:"TRACK_CODEC_UNAVAILABLE"}));
+            }
         }
         else if (kind === MediaMessage.SPEECH) {
             if (!audioInputCommand) throw Error("Audio worker not initialized");

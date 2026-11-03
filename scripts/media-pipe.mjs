@@ -46,7 +46,7 @@ export function mediaPacket(kind, bytes) {
 
 /** Node/Bun streams handle EAGAIN asynchronously. Refuse a stalled consumer
  * before it can grow memory indefinitely or block the publisher's timers. */
-export function mediaWriter(output, maxPendingBytes = 192000) {
+export function mediaWriter(output, maxPendingBytes = 1024 * 1024) {
 	let failed = false;
 	let ended = false;
 	output.on("error", () => { failed = true; });

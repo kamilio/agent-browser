@@ -51,3 +51,16 @@ test("host-end acknowledgement follows the final PCM and finishes the output", a
 	decoder.end();
 	expect(messages).toEqual([[M.PCM, Buffer.from([1, 0, 2, 0, 3, 0])], [M.ENDED, Buffer.from("host-ended")]]);
 });
+
+
+test("sixteen synchronized participant chunks fit without crashing the publisher", () => {
+	const output = new PassThrough({ highWaterMark: 8 });
+	const write = mediaWriter(output);
+	const chunk = Buffer.alloc(22000, 1);
+	for (let i = 0; i < 16; i++) write(M.TRACK, chunk);
+	write(M.PCM, Buffer.alloc(3200));
+	expect(output.writableLength).toBeGreaterThan(192000);
+	// The bound still protects against an indefinitely stalled native reader.
+	expect(() => { for (let i = 0; i < 64; i++) write(M.TRACK, chunk); }).toThrow("consumer fell behind");
+	output.destroy();
+});

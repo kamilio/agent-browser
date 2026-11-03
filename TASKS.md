@@ -15,6 +15,12 @@
 
 ## Current status
 
+- Participant audio now retains receipt-based batches until durable storage ACK,
+  with safe retry after lost replies and explicit failure at its 64 MiB bound.
+  Forty seconds from 16 tracks passes the offline retention/replay test. Decoder
+  replacement and finish preserve decoded tails; publisher buffering accepts a
+  synchronized 16-track burst. Fresh live acceptance remains open.
+
 - CSS color declarations (`590b7b3b`, local WPT branch): 91 upstream color, style
   attribute and CSSOM pages rose from 9,523 to 10,367/12,461 reported assertions,
   retaining every prior pass (two pages had no report on either build). Invalid

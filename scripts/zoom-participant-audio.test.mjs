@@ -118,8 +118,8 @@ test("one failed decoder recovers on its own source while the other participant 
 	decoded(workers[2],0.5,50);
 	const chunks=output.filter(m=>m.data);
 	assert.deepEqual(chunks.map(m=>[m.participantId,m.sequence,Buffer.from(m.data,"base64").readInt16LE()]),
-		[["user-1",0,32767],["user-2",0,-32768],["user-1",1,16384]]);
-	assert.equal(chunks[0].channel,chunks[2].channel);
+		[["user-1",0,32767],["user-1",1,32767],["user-2",0,-32768],["user-1",2,16384]]);
+	assert.equal(chunks[0].channel,chunks[3].channel);
 	assert.deepEqual(output.filter(m=>m.warning),[{warning:"TRACK_DECODER_ERROR"}]);
 });
 
@@ -139,4 +139,14 @@ for (const failure of ["queue", "clock", "status", "frame"]) test(failure+" reco
 	assert.equal(output[1].channel,tracks.document+":2");
 	tracks.control(false);workers[1].onerror({preventDefault(){}});decoded(workers[1],1,50);
 	assert.equal(output.length,2);
+});
+
+test("finish preserves a decoded partial tail exactly once before stopping the owner", () => {
+	const {tracks,workers,output,send,decoded}=receiver();
+	tracks.update({id:1,audioSsrc:11},"Alex"); send(11); workers[0].onmessage({data:{status:2}});
+	decoded(workers[0],.5,17); tracks.finish(); tracks.finish();
+	decoded(workers[0],1,50);
+	assert.equal(output.length,1);
+	assert.equal(Buffer.from(output[0].data,"base64").length,17*320);
+	assert.equal(tracks.enabled,false); assert.equal(workers[0].closed,true);
 });

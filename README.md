@@ -219,6 +219,16 @@ over active encoding intervals, excluding time with the camera off. These measur
 not prove what another Zoom participant hears or sees; fresh live acceptance
 must verify received audio and video before declaring the regression fixed.
 
+`Zoom.participantAudio` uses an owner-scoped receipt protocol. `start` returns
+`acknowledged: true`; `drain` returns up to 16 chunks with a stable `receipt`
+until `ack` confirms durable storage. Repeating `start` or `ack` is safe.
+The native queue retains 64 MiB; exhaustion preserves queued chunks and reports
+failure after they drain. `finish` flushes decoded partial chunks and reports
+`finished: true` only after the final batch is acknowledged. `stop` aborts and
+releases the owner. Use matching browser and notetaker releases. Publisher pipe
+buffering allows a burst from all 16 supported participant decoders, with a
+1 MiB bound. These buffers do not survive process death.
+
 The publisher reads legacy roster/chat/control files asynchronously, with only
 one poll in flight. Audio and video timers use cached control state; mute signals
 retain only the latest pending value if their asynchronous writer stalls. This
