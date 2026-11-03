@@ -37,7 +37,7 @@ export class ParticipantAudio {
 		const id = user.id;
 		if (!Number.isSafeInteger(id) || id <= 0 || id === this.selfId) return;
 		const prev = this.roster.get(id);
-		const ssrc = user.audioSsrc ?? prev?.ssrc;
+		const ssrc = Object.hasOwn(user, "audioSsrc") ? user.audioSsrc : prev?.ssrc;
 		if (ssrc !== prev?.ssrc) this.retire(id);
 		this.roster.set(id, {ssrc:Number.isInteger(ssrc) && ssrc>0 && ssrc<=0xffffffff ? ssrc : undefined,
 			name:name || prev?.name || ""});

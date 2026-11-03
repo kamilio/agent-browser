@@ -12131,12 +12131,18 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._captureClockSec = 0.0;
             this._liveArchive = new Int16Array(16000);
             this._liveArchiveOffset = 0;
+            this._captureAfterMs = new Date().getTime();
             this._emitInitialCaptureChunk = (isFinalTail = false) => {
                 if (this._stopped) return;
                 if (globalThis.__isLiveZoomRwg && Array.isArray(globalThis.__zoomLivePcmQueue)) {
                     // Real received PCM has its own sample clock. Never pad a
                     // partially received sentence with a synthetic second of silence.
                     const queue = globalThis.__zoomLivePcmQueue;
+                    // The pipe can deliver its pre-record or paused backlog after a control change.
+                    if (Number.isFinite(globalThis.__zoomLivePcmEndMs)) {
+                        const allowed = Math.max(0, Math.floor((globalThis.__zoomLivePcmEndMs - this._captureAfterMs) * 16));
+                        if (queue.length > allowed) queue.splice(0, queue.length - allowed);
+                    }
                     while (queue.length >= 1600 || (isFinalTail && queue.length)) {
                         const count = Math.min(1600, queue.length, 16000 - this._liveArchiveOffset);
                         const pcm = Int16Array.from(queue.splice(0, count));
@@ -12145,13 +12151,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         this._liveArchiveOffset += count;
                         this._captureClockSec += count / 16000;
                         if (this._liveArchiveOffset === 16000) {
-                            this._emitPortData({ clock: this._captureClockSec });
+                            this._emitPortData({ clock: this._captureClockSec, pageAt: globalThis.__zoomLivePcmEndMs - queue.length / 16 });
                             this._emitPortData(this._liveArchive.slice().buffer);
                             this._liveArchiveOffset = 0;
                         }
                     }
                     if (isFinalTail && this._liveArchiveOffset) {
-                        this._emitPortData({ clock: this._captureClockSec });
+                        this._emitPortData({ clock: this._captureClockSec, pageAt: globalThis.__zoomLivePcmEndMs - queue.length / 16 });
                         this._emitPortData(this._liveArchive.slice(0, this._liveArchiveOffset).buffer);
                         this._liveArchiveOffset = 0;
                     }
@@ -12231,7 +12237,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
                 if (msg && typeof msg === 'object' && 'paused' in msg && 'id' in msg) {
                     // Audio received during a recording pause must not replay on resume.
-                    if (globalThis.__isLiveZoomRwg && Array.isArray(globalThis.__zoomLivePcmQueue)) globalThis.__zoomLivePcmQueue.length = 0;
+                    if (globalThis.__isLiveZoomRwg && Array.isArray(globalThis.__zoomLivePcmQueue)) {
+                        globalThis.__zoomLivePcmQueue.length = 0;
+                        this._liveArchiveOffset = 0;
+                        this._captureAfterMs = new Date().getTime();
+                    }
                     this._paused = Boolean(msg.paused);
                     this._emitPortData({ control: msg.id, paused: this._paused });
                     if (!this._paused && !this._stopped) {

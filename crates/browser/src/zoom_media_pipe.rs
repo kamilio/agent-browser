@@ -27,6 +27,7 @@ struct Received {
     track_target: String,
     track_failed: bool,
     capture_end: usize,
+    capture_page_ms: f64,
     capture_overruns: usize,
     stats: Option<String>,
     failure_kind: Option<&'static str>,
@@ -38,6 +39,7 @@ static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::
 pub(crate) struct CaptureCursor {
     generation: u64,
     position: usize,
+    pub(crate) end_page_ms: f64,
     initialized: bool,
     failure_reported: bool,
 }
@@ -84,6 +86,9 @@ fn receive(input: &mut impl Read, state: &Mutex<Received>) -> io::Result<()> {
             READY if data == b"pipe-v1" && !state.ready => state.ready = true,
             PCM if state.ready && length % 2 == 0 => {
                 state.capture_end += length;
+                state.capture_page_ms = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
                 let discard = (state.pcm.len() + length).saturating_sub(MAX_CAPTURE);
                 state.pcm.drain(..discard);
                 state.pcm.extend(data);
@@ -277,6 +282,8 @@ fn capture_from(pipe: &Pipe, cursor: &mut CaptureCursor) -> Vec<u8> {
     };
     let bytes = state.pcm.iter().skip(offset).take(count).copied().collect();
     cursor.position += count;
+    // A newly attached recorder can drain several seconds of buffered samples at once.
+    cursor.end_page_ms = state.capture_page_ms - (state.capture_end - cursor.position) as f64 / 32.0;
     bytes
 }
 
@@ -441,6 +448,23 @@ mod tests {
         bytes.pop();
         assert!(receive(&mut bytes.as_slice(), &state).is_err());
         assert!(!state.lock().unwrap().ended);
+    }
+
+    #[test]
+    fn buffered_audio_keeps_sample_end_times_when_read_in_a_burst() {
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let pipe = Pipe {
+            generation: 1, sender, last_video: String::new(),
+            received: Arc::new(Mutex::new(Received {
+                ready: true, pcm: vec![7; 64_000].into(), capture_end: 64_000,
+                capture_page_ms: 12_000.0, ..Received::default()
+            })),
+        };
+        let mut cursor = CaptureCursor::default();
+        for end in [10_500.0, 11_000.0, 11_500.0, 12_000.0] {
+            assert_eq!(capture_from(&pipe, &mut cursor).len(), 16_000);
+            assert_eq!(cursor.end_page_ms, end);
+        }
     }
 
     #[test]

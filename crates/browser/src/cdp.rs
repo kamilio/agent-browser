@@ -1297,7 +1297,8 @@ fn feed_live_zoom_pcm_into_target(target: &mut CdpTargetEntry, has_live_zoom_tab
         if !vals.is_empty() { vals.push(','); }
         vals.push_str(&i16::from_le_bytes([chunk[0], chunk[1]]).to_string());
     }
-    let js = format!("if (globalThis.__zoomLivePcmQueue.length < 160000) globalThis.__zoomLivePcmQueue.push({vals});");
+    let page_ms = target.pcm_in_offset.end_page_ms;
+    let js = format!("if (globalThis.__zoomLivePcmQueue.length < 160000) {{ globalThis.__zoomLivePcmQueue.push({vals}); globalThis.__zoomLivePcmEndMs = {page_ms}; }}");
     let _ = target.session.evaluate(&js);
     true
 }

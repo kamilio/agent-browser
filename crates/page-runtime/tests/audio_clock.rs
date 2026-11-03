@@ -110,3 +110,33 @@ fn recording_pause_does_not_replay_waiting_live_audio() {
         "if (__zoomLivePcmQueue.length) throw Error('Paused input replayed on resume');",
     );
 }
+
+#[test]
+fn queued_zoom_audio_uses_media_time_for_each_archive_and_partial_tail() {
+    let mut page = page();
+    eval(&mut page, r#"
+        globalThis.__isLiveZoomRwg = true;
+        globalThis.__zoomLivePcmQueue = Array(36000).fill(7);
+        const worklet = new AudioWorkletNode(new AudioContext({sampleRate:16000}), "capture-pcm");
+        globalThis.__zoomLivePcmEndMs = worklet._captureAfterMs + 2250;
+        const ends = [];
+        worklet.port.onmessage = e => { if(e.data.clock) ends.push(e.data.pageAt - worklet._captureAfterMs); };
+        worklet._emitInitialCaptureChunk(true);
+        if (JSON.stringify(ends)!=="[1000,2000,2250]") throw Error("Media timestamp changed while draining: "+ends);
+    "#);
+}
+
+#[test]
+fn late_pipe_audio_cannot_enter_an_archive_from_before_capture() {
+    let mut page = page();
+    eval(&mut page, r#"
+        globalThis.__isLiveZoomRwg = true;
+        const worklet = new AudioWorkletNode(new AudioContext({sampleRate:16000}), "capture-pcm");
+        globalThis.__zoomLivePcmQueue = [...Array(16000).fill(9), ...Array(1600).fill(3)];
+        globalThis.__zoomLivePcmEndMs = worklet._captureAfterMs + 100;
+        let stored;
+        worklet.port.onmessage = e => { if(e.data instanceof ArrayBuffer) stored = new Int16Array(e.data); };
+        worklet._emitInitialCaptureChunk(true);
+        if(stored.length!==1600 || !stored.every(v=>v===3)) throw Error("Old samples leaked into recording");
+    "#);
+}
