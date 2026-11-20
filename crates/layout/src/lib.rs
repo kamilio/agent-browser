@@ -1,8 +1,8 @@
-mod flex_layout;
-mod translation;
 pub mod box_model;
+mod flex_layout;
 pub mod image_decoder;
 mod properties;
+mod translation;
 pub use properties::StyleProperties;
 pub mod raster;
 pub mod snapshot;
@@ -29,7 +29,8 @@ pub use snapshot::{
 };
 pub use style::{
     ComputedStyle, Display, EdgeSizes, FlexDirection, Position, TextTransform, Visibility,
-    apply_text_transform, compute_styles, compute_styles_with_viewport, evaluate_media_query, resolve_css_variables,
+    apply_text_transform, compute_style_for_node_with_viewport, compute_styles,
+    compute_styles_with_viewport, evaluate_media_query, resolve_css_variables,
 };
 
 pub mod svg;

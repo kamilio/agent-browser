@@ -9,8 +9,10 @@ mod canvas_pixels;
 mod video_color;
 pub mod wasm_runtime;
 pub use wasm_runtime::{
-    WASM_PAGE_SIZE, WasmExportKind, WasmFuncBody, WasmFuncType, WasmModuleInterpreter,
-    ZOOM_AV_OPUS_DECODER_WASM, decode_zoom_rwg_audio_packet_via_wasm,
+    WASM_PAGE_SIZE, WasmExportKind, WasmFuncBody, WasmFuncType, WasmImportedFunc,
+    WasmModuleInterpreter, WasmVal, ZOOM_AV_OPUS_DECODER_WASM, ZOOM_SFRAME_E2EE_TRANSFORM_WASM,
+    ZOOM_SIMD_DOT_AUDIO_VAD_WASM, ZOOM_SIMD_YUV_AND_OPUS_WASM,
+    decode_zoom_rwg_audio_packet_via_wasm,
 };
 
 pub use agent_browser_dom::{
@@ -146,6 +148,72 @@ fn fnv1a_hash_64(bytes: &[u8]) -> u64 {
     hash
 }
 
+#[repr(C)]
+struct JsRuntimeMallocPrefix {
+    mf: rquickjs::qjs::JSMallocFunctions,
+    malloc_count: usize,
+    malloc_size: usize,
+    malloc_limit: usize,
+}
+
+fn runtime_malloc_size(ctx: &rquickjs::Ctx<'_>, expected_limit: usize) -> Option<usize> {
+    runtime_malloc_state(ctx, expected_limit).map(|(used, _)| used)
+}
+
+fn runtime_malloc_state(ctx: &rquickjs::Ctx<'_>, expected_limit: usize) -> Option<(usize, usize)> {
+    unsafe {
+        let rt = rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
+        if rt.is_null() {
+            return None;
+        }
+        let prefix = &*(rt as *const JsRuntimeMallocPrefix);
+        if prefix.malloc_limit > 0
+            && prefix.malloc_limit <= expected_limit
+            && prefix.malloc_size <= expected_limit.saturating_mul(2)
+        {
+            Some((prefix.malloc_size, prefix.malloc_limit))
+        } else {
+            None
+        }
+    }
+}
+
+struct ScopedMemoryLimit<'a> {
+    runtime: &'a Runtime,
+    active_limit: &'a Cell<usize>,
+    restore_bytes: usize,
+}
+
+impl<'a> ScopedMemoryLimit<'a> {
+    fn new(
+        runtime: &'a Runtime,
+        active_limit: &'a Cell<usize>,
+        scoped_bytes: usize,
+        allow_raise: bool,
+    ) -> Self {
+        let prev = active_limit.get();
+        let effective = if allow_raise {
+            scoped_bytes
+        } else {
+            scoped_bytes.min(prev)
+        };
+        active_limit.set(effective);
+        runtime.set_memory_limit(effective);
+        Self {
+            runtime,
+            active_limit,
+            restore_bytes: prev,
+        }
+    }
+}
+
+impl Drop for ScopedMemoryLimit<'_> {
+    fn drop(&mut self) {
+        self.active_limit.set(self.restore_bytes);
+        self.runtime.set_memory_limit(self.restore_bytes);
+    }
+}
+
 #[cfg(test)]
 mod script_metrics_tests {
     use super::*;
@@ -180,6 +248,7 @@ pub struct PageRuntime {
     dom: Option<Rc<RefCell<DomState>>>,
     module_slot: Rc<RefCell<Option<Rc<RefCell<DomState>>>>>,
     limits: Limits,
+    active_memory_limit: Cell<usize>,
     cancellation: Cancellation,
     deadline: Rc<Cell<Option<Instant>>>,
     metrics: RefCell<ScriptExecutionMetrics>,
@@ -187,7 +256,7 @@ pub struct PageRuntime {
     script_hash_order: RefCell<VecDeque<u64>>,
 }
 
-fn is_non_essential_tracker_script(src: &str) -> bool {
+pub(crate) fn is_non_essential_tracker_script(src: &str) -> bool {
     let s = src.to_ascii_lowercase();
     [
         "googletagmanager.com",
@@ -207,6 +276,50 @@ fn is_non_essential_tracker_script(src: &str) -> bool {
         "bat.bing.com",
         "/optimizely/",
         "fingerprintjs",
+        "events.framer.com",
+        "framerusercontent.com/sites/",
+        "plausible.io/js/",
+        "cdn.segment.com",
+        "ketchcdn.com",
+        "ketchjs.com",
+        "datadome.co",
+        "speedcurve.com",
+        "ml314.com",
+        "media.net",
+        "criteo.net",
+        "amazon-adsystem.com",
+        "adsafeprotected.com",
+        "doubleverify.com",
+        "jwplayer.com",
+        "jwpcdn.com",
+        "d.email.forbes.com",
+        "browserrap.min.js",
+        "adobedtm.com",
+        "/utag.js",
+        "/akam/",
+        "ads.blogherads.com",
+        "adlightning.com",
+        "adsrvr.org",
+        "parsely.com",
+        "pmc-adm-v2",
+        "pmc-onetrust",
+        "pmc-piano",
+        "pmc-comscore",
+        "pmc-google-universal-analytics",
+        "getadmiral.com",
+        "go-mpulse.net",
+        "mpulse.net",
+        "privacy-mgmt.com",
+        "futurecdn.net",
+        "fwcdn3.com",
+        "hawk.",
+        "viafoura",
+        "html-load.com",
+        "mrf.io",
+        "dotmetrics.net",
+        "debugbear.com",
+        "rocket-loader",
+        "fullcircle.js",
     ]
     .iter()
     .any(|pat| s.contains(pat))
@@ -282,6 +395,7 @@ impl PageRuntime {
             dom: None,
             module_slot,
             limits,
+            active_memory_limit: Cell::new(limits.memory_bytes),
             cancellation,
             deadline,
             metrics: RefCell::new(ScriptExecutionMetrics::default()),
@@ -422,8 +536,7 @@ impl PageRuntime {
                             defer_list.push(ScriptItem::Module {
                                 node_id: id,
                                 src,
-                                nonce,
-                                credentials,
+                                nonce, credentials,
                                 code,
                             });
                         } else {
@@ -488,12 +601,29 @@ impl PageRuntime {
             .any(|item| matches!(item, ScriptItem::Module { .. }));
         let script_budget_start = std::time::Instant::now();
         let total_live_budget = if ssr_control_count >= 15 {
-            Duration::from_millis(1500)
+            Duration::from_millis(1000)
         } else if has_module_scripts {
-            Duration::from_millis(2600)
+            Duration::from_millis(1600)
         } else {
-            Duration::from_millis(3200)
+            Duration::from_millis(1800)
         };
+        if is_live_socket {
+            if page.limits.memory_bytes >= 48 * 1024 * 1024
+                && let Some(ref eng) = page.engine
+            {
+                let load_cap = page.limits.memory_bytes / 2;
+                page.active_memory_limit.set(load_cap);
+                eng.runtime.set_memory_limit(load_cap);
+            }
+            let _ = page.with_dom_mut(|dom| {
+                dom.live_load_deadline = Some(script_budget_start + total_live_budget);
+            });
+            let _ = page.evaluate(
+                "if (typeof globalThis.__captureSsrState === 'function') globalThis.__captureSsrState();",
+                "capture_ssr.js",
+                Duration::from_millis(100).min(timeout),
+            );
+        }
         let install_body_handlers = |page: &mut Self, body: NodeId| {
             page.evaluate(
                 &format!("__agentBrowserInstallBodyHandlers({})", body.0),
@@ -511,6 +641,12 @@ impl PageRuntime {
             }
             if is_live_socket {
                 if script_budget_start.elapsed() >= total_live_budget {
+                    break;
+                }
+                if page
+                    .js_memory_used_bytes()
+                    .is_some_and(|u| u >= page.limits.memory_bytes / 2)
+                {
                     break;
                 }
                 let has_pending_nav = page
@@ -531,15 +667,16 @@ impl PageRuntime {
                     })?? {
                         continue;
                     }
-                    if let Err(err) = page.parse_and_register_import_map(&json_text) && !is_live_socket {
+                    if let Err(err) = page.parse_and_register_import_map(&json_text)
+                        && !is_live_socket
+                    {
                         return Err(err);
                     }
                 }
                 ScriptItem::Classic {
                     node_id,
                     src,
-                    nonce,
-                    credentials,
+                    nonce, credentials,
                     code,
                 } => {
                     if let Some(src_spec) = src {
@@ -615,6 +752,18 @@ impl PageRuntime {
                             Err(err) => return Err(err),
                         }
                     } else if !code.trim().is_empty() {
+                        if is_live_socket {
+                            if idx > 0 && script_budget_start.elapsed() >= total_live_budget {
+                                break;
+                            }
+                            if code.contains("!(function(h,_name,a,H,v)")
+                                || code.contains("getadmiral.com")
+                                || code.contains("Disable Your Adblocker")
+                                || code.contains("html-load.com")
+                            {
+                                continue;
+                            }
+                        }
                         let allowed = page.with_dom_mut(|dom| {
                             dom.check_inline_script(dom.tree.root(), node_id, nonce.as_deref(), &code)
                         })??;
@@ -627,8 +776,15 @@ impl PageRuntime {
                         } else {
                             timeout
                         };
-                        let set_src_js = format!("globalThis.__currentInlineScriptSource = {:?};", code);
-                        let _ = page.evaluate(&set_src_js, "set-inline-src.js", Duration::from_millis(100));
+                        if !is_live_socket {
+                            let set_src_js =
+                                format!("globalThis.__currentInlineScriptSource = {:?};", code);
+                            let _ = page.evaluate(
+                                &set_src_js,
+                                "set-inline-src.js",
+                                Duration::from_millis(100),
+                            );
+                        }
                         let eval_res = page.evaluate_with_reporting(
                             &code,
                             &filename,
@@ -636,7 +792,13 @@ impl PageRuntime {
                             ScriptErrors::Report,
                             Some((node_id, &(credentials, nonce))),
                         );
-                        let _ = page.evaluate("globalThis.__currentInlineScriptSource = null;", "clear-inline-src.js", Duration::from_millis(100));
+                        if !is_live_socket {
+                            let _ = page.evaluate(
+                                "globalThis.__currentInlineScriptSource = null;",
+                                "clear-inline-src.js",
+                                Duration::from_millis(100),
+                            );
+                        }
                         if let Err(err) = eval_res
                             && !is_live_socket
                         {
@@ -647,12 +809,14 @@ impl PageRuntime {
                 ScriptItem::Module {
                     node_id,
                     src,
-                    nonce,
-                    credentials,
+                    nonce, credentials,
                     code,
                 } => {
                     if let Some(src_spec) = src {
-                        if is_live_socket && (is_non_essential_tracker_script(&src_spec) || script_budget_start.elapsed() >= total_live_budget) {
+                        if is_live_socket
+                            && (is_non_essential_tracker_script(&src_spec)
+                                || script_budget_start.elapsed() >= total_live_budget)
+                        {
                             continue;
                         }
                         match page.resolve_and_load_script(
@@ -713,6 +877,9 @@ impl PageRuntime {
                             Err(err) => return Err(err),
                         }
                     } else if !code.trim().is_empty() {
+                        if is_live_socket && script_budget_start.elapsed() >= total_live_budget {
+                            break;
+                        }
                         let allowed = page.with_dom_mut(|dom| {
                             dom.check_inline_script(dom.tree.root(), node_id, nonce.as_deref(), &code)
                         })??;
@@ -725,12 +892,12 @@ impl PageRuntime {
                                 .insert(mod_url.clone(), dom.document_base()?.into_owned());
                             Ok(())
                         })??;
-                        match page.evaluate_module_with_reporting(
-                            &code,
-                            &mod_url,
-                            timeout,
-                            Some((credentials, nonce)),
-                        ) {
+                        let eval_timeout = if is_live_socket {
+                            timeout.min(Duration::from_millis(800))
+                        } else {
+                            timeout
+                        };
+                        match page.evaluate_module_with_reporting(&code, &mod_url, eval_timeout, Some((credentials, nonce))) {
                             Ok(false) => {
                                 page.dispatch_event(EventTargetId::Node(node_id), "error", false, false, timeout)?;
                             }
@@ -740,6 +907,12 @@ impl PageRuntime {
                     }
                 }
             }
+        }
+        if is_live_socket {
+            let _ = page.with_dom_mut(|dom| {
+                dom.live_load_deadline =
+                    Some(std::time::Instant::now() + Duration::from_millis(600));
+            });
         }
 
         // Live script budgets may stop execution, but the document was still parsed.
@@ -752,12 +925,12 @@ impl PageRuntime {
         }
 
         let _ = page.evaluate(
-            "if (typeof globalThis.__loadAllConnectedIframes === 'function') globalThis.__loadAllConnectedIframes();",
+            "if (typeof globalThis.__hydrateFaceplateElements === 'function') globalThis.__hydrateFaceplateElements(); if (typeof globalThis.__loadAllConnectedIframes === 'function') globalThis.__loadAllConnectedIframes();",
             "load_iframes.js",
-            Duration::from_millis(400).min(timeout),
+            Duration::from_millis(300).min(timeout),
         );
         let lifecycle_timeout = if is_live_socket {
-            Duration::from_millis(400)
+            Duration::from_millis(300)
         } else {
             timeout
         };
@@ -781,6 +954,29 @@ impl PageRuntime {
             return Err(err);
         }
         let _ = page.advance_timers(Duration::from_millis(50), lifecycle_timeout);
+        if is_live_socket {
+            if let Some(ref eng) = page.engine {
+                page.active_memory_limit.set(page.limits.memory_bytes);
+                eng.runtime.set_memory_limit(page.limits.memory_bytes);
+                eng.runtime.run_gc();
+            }
+            let _ = page.with_dom_mut(|dom| {
+                dom.live_load_deadline = None;
+            });
+        }
+        let _ = page.evaluate(
+            r#"globalThis.__initialPageLoadDone = true;
+            try { delete document.readyState; } catch (_) {}
+            try { Object.defineProperty(document, 'readyState', { get() { return 'complete'; }, configurable: true }); } catch (_) {}
+            try { Object.defineProperty(Document.prototype, 'readyState', { get() { return 'complete'; }, configurable: true }); } catch (_) {}
+            if (typeof globalThis.__hydrateFaceplateElements === 'function') globalThis.__hydrateFaceplateElements();
+            if (typeof globalThis.__restoreSsrStateIfWiped === 'function') globalThis.__restoreSsrStateIfWiped();
+            if (globalThis.__pendingPageNavigation && /^https?:\/\/([a-z0-9-]+\.)?reddit\.com\/login/i.test(String((globalThis.location && globalThis.location.href) || '')) && String(globalThis.__pendingPageNavigation.method || 'GET').toUpperCase() === 'GET') {
+                globalThis.__pendingPageNavigation = null;
+            }"#,
+            "hydrate_faceplate.js",
+            Duration::from_millis(200).min(timeout),
+        );
         // Keep the same tree for this runtime's lifetime. Page scripts may
         // replace server-rendered controls; reparsing here would invalidate
         // their retained node wrappers and silently discard client state.
@@ -939,7 +1135,13 @@ impl PageRuntime {
 
     pub fn export_web_storage(
         &self,
-    ) -> Result<(std::collections::BTreeMap<String, String>, std::collections::BTreeMap<String, String>), RuntimeError> {
+    ) -> Result<
+        (
+            std::collections::BTreeMap<String, String>,
+            std::collections::BTreeMap<String, String>,
+        ),
+        RuntimeError,
+    > {
         self.with_dom(|dom| (dom.local_storage.clone(), dom.session_storage.clone()))
     }
 
@@ -1084,14 +1286,18 @@ impl PageRuntime {
                 .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
             let url = ada_url::Url::parse(specifier, Some(&base))
                 .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
-            let timeout = Duration::from_millis(900);
+            let timeout = || {
+                dom.live_load_deadline
+                    .map(|d| d.saturating_duration_since(Instant::now()).min(Duration::from_millis(500)))
+                    .unwrap_or(Duration::from_millis(500))
+            };
             if !module
                 && !dom.virtual_responses.is_empty()
                 && matches!(url.protocol(), "http:" | "https:")
                 && dom.virtual_responses.contains_key(url.href().split('#').next().unwrap())
             {
                 let loaded = dom.fetch_registered_classic(
-                    node_id, doc_url, url.href().to_owned(), limit, timeout,
+                    node_id, doc_url, url.href().to_owned(), limit, timeout(),
                 )?;
                 return Ok(Some((loaded.url, loaded.code, Some(loaded.muted))));
             }
@@ -1119,7 +1325,7 @@ impl PageRuntime {
                 return Ok(Some((href, code, None)));
             }
             if let Some(credentials) = credentials {
-                let code = dom.fetch_http_module(&href, nonce, credentials, limit, timeout, false)?;
+                let code = dom.fetch_http_module(&href, nonce, credentials, limit, timeout(), false)?;
                 return Ok(Some((href, code, None)));
             }
             if let Some(code) = dom.script_source(&href) {
@@ -1132,9 +1338,23 @@ impl PageRuntime {
                     dom.remember_script(href.clone(), cached.clone(), crossed_origin);
                     return Ok(Some((href, cached, None)));
                 }
+                if dom
+                    .live_load_deadline
+                    .is_some_and(|dl| std::time::Instant::now() >= dl)
+                {
+                    return Err(NetError::InvalidUrl(format!(
+                        "Failed to load module script: {href} (live load deadline exceeded)"
+                    )));
+                }
+                let script_timeout = dom
+                    .live_load_deadline
+                    .map(|dl| {
+                        dl.saturating_duration_since(std::time::Instant::now())
+                            .min(Duration::from_millis(500))
+                    })
+                    .unwrap_or(Duration::from_millis(500));
                 let client = agent_browser_net::HttpClient::new_local_dev();
-                let mut transport =
-                    agent_browser_net::LiveSocketTransport::new(Duration::from_millis(900));
+                let mut transport = agent_browser_net::LiveSocketTransport::new(script_timeout);
                 let headers = vec![
                     ("Accept".to_owned(), "*/*".to_owned()),
                     ("Referer".to_owned(), doc_url.href()),
@@ -1251,7 +1471,19 @@ impl PageRuntime {
             .checked_add(timeout)
             .ok_or(RuntimeError::InvalidLimits)?;
         self.deadline.set(Some(end));
+        let set_live_dl = self.dom.as_ref().is_some_and(|d| {
+            let mut b = d.borrow_mut();
+            if b.live_socket_enabled && b.live_load_deadline.is_none() {
+                b.live_load_deadline = Some(end);
+                true
+            } else {
+                false
+            }
+        });
         let result = self.execute_to_string(source, filename);
+        if set_live_dl && let Some(ref d) = self.dom {
+            d.borrow_mut().live_load_deadline = None;
+        }
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
@@ -1293,7 +1525,19 @@ impl PageRuntime {
             .checked_add(timeout)
             .ok_or(RuntimeError::InvalidLimits)?;
         self.deadline.set(Some(end));
+        let set_live_dl = self.dom.as_ref().is_some_and(|d| {
+            let mut b = d.borrow_mut();
+            if b.live_socket_enabled && b.live_load_deadline.is_none() {
+                b.live_load_deadline = Some(end);
+                true
+            } else {
+                false
+            }
+        });
         let result = self.execute(source, filename, errors, script);
+        if set_live_dl && let Some(ref d) = self.dom {
+            d.borrow_mut().live_load_deadline = None;
+        }
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
@@ -1335,7 +1579,19 @@ impl PageRuntime {
             .checked_add(timeout)
             .ok_or(RuntimeError::InvalidLimits)?;
         self.deadline.set(Some(end));
+        let set_live_dl = self.dom.as_ref().is_some_and(|d| {
+            let mut b = d.borrow_mut();
+            if b.live_socket_enabled && b.live_load_deadline.is_none() {
+                b.live_load_deadline = Some(end);
+                true
+            } else {
+                false
+            }
+        });
         let result = self.execute_module_internal(source, module_url, graph_options);
+        if set_live_dl && let Some(ref d) = self.dom {
+            d.borrow_mut().live_load_deadline = None;
+        }
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
@@ -1364,7 +1620,19 @@ impl PageRuntime {
             .checked_add(timeout)
             .ok_or(RuntimeError::InvalidLimits)?;
         self.deadline.set(Some(end));
+        let set_live_dl = self.dom.as_ref().is_some_and(|d| {
+            let mut b = d.borrow_mut();
+            if b.live_socket_enabled && b.live_load_deadline.is_none() {
+                b.live_load_deadline = Some(end);
+                true
+            } else {
+                false
+            }
+        });
         let result = self.execute_timers_until(by);
+        if set_live_dl && let Some(ref d) = self.dom {
+            d.borrow_mut().live_load_deadline = None;
+        }
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
@@ -1394,7 +1662,19 @@ impl PageRuntime {
             .checked_add(timeout)
             .ok_or(RuntimeError::InvalidLimits)?;
         self.deadline.set(Some(end));
+        let set_live_dl = self.dom.as_ref().is_some_and(|d| {
+            let mut b = d.borrow_mut();
+            if b.live_socket_enabled && b.live_load_deadline.is_none() {
+                b.live_load_deadline = Some(end);
+                true
+            } else {
+                false
+            }
+        });
         let result = self.execute_host_dispatch(target, type_name, bubbles, cancelable);
+        if set_live_dl && let Some(ref d) = self.dom {
+            d.borrow_mut().live_load_deadline = None;
+        }
         let stopped = self.stop_reason();
         self.deadline.set(None);
         if let Some(error) = stopped {
@@ -1526,7 +1806,7 @@ impl PageRuntime {
                 tree.set_control_value(element, value)?;
                 let _ = tree.set_attribute(element, "value", value);
             }
-                        // Enable SSR-disabled submit buttons inside the same <form> (or document container for SPA div-forms) when user enters input
+            // Enable SSR-disabled submit buttons inside the same <form> (or document container for SPA div-forms) when user enters input
             let mut found_form = false;
             let mut cur = tree.get(element).ok().and_then(|n| n.parent);
             while let Some(pid) = cur {
@@ -1594,14 +1874,112 @@ impl PageRuntime {
         }
     }
 
+    pub fn js_memory_used_bytes(&self) -> Option<usize> {
+        let engine = self.engine.as_ref()?;
+        engine
+            .context
+            .with(|ctx| runtime_malloc_size(&ctx, self.limits.memory_bytes))
+    }
+
+    fn ensure_eval_headroom(
+        &self,
+        _engine: &Engine,
+        ctx: &rquickjs::Ctx<'_>,
+        source_len: usize,
+    ) -> Result<(), RuntimeError> {
+        let Some((used, active_limit)) = runtime_malloc_state(ctx, self.limits.memory_bytes) else {
+            return Ok(());
+        };
+        let min_headroom = source_len
+            .saturating_mul(4)
+            .saturating_add(131_072)
+            .min(active_limit / 8);
+        let proactive_gc = active_limit >= 32 * 1024 * 1024 && used >= active_limit * 2 / 3;
+        if proactive_gc || used.saturating_add(min_headroom) >= active_limit {
+            unsafe {
+                let rt = rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
+                if !rt.is_null() {
+                    rquickjs::qjs::JS_RunGC(rt);
+                }
+            }
+            if let Some((used_after_gc, _)) = runtime_malloc_state(ctx, self.limits.memory_bytes) {
+                if active_limit >= 32 * 1024 * 1024 {
+                    unsafe {
+                        let rt = rquickjs::qjs::JS_GetRuntime(ctx.as_raw().as_ptr());
+                        if !rt.is_null() {
+                            let next_thresh = used_after_gc
+                                .saturating_add(4 * 1024 * 1024)
+                                .min(active_limit.saturating_sub(2 * 1024 * 1024));
+                            rquickjs::qjs::JS_SetGCThreshold(rt, next_thresh as _);
+                        }
+                    }
+                }
+                if used_after_gc.saturating_add(min_headroom) >= active_limit {
+                    return Err(RuntimeError::JavaScript(
+                        "InternalError: out of memory".to_owned(),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn map_js_error(
+        &self,
+        ctx: &rquickjs::Ctx<'_>,
+        error: rquickjs::CaughtError<'_>,
+    ) -> RuntimeError {
+        if let Some(reason) = self.stop_reason() {
+            return reason;
+        }
+        let msg = error.to_string();
+        if msg.contains(r#"Null"null""#)
+            && runtime_malloc_state(ctx, self.limits.memory_bytes)
+                .is_some_and(|(used, active_limit)| used.saturating_add(65_536) >= active_limit)
+        {
+            return RuntimeError::JavaScript("InternalError: out of memory".to_owned());
+        }
+        RuntimeError::JavaScript(msg)
+    }
+
     fn drain_jobs(&self, engine: &Engine) -> Result<(), RuntimeError> {
         let is_live_socket = self
             .dom
             .as_ref()
             .is_some_and(|d| d.borrow().live_socket_enabled);
+        let _scoped_job_mem = if is_live_socket && self.limits.memory_bytes >= 48 * 1024 * 1024 {
+            Some(ScopedMemoryLimit::new(
+                &engine.runtime,
+                &self.active_memory_limit,
+                self.limits.memory_bytes * 2 / 3,
+                false,
+            ))
+        } else {
+            None
+        };
         let mut first_err: Option<RuntimeError> = None;
+        let mut jobs_executed = 0usize;
         loop {
+            if is_live_socket && jobs_executed >= 512 {
+                let saved = self.deadline.replace(Some(Instant::now()));
+                for _ in 0..512 {
+                    if matches!(engine.runtime.execute_pending_job(), Ok(false)) {
+                        break;
+                    }
+                }
+                self.deadline.set(saved);
+                return Ok(());
+            }
             if let Some(error) = self.stop_reason() {
+                if is_live_socket {
+                    let saved = self.deadline.replace(Some(Instant::now()));
+                    for _ in 0..512 {
+                        if matches!(engine.runtime.execute_pending_job(), Ok(false)) {
+                            break;
+                        }
+                    }
+                    self.deadline.set(saved);
+                }
                 return Err(error);
             }
             match engine.runtime.execute_pending_job() {
@@ -1613,15 +1991,26 @@ impl PageRuntime {
                     }
                     return Ok(());
                 }
-                Ok(true) => {}
+                Ok(true) => {
+                    jobs_executed += 1;
+                }
                 Err(error) => {
+                    jobs_executed += 1;
                     let err = error.0.with(|ctx| {
                         let caught =
                             rquickjs::CaughtError::from_error(&ctx, rquickjs::Error::Exception);
-                        self.stop_reason()
-                            .unwrap_or_else(|| RuntimeError::JavaScript(caught.to_string()))
+                        self.map_js_error(&ctx, caught)
                     });
                     if self.stop_reason().is_some() {
+                        if is_live_socket {
+                            let saved = self.deadline.replace(Some(Instant::now()));
+                            for _ in 0..256 {
+                                if matches!(engine.runtime.execute_pending_job(), Ok(false)) {
+                                    break;
+                                }
+                            }
+                            self.deadline.set(saved);
+                        }
                         return Err(err);
                     }
                     if first_err.is_none() {
@@ -1655,8 +2044,78 @@ impl PageRuntime {
         order.push_back(digest);
     }
 
+    pub fn viewport_render_metrics(&self) -> (f64, f64, f64, f64, f64, f64) {
+        let Some(ref engine) = self.engine else {
+            return (0.0, 0.0, 0.0, 0.0, 1.0, 1.0);
+        };
+        engine.context.with(|ctx| {
+            let globals = ctx.globals();
+            let read_num = |key: &str, default: f64| -> f64 {
+                globals
+                    .get::<_, f64>(key)
+                    .ok()
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(default)
+            };
+            let sx = read_num("__viewportScrollX", 0.0);
+            let sy = read_num("__viewportScrollY", 0.0);
+            let vvx = read_num("__visualViewportOffsetLeft", 0.0);
+            let vvy = read_num("__visualViewportOffsetTop", 0.0);
+            let vvs = {
+                let s = read_num("__visualViewportScale", 1.0);
+                if s > 0.0 { s.max(0.1) } else { 1.0 }
+            };
+            let zoom = {
+                let z = read_num("__browserZoomFactor", 1.0);
+                if z > 0.0 { z.max(0.1) } else { 1.0 }
+            };
+            (sx, sy, vvx, vvy, vvs, zoom)
+        })
+    }
+
     pub fn evaluate_script(&self, source: &str) -> Result<String, RuntimeError> {
-        self.execute_to_string(source, "inline.js")
+        if self.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
+        if self.cancellation.is_cancelled() {
+            return Err(RuntimeError::Cancelled);
+        }
+        if source.len() > self.limits.source_bytes {
+            return Err(RuntimeError::SourceTooLarge);
+        }
+        let is_live = self
+            .dom
+            .as_ref()
+            .is_some_and(|d| d.borrow().live_socket_enabled);
+        let timeout = if is_live {
+            Duration::from_millis(250)
+        } else {
+            Duration::from_secs(5)
+        };
+        let end = Instant::now()
+            .checked_add(timeout)
+            .ok_or(RuntimeError::InvalidLimits)?;
+        let prev_deadline = self.deadline.get();
+        if prev_deadline.is_none() {
+            self.deadline.set(Some(end));
+        }
+        let set_live_dl = self.dom.as_ref().is_some_and(|d| {
+            let mut b = d.borrow_mut();
+            if b.live_socket_enabled && b.live_load_deadline.is_none() {
+                b.live_load_deadline = Some(end);
+                true
+            } else {
+                false
+            }
+        });
+        let result = self.execute_to_string(source, "inline.js");
+        if set_live_dl && let Some(ref d) = self.dom {
+            d.borrow_mut().live_load_deadline = None;
+        }
+        if prev_deadline.is_none() {
+            self.deadline.set(None);
+        }
+        result
     }
 
     fn execute_to_string(&self, source: &str, filename: &str) -> Result<String, RuntimeError> {
@@ -1667,21 +2126,25 @@ impl PageRuntime {
         self.record_script_fingerprint(source);
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let script_result: Result<String, RuntimeError> = engine.context.with(|ctx| {
+            self.ensure_eval_headroom(engine, &ctx, source.len())?;
             let mut options = EvalOptions::default();
             options.strict = false;
             options.filename = Some(filename.to_owned());
             let val: rquickjs::Value = ctx
                 .eval_with_options(source, options)
                 .catch(&ctx)
-                .map_err(|error| {
-                    self.stop_reason()
-                        .unwrap_or_else(|| RuntimeError::JavaScript(error.to_string()))
-                })?;
+                .map_err(|error| self.map_js_error(&ctx, error))?;
             if val.is_undefined() {
                 return Ok("undefined".to_owned());
             }
             if val.is_null() {
                 return Ok("null".to_owned());
+            }
+            if let Some(b) = val.as_bool() {
+                return Ok(if b { "true".to_owned() } else { "false".to_owned() });
+            }
+            if let Some(i) = val.as_int() {
+                return Ok(i.to_string());
             }
             if let Some(s) = val.as_string() {
                 if let Ok(rust_str) = s.to_string() {
@@ -1690,15 +2153,20 @@ impl PageRuntime {
             }
             let stringify: Function = match ctx.globals().get("__agentBrowserStringifyVal") {
                 Ok(f) => f,
-                Err(_) => ctx
-                    .eval("(v) => { try { const j = JSON.stringify(v); return j !== undefined ? j : String(v); } catch (_) { return String(v); } }")
-                    .catch(&ctx)
-                    .map_err(|e| RuntimeError::JavaScript(e.to_string()))?,
+                Err(_) => {
+                    self.ensure_eval_headroom(engine, &ctx, 128)?;
+                    let f: Function = ctx
+                        .eval("(v) => { try { const j = JSON.stringify(v); return j !== undefined ? j : String(v); } catch (_) { return String(v); } }")
+                        .catch(&ctx)
+                        .map_err(|e| self.map_js_error(&ctx, e))?;
+                    let _ = ctx.globals().set("__agentBrowserStringifyVal", f.clone());
+                    f
+                }
             };
             stringify
                 .call((val,))
                 .catch(&ctx)
-                .map_err(|e| RuntimeError::JavaScript(e.to_string()))
+                .map_err(|e| self.map_js_error(&ctx, e))
         });
         let drain_result = self.drain_jobs(engine);
         self.metrics.borrow_mut().total_eval_micros += start_t.elapsed().as_micros() as u64;
@@ -1720,12 +2188,30 @@ impl PageRuntime {
         let start_t = Instant::now();
         self.record_script_fingerprint(source);
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let is_live_socket = self
+            .dom
+            .as_ref()
+            .is_some_and(|d| d.borrow().live_socket_enabled);
+        let _scoped_mem = if is_live_socket
+            && self.limits.memory_bytes >= 48 * 1024 * 1024
+            && filename == "cdp_mouse.js"
+        {
+            Some(ScopedMemoryLimit::new(
+                &engine.runtime,
+                &self.active_memory_limit,
+                self.limits.memory_bytes.saturating_sub(12 * 1024 * 1024),
+                false,
+            ))
+        } else {
+            None
+        };
         let script_state = script.and_then(|(id, _)| {
             self.dom
                 .as_ref()
                 .map(|dom| (dom, dom.borrow_mut().current_script.replace(id)))
         });
         let script_result = engine.context.with(|ctx| {
+            self.ensure_eval_headroom(engine, &ctx, source.len())?;
             let mut options = EvalOptions::default();
             options.strict = false;
             options.filename = Some(filename.to_owned());
@@ -1808,10 +2294,10 @@ impl PageRuntime {
                 .get::<_, Function>("__agentBrowserReportError")
                 .and_then(|report| report.call::<_, ()>((value, location, muted)))
                 .catch(ctx)
-                .map_err(|error| RuntimeError::JavaScript(error.to_string()));
+                .map_err(|error| self.map_js_error(ctx, error));
         }
         let error = rquickjs::CaughtError::from_error(ctx, error);
-        Err(RuntimeError::JavaScript(error.to_string()))
+        Err(self.map_js_error(ctx, error))
     }
 
     fn execute_module_internal(
@@ -1849,6 +2335,7 @@ impl PageRuntime {
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let mut fetched = true;
         let promise_res = engine.context.with(|ctx| -> Result<_, RuntimeError> {
+            self.ensure_eval_headroom(engine, &ctx, source.len())?;
             let compiled = (|| -> rquickjs::Result<_> {
                 let cached = if external {
                     let name = std::ffi::CString::new(module_url)?;
@@ -1966,6 +2453,17 @@ impl PageRuntime {
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let run_timer = engine.run_timer.as_ref().ok_or(RuntimeError::Closed)?;
         let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?;
+        let is_live_socket = dom.borrow().live_socket_enabled;
+        let _scoped_timer_mem = if is_live_socket && self.limits.memory_bytes >= 48 * 1024 * 1024 {
+            Some(ScopedMemoryLimit::new(
+                &engine.runtime,
+                &self.active_memory_limit,
+                self.limits.memory_bytes / 2,
+                false,
+            ))
+        } else {
+            None
+        };
         let target_ms = {
             let borrow = dom.borrow();
             if borrow.is_closed() {
@@ -1974,8 +2472,9 @@ impl PageRuntime {
             borrow.now_ms.saturating_add(by.as_millis() as u64)
         };
         let mut fired = 0usize;
+        let mut first_err: Option<RuntimeError> = None;
         loop {
-            if fired >= 128 {
+            if fired >= 144 {
                 break;
             }
             if let Some(error) = self.stop_reason() {
@@ -1985,6 +2484,18 @@ impl PageRuntime {
                 }
                 return Err(error);
             }
+            let low_timer_headroom = is_live_socket
+                && self.limits.memory_bytes >= 48 * 1024 * 1024
+                && self
+                    .js_memory_used_bytes()
+                    .is_some_and(|u| u >= self.limits.memory_bytes * 2 / 3);
+            if low_timer_headroom {
+                engine.runtime.run_gc();
+            }
+            let only_raf_due_to_mem = low_timer_headroom
+                && self
+                    .js_memory_used_bytes()
+                    .is_some_and(|u| u >= self.limits.memory_bytes * 2 / 3);
             let script = {
                 let mut state = dom.borrow_mut();
                 if state.pending_scripts.is_empty() {
@@ -2043,7 +2554,15 @@ impl PageRuntime {
                 if borrow.is_closed() {
                     return Err(RuntimeError::Closed);
                 }
-                borrow.pop_next_due_timer(target_ms)
+                if fired >= 128 || only_raf_due_to_mem {
+                    borrow.pop_next_due_raf_timer(target_ms)
+                } else if is_live_socket && by <= Duration::from_millis(64) {
+                    borrow
+                        .pop_next_due_raf_timer(target_ms)
+                        .or_else(|| borrow.pop_next_due_timer(target_ms))
+                } else {
+                    borrow.pop_next_due_timer(target_ms)
+                }
             };
             let Some(timer) = next_timer else {
                 break;
@@ -2054,24 +2573,82 @@ impl PageRuntime {
                 self.execute(&source, &filename, ScriptErrors::Report, None)?;
                 continue;
             }
-            engine.context.with(|ctx| {
+            let timer_start = Instant::now();
+            let _raf_mem_guard =
+                if is_live_socket && self.limits.memory_bytes >= 48 * 1024 * 1024 && timer.is_raf {
+                    Some(ScopedMemoryLimit::new(
+                        &engine.runtime,
+                        &self.active_memory_limit,
+                        self.limits.memory_bytes * 5 / 8,
+                        true,
+                    ))
+                } else {
+                    None
+                };
+            let call_res = engine.context.with(|ctx| {
                 let run_fn = run_timer.clone().restore(&ctx)
                     .map_err(|e| RuntimeError::Engine(e.to_string()))?;
                 let revision = dom.borrow().tree.revision() as f64;
                 run_fn.call::<_, ()>((timer.id as i64, timer.due_ms as f64, revision))
                     .catch(&ctx)
-                    .map_err(|e| {
-                        self.stop_reason()
-                            .unwrap_or_else(|| RuntimeError::JavaScript(e.to_string()))
-                    })
-            })?;
-            self.drain_jobs(engine)?;
+                    .map_err(|e| self.map_js_error(&ctx, e))
+            });
+            if let Err(err) = call_res {
+                if is_live_socket && timer.interval_ms.is_some() {
+                    let mut borrow = dom.borrow_mut();
+                    if !borrow.is_closed() {
+                        borrow.cancel_timer(timer.id);
+                    }
+                }
+                if self.stop_reason().is_some() {
+                    let mut borrow = dom.borrow_mut();
+                    if !borrow.is_closed() {
+                        if is_live_socket && timer.interval_ms.is_some() {
+                            borrow.cancel_timer(timer.id);
+                        }
+                        borrow.now_ms = target_ms;
+                    }
+                    return Err(err);
+                }
+                if first_err.is_none() {
+                    first_err = Some(err);
+                }
+            }
+            if let Err(err) = self.drain_jobs(engine) {
+                if self.stop_reason().is_some() {
+                    let mut borrow = dom.borrow_mut();
+                    if !borrow.is_closed() {
+                        if is_live_socket && timer.interval_ms.is_some() {
+                            borrow.cancel_timer(timer.id);
+                        }
+                        borrow.now_ms = target_ms;
+                    }
+                    return Err(err);
+                }
+                if first_err.is_none() {
+                    first_err = Some(err);
+                }
+            }
+            if is_live_socket
+                && timer.interval_ms.is_some()
+                && timer_start.elapsed() >= Duration::from_millis(120)
+            {
+                let mut borrow = dom.borrow_mut();
+                if !borrow.is_closed() {
+                    borrow.cancel_timer(timer.id);
+                }
+            }
         }
         {
             let mut borrow = dom.borrow_mut();
             if !borrow.is_closed() {
                 borrow.now_ms = target_ms;
             }
+        }
+        if let Some(err) = first_err
+            && !is_live_socket
+        {
+            return Err(err);
         }
         Ok(fired)
     }
@@ -2088,6 +2665,18 @@ impl PageRuntime {
         }
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let dom = self.dom.as_ref().ok_or(RuntimeError::Closed)?;
+        let is_live_socket = dom.borrow().live_socket_enabled;
+        let _scoped_dispatch_mem = if is_live_socket && self.limits.memory_bytes >= 48 * 1024 * 1024
+        {
+            Some(ScopedMemoryLimit::new(
+                &engine.runtime,
+                &self.active_memory_limit,
+                self.limits.memory_bytes * 3 / 4,
+                false,
+            ))
+        } else {
+            None
+        };
         let (path, no_listeners) = {
             let borrow = dom.borrow();
             (borrow.events.compute_path(&borrow.tree, target, type_name)?, borrow.events.listener_count() == 0)

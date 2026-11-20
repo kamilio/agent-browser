@@ -1,7 +1,9 @@
 import { ParticipantAudio, tapParticipantAudio } from "./zoom-participant-audio.mjs";
+import { zoomVideoState } from "./zoom-video-state.mjs";
+import { receivedVideoFrames } from "./received-video-frames.mjs";
 import { watchParent } from "./parent-lifetime.mjs";
 import { startMediaClock } from "./media-clock.mjs";
-import { audioReadiness } from "./audio-readiness.mjs";
+import { audioReadiness, codecConfiguration } from "./audio-readiness.mjs";
 import { PcmPlayout } from "./pcm-playout.mjs";
 import { createZoomSpeechSource } from "./zoom-speech-source.mjs";
 import { cleanupMediaNamespace, validateMediaPrefix } from "./media-ipc.mjs";
@@ -191,8 +193,29 @@ watchParent(parentPid, () => {
 	process.exit(0);
 });
 const muteSignal = latestTextFile(`${filePrefix}-mute.signal`);
+const videoSubscriptions = latestTextFile(`${filePrefix}-video-subscriptions`);
 const speechProtocol = args["speech-protocol"] ?? "raw-v0";
 let pipeVideoState = { videoOn: false };
+const lowMemory = process.env.AGENT_BROWSER_ZOOM_PRESET === "low-memory";
+const workerOptions = lowMemory ? { smol: true } : undefined;
+async function wasmAsset(filename) {
+	const bytes = await ensureAsset(filename);
+	if (!lowMemory) return new Uint8Array(bytes);
+	// All codec instances read the same module bytes; their linear memories stay private.
+	const shared = new Uint8Array(new SharedArrayBuffer(bytes.byteLength));
+	shared.set(bytes);
+	return shared;
+}
+function mediaWorker(parts) {
+	const url = URL.createObjectURL(new Blob(parts, { type: "application/javascript" }));
+	try {
+		const worker = new Worker(url, workerOptions);
+		const release = () => URL.revokeObjectURL(url);
+		worker.addEventListener("message", release, { once:true });
+		worker.addEventListener("error", release, { once:true });
+		return worker;
+	} catch (error) { URL.revokeObjectURL(url); throw error; }
+}
 let videoInputControl;
 let audioInputCommand, audioInputStats, participantAudio, trackOwner;
 const pipeOutput = speechProtocol === "pipe-v1" ? mediaWriter(process.stdout) : null;
@@ -245,6 +268,9 @@ if (pipeOutput) {
     process.stdout.on("error", failPipe);
 }
 const rosterState = new Map();
+const cameraStates = zoomVideoState();
+let processedVideoStateLines = 0;
+const retainVideoFrame = receivedVideoFrames(filePrefix, id => rosterState.has(id));
 let processedRosterLines = 0;
 let processedBreakoutActionLines = 0;
 let lastBreakoutControlSeq = 0;
@@ -277,10 +303,8 @@ const breakoutState = {
 	const cameraFramePath = args["camera-frame"];
 	let refreshVideoKeys;
 
-	const netWasm = new Uint8Array(await ensureAsset("net.wasm"));
-	const videoWasm = new Uint8Array(await ensureAsset("video.decode.wasm"));
+	const netWasm = await wasmAsset("net.wasm");
 	const netRaw = (await ensureAsset("net_thread.min.js")).toString("utf8");
-	const videoRaw = (await ensureAsset("video_s.min.js")).toString("utf8");
 
 	const ports = new MediaPortRouter();
 	const wsShim = mediaPortBootstrap + mediaWorkerBootstrap;
@@ -289,83 +313,9 @@ const breakoutState = {
 		`${wsShim}\nvar DedicatedWorkerGlobalScope = globalThis.constructor; var wasmUrl = "${url}", wasmExURL = "", isZoomWasm32Bit = false, shouldLimitWasmMemoryWithoutSAB = false, zoomWasmMaxPages = 4096, zoomWasmInitialPages = 512, nonsabVB = false;\n` +
 		raw;
 
-	const netWorker = ports.attach(new Worker(
-		URL.createObjectURL(new Blob([wrapWorkerCode(netRaw, "/tmp/net.wasm")], { type: "application/javascript" })),
-	), "video-network");
-	const videoInputModule = `import { installWorkerVideoInput } from ${JSON.stringify(new URL("./worker-video-input.mjs", import.meta.url).href)};\ninstallWorkerVideoInput();\n`;
-	const videoWorker = ports.attach(new Worker(
-		URL.createObjectURL(new Blob([videoInputModule, wrapWorkerCode(videoRaw, "/tmp/video.decode.wasm")], { type: "application/javascript" })),
-	), "video-codec");
-	videoInputControl = enabled => {
-		if (enabled) refreshVideoKeys?.();
-		videoWorker.postMessage({ __agentBrowserVideoInput: { enabled } });
-	};
-	videoInputControl(pipeVideoState.videoOn);
-
-	let netReady = false;
-	let videoReady = false;
-	let encodeLoopStarted = false;
-	let videoQos, videoEncoderStats, videoCaptureStats;
-
-	function startMediaSession() {
-		if (!netReady || !videoReady) return;
-		log("both workers ready, sending START_MEDIA");
-		netWorker.postMessage({ command: 136, useTransferRTC: false, isSafar: false, qosoptions: { send: true, recv: true } });
-		videoWorker.postMessage({ command: 136, workerType: "0" });
-		videoWorker.postMessage({
-			command: 1,
-			_id: 1,
-			websocket_ip_address: wsUrl,
-			confId: nodeId,
-			confKey: "",
-			logon: true,
-			sendvideo: true,
-			isChromeOrEdge: true,
-			isArmSafari: false,
-			isFirefox: false,
-			mtu_size: 1070,
-			meetingid: "",
-			meetingnumb: meetingNumber,
-			videoencodethreadnumb: 1,
-			videodecodethreadnumb: 1,
-			isSupportMultiThread: false,
-			isSupportVirtualBackground: false,
-			uplimit: 0,
-			isSupportWebCodecEnocde: false,
-			initWebCodecFlag: false,
-			is360penablehwenc: false,
-			is360penablehwdec: false,
-			enable720p: false,
-			enableOptCopyFrame: false,
-			isPreviewMode: false,
-			platformType: 1,
-			rendererType: 1,
-			graphicalname: "ANGLE",
-			vendorname: "Google",
-			enableMultiDecodeVideoWithoutSAB: false,
-			IsRenderInWorker: false,
-			enableVBWasmBackend: false,
-			webrtcvideo: false,
-			isEnableCanvasAlphaChannel: false,
-			renderUserAgentInfo: {
-				browser: { brand: "chrome", isBlink: true, isWebkit: false },
-				sysinfo: { os: "linux" },
-				gpuinfo: { vendor: "Google", renderInfo: "ANGLE" },
-			},
-			renderCapabilitiesDesc: {},
-			renderConfigDesc: {},
-			MaskFlag: false,
-			isSafari: false,
-			isVDIWebview: false,
-			currentTime: Date.now(),
-			globalVideoTimestampUs: Date.now() * 1000,
-			orientation: "landscape-primary",
-			enableMobileVB: false,
-			wasmMemorySaveMode: 0,
-		});
-	}
-
-	function triggerEncodeParams() {
+	const rosterNames = new Map();
+	const rosterZoomIds = new Map();
+	const buildCurrentUserNodeList = () => {
 		const userNodeList = [];
 		if (zoomIdBytes.length === 16 || zoomIdBytes.length === 32) {
 			userNodeList.push({ userid: nodeId, sn: zoomIdBytes });
@@ -379,85 +329,256 @@ const breakoutState = {
 				}
 			}
 		}
-		const sendKeysAndEncrypt = () => {
-			if (encryptKeyBytes.length === 32) {
-				videoWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
-			}
-			if (userNodeList.length > 0) {
-				videoWorker.postMessage({ command: 129, data: { userNodeList } });
-			}
-			videoWorker.postMessage({ command: "ENCRYPT", encrypt: e2eEncrypt });
-		};
-		refreshVideoKeys = sendKeysAndEncrypt;
-		sendKeysAndEncrypt();
-		setTimeout(sendKeysAndEncrypt, 50);
-		setTimeout(sendKeysAndEncrypt, 250);
-		setTimeout(sendKeysAndEncrypt, 1000);
-		if (!encodeLoopStarted) {
-			encodeLoopStarted = true;
-			videoWorker.postMessage({ command: 11, data: { enable: true, pollingInterval: 1000 } });
-			videoWorker.postMessage({ command: 160, data: { isVideo: true, enable: true } });
-			videoWorker.postMessage({ __agentBrowserVideoInput: {
-				source: cameraFramePath, enabled: pipeVideoState.videoOn,
-				configuration: { width: WIDTH, height: HEIGHT, fps: VIDEO_FPS, ssid: ssrc,
-					mtu_size: 1070, isSupportMediaStreamTrackProcessor: false,
-					isSupportVideoFrame: false, isSupport2DCanvasDrawFrame: false,
-					disableOriginalRatio: false },
-			} });
+		for (const [uid, zid] of rosterZoomIds.entries()) {
+			const sn = decodeBase64Flexible(zid);
+			if (sn.length === 16 || sn.length === 32) userNodeList.push({ userid: uid, sn });
 		}
-	}
-
-	netWorker.onmessage = e => {
-		if (e.data?.status === 30) {
-			netWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: netWasm });
-		} else if (e.data?.status === 7) {
-			netReady = true;
-			startMediaSession();
-		} else if (e.data?.status === 35 && typeof e.data.data === "string") {
-			log(`[net] ${e.data.data}`);
-			if (e.data.data === "VESE") {
-				triggerEncodeParams();
-			} else if (e.data.data.startsWith("WS_CLOSE")) {
-				log("media websocket closed: " + e.data.data);
-			}
-		}
-	};
-
-	videoWorker.onmessage = e => {
-		const capture = readVideoCaptureStats(e.data);
-		if (capture) { videoCaptureStats = capture; return; }
-		const encoder = readVideoEncoderStats(e.data);
-		if (encoder) { videoEncoderStats = encoder; return; }
-		const qos = readVideoQos(e.data);
-		if (qos) { videoQos = qos; return; }
-		if (e.data?.__agentBrowserVideoInputStats) {
-			Object.assign(videoStats, e.data.__agentBrowserVideoInputStats);
-		} else if (e.data?.__agentBrowserVideoInputError) {
-			log(`[camera] ${e.data.__agentBrowserVideoInputError}`);
-		} else if (e.data?.status === 30) {
-			videoWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: videoWasm });
-		} else if (e.data?.status === 7) {
-			videoReady = true;
-			startMediaSession();
-		} else if (e.data?.cmd === 133 && e.data?.transportType === 12) {
-			log(`bridging transportId=${e.data.transportId}`);
-			ports.bridge(
-				videoWorker, { cmd: 136, transportId: e.data.transportId }, "data",
-				netWorker, { cmd: 133, transportType: e.data.transportType, transportId: e.data.transportId }, "port",
-			);
-		} else if (e.data?.status === 56) {
-			log(`videoWorker SAVE_IV len=${e.data?.data?.length}`);
-		} else if (e.data?.status === 8 || e.data?.status === 2) {
-			log(`videoWorker status=${e.data.status}, triggering encode`);
-			triggerEncodeParams();
-		}
+		return userNodeList;
 	};
 	const ignoreWorkerErr = name => err => { try { err?.preventDefault?.(); } catch {} log(`${name} error: ${err?.message || err}`); };
-	netWorker.onerror = ignoreWorkerErr("netWorker");
-	videoWorker.onerror = ignoreWorkerErr("videoWorker");
+	let videoReceiveReady = false, videoReceiveFrames = 0, videoReceiveErrors = 0, lastReceivedFrameAt = 0;
+	let videoQos, videoEncoderStats, videoCaptureStats;
+	let videoReceiveConfiguration;
+	// The SDK uses separate network, encoder and decoder workers for video.
+	// Both directions share the network worker; each codec starts on first use.
+	let encodeLoopStarted = false, videoStartup, needDecoder = !lowMemory;
+	let openDecoder;
+	function requestGallery() {
+		needDecoder = true;
+		if (openDecoder) openDecoder();
+		else requestVideo();
+	}
+	function requestVideo() {
+		return videoStartup ??= startVideo().catch(error => {
+			log("video startup failed: " + error.message);
+			process.exit(1);
+		});
+	}
+	async function startVideo() {
+		const videoWasm = await wasmAsset("video.decode.wasm");
+		const videoRaw = (await ensureAsset("video_s.min.js")).toString("utf8");
+		const netWorker = ports.attach(mediaWorker([wrapWorkerCode(netRaw, "/tmp/net.wasm")]), "video-network");
+		const videoInputModule = `import { installWorkerVideoInput } from ${JSON.stringify(new URL("./worker-video-input.mjs", import.meta.url).href)};\ninstallWorkerVideoInput();\n`;
+		let videoWorker, videoReceiveWorker;
+		let openEncoder;
+		videoInputControl = enabled => {
+			if (enabled) {
+				openEncoder();
+				refreshVideoKeys?.();
+			}
+			videoWorker?.postMessage({ __agentBrowserVideoInput: { enabled } });
+		};
 
-	const rosterNames = new Map();
-	const rosterZoomIds = new Map();
+		// Receive video through an independent SDK decoder. Its decoded I420 output
+		// is handled in native code instead of an unavailable worker WebGL surface.
+		let receiveStart, receiveStarted = false;
+		const startVideoReceive = () => {
+			if (!videoReceiveReady || !receiveStart || receiveStarted) return;
+			receiveStarted = true;
+			videoReceiveWorker.postMessage({ command: 136, workerType: "1" });
+			videoReceiveWorker.postMessage(receiveStart);
+		};
+
+
+		videoReceiveConfiguration = codecConfiguration(() => {
+			if (encryptKeyBytes.length === 32) videoReceiveWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
+			videoReceiveWorker.postMessage({ command: 129, data: { userNodeList: buildCurrentUserNodeList() } });
+			videoReceiveWorker.postMessage({ command: "ENCRYPT", encrypt: e2eEncrypt });
+			videoSubscriptions.set([...rosterState.keys()].filter(id => id !== nodeId).sort((a,b) => a-b).join("\n"));
+		});
+		openDecoder = () => {
+			if (videoReceiveWorker) return;
+			videoReceiveWorker = ports.attach(mediaWorker([wrapWorkerCode(videoRaw, "/tmp/video.decode.wasm")]), "video-decode");
+			videoReceiveWorker.onmessage = e => {
+				if (e.data?.status === 30) videoReceiveWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: videoWasm });
+				else if (e.data?.status === 7) { videoReceiveReady = true; startVideoReceive(); }
+				else if (e.data?.cmd === 133) {
+					log(`[video-decode] bridge type=${e.data.transportType}`);
+					ports.bridge(videoReceiveWorker, { cmd: 136, transportId: e.data.transportId }, "data",
+						netWorker, { cmd: 133, transportType: e.data.transportType, transportId: e.data.transportId }, "port");
+				} else if (e.data?.status === 8 || e.data?.status === 2) {
+					log(`[video-decode] ready status=${e.data.status}`);
+					videoReceiveWorker.postMessage({ command: "RenderInMain" });
+					videoReceiveWorker.postMessage({ command: "VideoPlayStatus", data: { isVideoPlayWork: true } });
+					videoReceiveConfiguration.start();
+				} else if (e.data?.status === 0 && e.data.data instanceof Uint8Array) {
+					const frame = e.data;
+					if (retainVideoFrame(frame)) cameraStates.received(frame.video_ssrc >>> 0); lastReceivedFrameAt = Date.now();
+					if (++videoReceiveFrames % 900 === 1) log(`[video-decode] frames=${videoReceiveFrames} ssrc=${frame.video_ssrc} width=${frame.video_width} height=${frame.video_height} bytes=${frame.data.length}`);
+				} else if (e.data?.status === 35 && typeof e.data.data === "string" && !/WSURL|wss?:|https?:|key|token|encrypt/i.test(e.data.data)) {
+					log(`[video-decode] ${e.data.data.slice(0, 200)}`);
+				} else if (typeof e.data?.status === "number" && e.data.status < 0) log(`[video-decode] error status=${e.data.status}`);
+			};
+			videoReceiveWorker.onerror = error => { try { error.preventDefault(); } catch {} videoReceiveErrors++; log("[video-decode] worker error"); };
+		};
+		let encoderStarted = false;
+		let netReady = false;
+		let videoReady = false;
+
+		function startMediaSession() {
+			if (!netReady) return;
+			const videoStart = {
+				command: 1,
+				_id: 1,
+				websocket_ip_address: wsUrl,
+				confId: nodeId,
+				confKey: "",
+				logon: true,
+				sendvideo: true,
+				isChromeOrEdge: true,
+				isArmSafari: false,
+				isFirefox: false,
+				mtu_size: 1070,
+				meetingid: "",
+				meetingnumb: meetingNumber,
+				videoencodethreadnumb: 1,
+				videodecodethreadnumb: 1,
+				isSupportMultiThread: false,
+				isSupportVirtualBackground: false,
+				uplimit: 0,
+				isSupportWebCodecEnocde: false,
+				initWebCodecFlag: false,
+				is360penablehwenc: false,
+				is360penablehwdec: false,
+				enable720p: false,
+				enableOptCopyFrame: false,
+				isPreviewMode: false,
+				platformType: 1,
+				rendererType: 1,
+				graphicalname: "ANGLE",
+				vendorname: "Google",
+				enableMultiDecodeVideoWithoutSAB: false,
+				IsRenderInWorker: false,
+				enableVBWasmBackend: false,
+				webrtcvideo: false,
+				isEnableCanvasAlphaChannel: false,
+				renderUserAgentInfo: {
+					browser: { brand: "chrome", isBlink: true, isWebkit: false },
+					sysinfo: { os: "linux" },
+					gpuinfo: { vendor: "Google", renderInfo: "ANGLE" },
+				},
+				renderCapabilitiesDesc: {},
+				renderConfigDesc: {},
+				MaskFlag: false,
+				isSafari: false,
+				isVDIWebview: false,
+				currentTime: Date.now(),
+				globalVideoTimestampUs: Date.now() * 1000,
+				orientation: "landscape-primary",
+				enableMobileVB: false,
+				wasmMemorySaveMode: 0,
+			};
+			if (videoReady && !encoderStarted) {
+				encoderStarted = true;
+				videoWorker.postMessage({ command: 136, workerType: "0" });
+				videoWorker.postMessage(videoStart);
+			}
+			receiveStart = { ...videoStart, sendvideo: false, websocket_ip_address: wsUrl.replace("mode=2","mode=5") };
+			startVideoReceive();
+		}
+
+		function triggerEncodeParams() {
+			const userNodeList = [];
+			if (zoomIdBytes.length === 16 || zoomIdBytes.length === 32) {
+				userNodeList.push({ userid: nodeId, sn: zoomIdBytes });
+			}
+			if (gatewayKey) {
+				const parts = gatewayKey.split(".");
+				if (parts.length >= 3 && parts[1] && parts[2]) {
+					const gwSn = decodeBase64Flexible(parts[2]);
+					if (gwSn.length === 16 || gwSn.length === 32) {
+						userNodeList.push({ userid: Number(parts[1]), sn: gwSn });
+					}
+				}
+			}
+			const sendKeysAndEncrypt = () => {
+				if (encryptKeyBytes.length === 32) {
+					videoWorker.postMessage({ command: 156, data: { KK: encryptKeyBytes } });
+				}
+				if (userNodeList.length > 0) {
+					videoWorker.postMessage({ command: 129, data: { userNodeList } });
+				}
+				videoWorker.postMessage({ command: "ENCRYPT", encrypt: e2eEncrypt });
+			};
+			refreshVideoKeys = sendKeysAndEncrypt;
+			sendKeysAndEncrypt();
+			setTimeout(sendKeysAndEncrypt, 50);
+			setTimeout(sendKeysAndEncrypt, 250);
+			setTimeout(sendKeysAndEncrypt, 1000);
+			if (!encodeLoopStarted) {
+				encodeLoopStarted = true;
+				videoWorker.postMessage({ command: 11, data: { enable: true, pollingInterval: 1000 } });
+				videoWorker.postMessage({ command: 160, data: { isVideo: true, enable: true } });
+				videoWorker.postMessage({ __agentBrowserVideoInput: {
+					source: cameraFramePath, snapshotPrefix: filePrefix, enabled: pipeVideoState.videoOn,
+					configuration: { width: WIDTH, height: HEIGHT, fps: VIDEO_FPS, ssid: ssrc,
+						mtu_size: 1070, isSupportMediaStreamTrackProcessor: false,
+						isSupportVideoFrame: false, isSupport2DCanvasDrawFrame: false,
+						disableOriginalRatio: false },
+				} });
+			}
+		}
+
+		netWorker.onmessage = e => {
+			if (e.data?.status === 30) {
+				netWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: netWasm });
+			} else if (e.data?.status === 7) {
+				netReady = true;
+				netWorker.postMessage({ command: 136, useTransferRTC: false, isSafar: false, qosoptions: { send: true, recv: true } });
+				startMediaSession();
+			} else if (e.data?.status === 35 && typeof e.data.data === "string") {
+				log(`[net] ${e.data.data}`);
+				if (encoderStarted && e.data.data === "VESE") {
+					triggerEncodeParams();
+				} else if (e.data.data.startsWith("WS_CLOSE")) {
+					log("media websocket closed: " + e.data.data);
+				}
+			}
+		};
+
+		openEncoder = () => {
+			if (videoWorker) return;
+			videoWorker = ports.attach(mediaWorker([videoInputModule, wrapWorkerCode(videoRaw, "/tmp/video.decode.wasm")]), "video-codec");
+			videoWorker.onmessage = e => {
+				const capture = readVideoCaptureStats(e.data);
+				if (capture) { videoCaptureStats = capture; return; }
+				const encoder = readVideoEncoderStats(e.data);
+				if (encoder) { videoEncoderStats = encoder; return; }
+				const qos = readVideoQos(e.data);
+				if (qos) { videoQos = qos; return; }
+				if (e.data?.__agentBrowserVideoInputStats) {
+					Object.assign(videoStats, e.data.__agentBrowserVideoInputStats);
+				} else if (e.data?.__agentBrowserVideoInputError) {
+					log(`[camera] ${e.data.__agentBrowserVideoInputError}`);
+				} else if (e.data?.status === 30) {
+					videoWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: videoWasm });
+				} else if (e.data?.status === 7) {
+					videoReady = true;
+					startMediaSession();
+				} else if (e.data?.cmd === 133 && e.data?.transportType === 12) {
+					log(`bridging transportId=${e.data.transportId}`);
+					ports.bridge(
+						videoWorker, { cmd: 136, transportId: e.data.transportId }, "data",
+						netWorker, { cmd: 133, transportType: e.data.transportType, transportId: e.data.transportId }, "port",
+					);
+				} else if (e.data?.status === 56) {
+					log(`videoWorker SAVE_IV len=${e.data?.data?.length}`);
+				} else if (e.data?.status === 8 || e.data?.status === 2) {
+					log(`videoWorker status=${e.data.status}, triggering encode`);
+					triggerEncodeParams();
+				}
+			};
+			videoWorker.onerror = ignoreWorkerErr("videoWorker");
+		};
+		netWorker.onerror = ignoreWorkerErr("netWorker");
+		if (!lowMemory) openEncoder();
+		videoInputControl(pipeVideoState.videoOn);
+		if (needDecoder) openDecoder();
+	}
+	videoInputControl = enabled => { if (enabled) requestVideo(); };
+	if (!lowMemory || pipeVideoState.videoOn) await requestVideo();
+
+
 	const greetedNames = new Set(["PoeTeamBot"]);
 
 	// Start Audio Encoder & Decoder Workers sharing the single netWorker (bs[1][0] & bs[1][1])
@@ -465,15 +586,13 @@ const breakoutState = {
 	let lastRwgAudibleAt = 0;
 	let syncAudioEncodeKeysAndUnmute = () => {};
 	let syncAudioDecodeKeys = () => {};
-	const audioWasm = new Uint8Array(await ensureAsset("audio.encode.wasm"));
+	const audioWasm = await wasmAsset("audio.encode.wasm");
 	const audioRaw = (await ensureAsset("js_audio_process.min.js")).toString("utf8");
 	try {
 		const audioWsUrl = wsUrl.replace("type=v", "type=a");
 		const audioSsrc = Number(args["audio-ssrc"] || 0);
 		if (!audioSsrc) throw new Error("Zoom has not assigned an audio SSRC");
-		const audioNetWorker = ports.attach(new Worker(
-			URL.createObjectURL(new Blob([wrapWorkerCode(netRaw, "/tmp/net.wasm")], { type: "application/javascript" })),
-		), "audio-network");
+		const audioNetWorker = ports.attach(mediaWorker([wrapWorkerCode(netRaw, "/tmp/net.wasm")]), "audio-network");
 		let audioNetReady = false;
 		audioNetWorker.onmessage = e => {
 			if (e.data?.status === 30) {
@@ -490,24 +609,16 @@ const breakoutState = {
 			}
 		};
 		const audioClockModule = `import { installWorkerAudioClock } from ${JSON.stringify(new URL("./worker-audio-clock.mjs", import.meta.url).href)};\ninstallWorkerAudioClock();\n`;
-		const audioWorker = ports.attach(new Worker(
-			URL.createObjectURL(new Blob([audioClockModule, wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
-		), "audio-encode");
+		const audioWorker = ports.attach(mediaWorker([audioClockModule, wrapWorkerCode(audioRaw, "/tmp/audio.encode.wasm")]), "audio-encode");
 		const tapped = pipeOutput ? tapParticipantAudio(audioRaw) : audioRaw;
-		const audioDecodeWorker = ports.attach(new Worker(
-			URL.createObjectURL(new Blob([audioClockModule, wrapWorkerCode(tapped, "/tmp/audio.encode.wasm")], { type: "application/javascript" })),
-		), "audio-decode");
+		const audioDecodeWorker = ports.attach(mediaWorker([audioClockModule, wrapWorkerCode(tapped, "/tmp/audio.encode.wasm")]), "audio-decode");
 		if (tapped !== audioRaw) participantAudio = new ParticipantAudio({
 			primary:audioDecodeWorker, wasm:audioWasm, selfId:nodeId,
 			output:m=>pipeOutput(MediaMessage.TRACK,trackOwner+JSON.stringify(m)),
 			createWorker:()=>{
 				const code = wrapWorkerCode('globalThis.WebSocket=class {constructor(){throw Error("Offline decoder")}};'+audioRaw,"/tmp/audio.encode.wasm")
 					+'\nself.addEventListener("message",({data})=>{if(data.sourcePacket)self.audio_websocket_on_message(data.sourcePacket);});';
-				const url=URL.createObjectURL(new Blob([audioClockModule,code],{type:"application/javascript"}));
-				const worker=new Worker(url);
-				worker.addEventListener("message",()=>URL.revokeObjectURL(url),{once:true});
-				worker.addEventListener("error",()=>URL.revokeObjectURL(url),{once:true});
-				return worker;
+				return mediaWorker([audioClockModule,code]);
 			}
 		});
 		if (pipeOutput) audioInputCommand = workerAudioCommands(audioWorker);
@@ -524,8 +635,6 @@ const breakoutState = {
 			}
 		};
 
-		let audioEncReady = false;
-		let audioDecReady = false;
 		let audioEncodeStarted = false;
 		let audioDecodeStarted = false;
 		let encodeAudioPort;
@@ -564,29 +673,7 @@ const breakoutState = {
 			}
 		};
 
-		const buildCurrentUserNodeList = () => {
-			const userNodeList = [];
-			if (zoomIdBytes.length === 16 || zoomIdBytes.length === 32) {
-				userNodeList.push({ userid: nodeId, sn: zoomIdBytes });
-			}
-			if (gatewayKey) {
-				const parts = gatewayKey.split(".");
-				if (parts.length >= 3 && parts[1] && parts[2]) {
-					const gwSn = decodeBase64Flexible(parts[2]);
-					if (gwSn.length === 16 || gwSn.length === 32) {
-						userNodeList.push({ userid: Number(parts[1]), sn: gwSn });
-					}
-				}
-			}
-			for (const [uid, zid] of rosterZoomIds.entries()) {
-				const sn = decodeBase64Flexible(zid);
-				if (sn.length === 16 || sn.length === 32) userNodeList.push({ userid: uid, sn });
-			}
-			return userNodeList;
-		};
-
-		syncAudioEncodeKeysAndUnmute = () => {
-			if (!audioEncodeStarted) return;
+		const encodeConfiguration = codecConfiguration(() => {
 			try {
 				const userNodeList = buildCurrentUserNodeList();
 				if (encryptKeyBytes.length === 32) {
@@ -601,7 +688,8 @@ const breakoutState = {
 				audioWorker.postMessage({ command: "ENCRYPT", encrypt: e2eEncrypt });
 				audioWorker.postMessage({ command: "mute", bOn: 1, sharing: false });
 			} catch {}
-		};
+		});
+		syncAudioEncodeKeysAndUnmute = encodeConfiguration.update;
 
 		const triggerAudioEncodeParams = () => {
 			if (audioEncodeStarted) {
@@ -613,7 +701,7 @@ const breakoutState = {
 			audioWorker.postMessage({ command: "startAudioEncode", ssid: audioSsrc, audioMode: 1 });
 			// The source is generated PCM; microphone noise suppression can erase tones and speech.
 			audioWorker.postMessage({ command: "original_sound_switch", enable: true, highfidelity: false, stereo: false });
-			syncAudioEncodeKeysAndUnmute();
+			encodeConfiguration.start();
 			setTimeout(syncAudioEncodeKeysAndUnmute, 100);
 			setTimeout(syncAudioEncodeKeysAndUnmute, 500);
 			setTimeout(syncAudioEncodeKeysAndUnmute, 1500);
@@ -647,8 +735,7 @@ const breakoutState = {
 		};
 
 		const configureDecoder = message => { audioDecodeWorker.postMessage(message); participantAudio?.config(message); };
-		syncAudioDecodeKeys = () => {
-			if (!audioDecodeStarted) return;
+		const decodeConfiguration = codecConfiguration(() => {
 			try {
 				const userNodeList = buildCurrentUserNodeList();
 				if (encryptKeyBytes.length === 32) {
@@ -662,7 +749,8 @@ const breakoutState = {
 				}
 				configureDecoder({ command: "ENCRYPT", encrypt: e2eEncrypt });
 			} catch {}
-		};
+		});
+		syncAudioDecodeKeys = decodeConfiguration.update;
 
 		const triggerAudioDecodeParams = () => {
 			if (audioDecodeStarted) {
@@ -674,7 +762,7 @@ const breakoutState = {
 				decodeAudioPort = ports.open(audioDecodeWorker, { command: "decodeAudioPort" });
 				decodeAudioPort.onmessage = receiveDecodedAudio;
 			}
-			syncAudioDecodeKeys();
+			decodeConfiguration.start();
 			setTimeout(syncAudioDecodeKeys, 100);
 			setTimeout(syncAudioDecodeKeys, 500);
 			setTimeout(syncAudioDecodeKeys, 1500);
@@ -695,9 +783,8 @@ const breakoutState = {
 			if (e.data?.status === 30) {
 				audioWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: audioWasm });
 			} else if (e.data?.status === 1 || e.data?.status === 7) {
-				audioEncReady = true;
 				const waitNet = setInterval(() => {
-					if (!audioNetReady || !encodeLoopStarted) return;
+					if (!audioNetReady || (!lowMemory && !encodeLoopStarted)) return;
 					clearInterval(waitNet);
 					log(`starting audio encode session ssrc=${audioSsrc}`);
 					audioWorker.postMessage({ command: 136, workerType: "2" });
@@ -736,9 +823,8 @@ const breakoutState = {
 			if (e.data?.status === 30) {
 				audioDecodeWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: audioWasm });
 			} else if (e.data?.status === 1 || e.data?.status === 7) {
-				audioDecReady = true;
 				const waitNet = setInterval(() => {
-					if (!audioNetReady || !encodeLoopStarted) return;
+					if (!audioNetReady || (!lowMemory && !encodeLoopStarted)) return;
 					clearInterval(waitNet);
 					const audioDecWsUrl = audioWsUrl.replace("mode=2", "mode=5");
 					log(`starting audio decode session`);
@@ -809,7 +895,8 @@ const breakoutState = {
 			workerHandoffs: ports.snapshot(),
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false,
 			sourceFailed: speechCommands.failed || audioInputStats?.sourceFailed === true,
-			video: { ...videoStats, qos: videoQos, encoder: videoEncoderStats, capture: videoCaptureStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
+			videoReceive: { frames: videoReceiveFrames, errors: videoReceiveErrors, lastFrameAt: lastReceivedFrameAt, ready: videoReceiveReady },
+            video: { ...videoStats, qos: videoQos, encoder: videoEncoderStats, capture: videoCaptureStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
 				frameRate: videoStats.activeMs > 0 ? videoStats.intervals * 1000 / videoStats.activeMs : 0 } };
 		try {
             if (pipeOutput) { if (audioState.ready) pipeOutput(MediaMessage.STATS, JSON.stringify(stats)); }
@@ -854,6 +941,9 @@ const breakoutState = {
 							if (Array.isArray(list)) {
 								for (const u of list) {
 									if (u?.id) {
+										// Unknown means the client may already be sending video.
+										if (!needDecoder && u.id !== nodeId && (u.bVideoOn === true ||
+											(u.bVideoOn !== false && (list === obj.body.add || !rosterState.has(u.id))))) requestGallery();
 										participantAudio?.update(u, u.dn2 ? decodeZoomName(u.dn2) : undefined);
 										if (u.dn2) {
 		const rawName = decodeZoomName(u.dn2);
@@ -863,6 +953,7 @@ const breakoutState = {
 		prevInfo.name = dName || prevInfo.name;
 		if (typeof u.muted === "boolean") prevInfo.muted = u.muted;
 		if (typeof u.bMuted === "boolean") prevInfo.muted = u.bMuted;
+		if (typeof u.bVideoOn === "boolean") prevInfo.videoOn = u.bVideoOn;
 		prevInfo.isSelf = u.id === nodeId;
 		if (u.id === nodeId && typeof u.bid === "string" && u.bid.length > 0 && !breakoutState.inRoom) {
 			breakoutState.available = true;
@@ -887,6 +978,7 @@ const breakoutState = {
 			if (prev !== u.zoomID) {
 				syncAudioEncodeKeysAndUnmute();
 				syncAudioDecodeKeys();
+				videoReceiveConfiguration?.update();
 			}
 		}
 									}
@@ -901,12 +993,24 @@ const breakoutState = {
 		if (oldName) greetedNames.delete(oldName);
 		rosterNames.delete(u.id);
 		rosterState.delete(u.id);
+        cameraStates.remove(u.id);
+		rosterZoomIds.delete(u.id);
+		videoReceiveConfiguration?.update();
 	}
 							}
 						}
 					} catch {}
 				}
 			}
+            const videoStateText = await readOptionalText(`${filePrefix}-video-state.jsonl`);
+            const videoLines = videoStateText.split("\n").filter(Boolean);
+            if (videoLines.length < processedVideoStateLines) processedVideoStateLines = 0;
+            while (processedVideoStateLines < videoLines.length) {
+                try {
+                    const e = JSON.parse(videoLines[processedVideoStateLines++]);
+                    if (cameraStates.apply(e) && !needDecoder && e.body.bVideoOn && ((e.body.id & ~1023) >>> 0) !== nodeId) requestGallery();
+                } catch {}
+            }
 			const incomingText = await readOptionalText(`${filePrefix}-raw-in.jsonl`);
 			if (incomingText && encryptKeyBytes.length === 32) {
 				const inLines = incomingText.split("\n").filter(Boolean);
@@ -1003,10 +1107,11 @@ const breakoutState = {
 				const participants = [];
 				for (const [, info] of rosterState.entries()) {
 					if (!info.name) continue;
+					
 					if (breakoutState.inRoom && Array.isArray(breakoutState.roomParticipants) && !info.isSelf) {
 						if (!breakoutState.roomParticipants.includes(info.name)) continue;
 					}
-					participants.push(info);
+					participants.push({ ...info, videoOn: info.isSelf ? pipeVideoState.videoOn : cameraStates.get(info.nodeId) });
 				}
 				const domTmp = `${filePrefix}-dom-state.json.tmp`;
 				await writeFile(domTmp, JSON.stringify({

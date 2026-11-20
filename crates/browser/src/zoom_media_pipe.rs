@@ -35,6 +35,7 @@ struct Received {
     capture_end: usize,
     capture_page_ms: f64,
     capture_overruns: usize,
+    capture_delivery_retries: usize,
     independent_capture: bool,
     stats: Option<String>,
     failure_kind: Option<&'static str>,
@@ -42,13 +43,14 @@ struct Received {
 
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct CaptureCursor {
     generation: u64,
     position: usize,
     pub(crate) end_page_ms: f64,
     initialized: bool,
     failure_reported: bool,
+    overrun: bool,
 }
 
 struct Pipe {
@@ -427,14 +429,39 @@ pub(crate) fn video_state(json: &str) {
     let _ = send(VIDEO_STATE, json.as_bytes(), false);
 }
 
-pub(crate) fn capture(cursor: &mut CaptureCursor) -> Vec<u8> {
+/// Commit the cursor only after the consumer accepts the exact batch. A full
+/// page queue or a transient evaluation error must not discard received speech.
+pub(crate) fn deliver_capture(
+    cursor: &mut CaptureCursor,
+    accept: impl FnOnce(&[u8], f64) -> bool,
+) -> bool {
     let Ok(current) = CURRENT.lock() else {
-        return Vec::new();
+        return false;
     };
     let Some(pipe) = current.as_ref() else {
-        return Vec::new();
+        return false;
     };
-    capture_from(pipe, cursor)
+    deliver_from(pipe, cursor, accept)
+}
+
+fn deliver_from(
+    pipe: &Pipe,
+    cursor: &mut CaptureCursor,
+    accept: impl FnOnce(&[u8], f64) -> bool,
+) -> bool {
+    let bytes = capture_from(pipe, cursor);
+    if bytes.is_empty() {
+        return false;
+    }
+    if accept(&bytes, cursor.end_page_ms) {
+        true
+    } else {
+        if let Ok(mut state) = pipe.received.lock() {
+            state.capture_delivery_retries += 1;
+        }
+        cursor.position -= bytes.len();
+        false
+    }
 }
 
 fn capture_from(pipe: &Pipe, cursor: &mut CaptureCursor) -> Vec<u8> {
@@ -447,10 +474,16 @@ fn capture_from(pipe: &Pipe, cursor: &mut CaptureCursor) -> Vec<u8> {
         cursor.position = start;
         cursor.initialized = false;
         cursor.failure_reported = false;
+        cursor.overrun = false;
+    }
+    if cursor.overrun {
+        return Vec::new();
     }
     if cursor.position < start {
         if cursor.initialized {
             state.capture_overruns += (start - cursor.position) / 2;
+            cursor.overrun = true;
+            return Vec::new();
         }
         cursor.position = start;
     }
@@ -480,6 +513,10 @@ pub(crate) fn capture_failure(cursor: &mut CaptureCursor) -> Option<&'static str
 
 fn capture_failure_from(pipe: &Pipe, cursor: &mut CaptureCursor) -> Option<&'static str> {
     let state = pipe.received.lock().ok()?;
+    if cursor.overrun && !cursor.failure_reported && cursor.generation == pipe.generation {
+        cursor.failure_reported = true;
+        return Some("MEDIA_CAPTURE_OVERRUN");
+    }
     if !state.failed
         || cursor.failure_reported
         || cursor.generation != pipe.generation
@@ -579,11 +616,14 @@ pub(crate) fn stats() -> Option<String> {
     let json = state.stats.as_deref().unwrap_or("{}");
     let delays = CDP_DELAYS.lock().ok()?.iter().cloned().collect::<Vec<_>>().join(",");
     Some(format!(
-        "{{\"transport\":\"stdio-pipes\",\"transportReady\":{},\"transportFailed\":{},\"transportFailure\":\"{}\",\"captureOverrunSamples\":{},\"cdpDelays\":[{}]{}{}",
+        "{{\"transport\":\"stdio-pipes\",\"transportReady\":{},\"transportFailed\":{},\"transportFailure\":\"{}\",\"captureOverrunSamples\":{},\"captureSamplesReceived\":{},\"captureBufferedSamples\":{},\"captureDeliveryRetries\":{},\"cdpDelays\":[{}]{}{}",
         state.ready,
         state.failed,
         state.failure_kind.unwrap_or(""),
         state.capture_overruns,
+        state.capture_end / 2,
+        state.pcm.len() / 2,
+        state.capture_delivery_retries,
         delays,
         if json.len() > 2 { "," } else { "" },
         &json[1..]
@@ -890,6 +930,57 @@ mod tests {
         bytes.pop();
         assert!(receive(&mut bytes.as_slice(), &state).is_err());
         assert!(!state.lock().unwrap().ended);
+    }
+
+    #[test]
+    fn rejected_capture_is_retried_exactly_and_overrun_is_not_hidden() {
+        let (sender, _receiver) = mpsc::sync_channel(1);
+        let state = Arc::new(Mutex::new(Received {
+            ready: true,
+            pcm: VecDeque::from(vec![7; 6400]),
+            capture_end: 6400,
+            ..Received::default()
+        }));
+        let mut pipe = Pipe {
+            generation: 42,
+            sender,
+            received: state.clone(),
+            last_video: String::new(),
+        };
+        let mut cursor = CaptureCursor::default();
+        let mut attempts = Vec::new();
+        assert!(!deliver_from(&pipe, &mut cursor, |bytes, _| {
+            attempts.push(bytes.to_vec());
+            false
+        }));
+        assert!(deliver_from(&pipe, &mut cursor, |bytes, _| {
+            attempts.push(bytes.to_vec());
+            true
+        }));
+        assert_eq!(attempts, vec![vec![7; 6400], vec![7; 6400]]);
+        assert!(!deliver_from(&pipe, &mut cursor, |_, _| panic!(
+            "accepted samples replayed"
+        )));
+        // A consumer stalled beyond retention cannot silently splice two sentences.
+        {
+            let mut value = state.lock().unwrap();
+            value.pcm = VecDeque::from(vec![9; MAX_CAPTURE]);
+            value.capture_end += MAX_CAPTURE + 3200;
+        }
+        assert!(!deliver_from(&pipe, &mut cursor, |_, _| panic!(
+            "lost audio treated as continuous"
+        )));
+        assert_eq!(
+            capture_failure_from(&pipe, &mut cursor),
+            Some("MEDIA_CAPTURE_OVERRUN")
+        );
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
+        assert_eq!(state.lock().unwrap().capture_overruns, 1600);
+        assert!(capture_from(&pipe, &mut cursor).is_empty());
+        // A fresh producer generation recovers the consumer.
+        pipe.generation += 1;
+        assert!(deliver_from(&pipe, &mut cursor, |bytes, _| bytes == vec![9; 16000]));
+        assert_eq!(capture_failure_from(&pipe, &mut cursor), None);
     }
 
     #[test]

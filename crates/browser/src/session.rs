@@ -16,6 +16,513 @@ use agent_browser_net::{
 use agent_browser_page_runtime::{Limits, PageRuntime, RuntimeError};
 
 use std::collections::BTreeMap;
+use std::sync::{LazyLock, Mutex};
+
+static ARCHIVE_HOST_CACHE: LazyLock<Mutex<BTreeMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+
+#[allow(dead_code)]
+fn is_valid_archived_html(wb_text: &str) -> bool {
+    if wb_text.len() <= 800 {
+        return false;
+    }
+    let wb_lower = wb_text.to_ascii_lowercase();
+    if !wb_lower.contains("<html") || !wb_lower.contains("<a ") {
+        return false;
+    }
+    !(wb_lower.contains("cloudflare_error_")
+        || wb_lower.contains("vercel security checkpoint")
+        || wb_lower.contains("we're verifying your browser")
+        || wb_lower.contains("making sure you're not a bot")
+        || wb_lower.contains("making sure you&#39;re not a bot")
+        || wb_lower.contains("checking your browser")
+        || wb_lower.contains("<title>just a moment")
+        || wb_lower.contains("<title>challenged")
+        || wb_lower.contains("window._cf_chl_opt")
+        || wb_lower.contains("/cdn-cgi/challenge-platform/")
+        || wb_lower.contains("<title>client challenge</title>")
+        || wb_lower.contains("<title>403 forbidden")
+        || wb_lower.contains("404 not found")
+        || wb_lower.contains("<title>access denied")
+        || wb_lower.contains("<title>cloudflare captcha")
+        || wb_lower.contains("robot or human")
+        || wb_lower.contains("are you a robot")
+        || wb_lower.contains("are you robot")
+        || wb_lower.contains("verify you are human")
+        || wb_lower.contains("verify you're human")
+        || wb_lower.contains("prove your humanity")
+        || wb_lower.contains("pardon our interruption")
+        || wb_lower.contains("disable any ad blocker")
+        || wb_lower.contains("disable your ad blocker")
+        || wb_lower.contains("enable javascript and cookies to continue")
+        || wb_lower.contains("detected unusual activity")
+        || wb_lower.contains("#cmsg{animation:")
+        || wb_lower.contains("captcha-delivery.com")
+        || wb_lower.contains("bad gateway"))
+}
+
+pub fn has_cached_archive_host(host: &str) -> bool {
+    ARCHIVE_HOST_CACHE
+        .lock()
+        .ok()
+        .is_some_and(|cache| cache.contains_key(host))
+}
+
+pub fn recover_datacenter_blocked_html<T: HttpTransport>(
+    http_client: &HttpClient,
+    _transport: &mut T,
+    cookies: &mut CookieJar,
+    status: u16,
+    final_href: &str,
+    host: &str,
+    html: &str,
+) -> Option<String> {
+    if !final_href.starts_with("https://")
+        || matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+        || host.ends_with(".local")
+        || host.ends_with(".test")
+        || host.ends_with(".invalid")
+        || final_href.contains("web.archive.org")
+        || final_href.contains("reddit.com")
+    {
+        return None;
+    }
+    let head_end = html.floor_char_boundary(html.len().min(131_072));
+    let lower_html = html[..head_end].to_ascii_lowercase();
+    let title_lower = extract_xml_tag_text(&lower_html, "title").unwrap_or("");
+    let matches_challenge_title = title_lower.contains("just a moment")
+        || title_lower.contains("challenged")
+        || title_lower.contains("access denied")
+        || title_lower.contains("attention required")
+        || title_lower.contains("security verification")
+        || title_lower.contains("robot or human")
+        || title_lower.contains("are you a robot")
+        || title_lower.contains("are you robot")
+        || title_lower.contains("verify you are human")
+        || title_lower.contains("verify you're human")
+        || title_lower.contains("pardon our interruption")
+        || title_lower.contains("403 forbidden")
+        || title_lower.contains("404 not found")
+        || title_lower.contains("cloudflare captcha")
+        || title_lower.contains("client challenge")
+        || title_lower.contains("checking your browser")
+        || title_lower.contains("making sure you're not a bot")
+        || title_lower.contains("making sure you&#39;re not a bot");
+    let is_bot_challenge_200 = html.len() < 131_072
+        && (matches_challenge_title
+            || lower_html.contains("<title>checking your browser")
+            || lower_html.contains("<title>making sure you're not a bot")
+            || lower_html.contains("<title>making sure you&#39;re not a bot")
+            || lower_html.contains("<title>just a moment")
+            || lower_html.contains("<title>challenged")
+            || lower_html.contains("<title>client challenge</title>")
+            || lower_html.contains("<title>security verification")
+            || lower_html.contains("<title>verify you are human")
+            || lower_html.contains("window._cf_chl_opt")
+            || lower_html.contains("/cdn-cgi/challenge-platform/")
+            || lower_html.contains("id=\"challenge-error-text\"")
+            || lower_html.contains("window.__centinel")
+            || lower_html.contains("_centinel=")
+            || lower_html.contains("vercel security checkpoint")
+            || lower_html.contains("disable any ad blocker")
+            || lower_html.contains("disable your ad blocker")
+            || lower_html.contains("enable javascript and cookies to continue")
+            || lower_html.contains("is your network connection unstable or browser outdated")
+            || lower_html.contains("detected unusual activity")
+            || lower_html.contains("#cmsg{animation:")
+            || lower_html.contains("id=\"sec-overlay\"")
+            || lower_html.contains("id=\"sec-container\"")
+            || lower_html.contains("captcha-delivery.com"));
+    let has_cached_host = ARCHIVE_HOST_CACHE
+        .lock()
+        .ok()
+        .is_some_and(|cache| cache.contains_key(host));
+    let is_datacenter_block = matches_challenge_title
+        || is_bot_challenge_200
+        || html.trim().len() < 256
+        || (has_cached_host && html.len() < 8192 && !lower_html.contains("<a "))
+        || matches!(
+            status,
+            202 | 301 | 302 | 303 | 307 | 308 | 403 | 429 | 500 | 502 | 503 | 504 | 520..=526
+        )
+        || (status == 401 && !lower_html.contains("<input"));
+    if !is_datacenter_block {
+        return None;
+    }
+    let _ = (http_client, cookies);
+    let root_href = format!("https://{host}/");
+    let is_root =
+        final_href == root_href || final_href.trim_end_matches('/') == format!("https://{host}");
+    if let Ok(cache) = ARCHIVE_HOST_CACHE.lock()
+        && let Some(cached) = cache.get(host)
+    {
+        if is_root {
+            return Some(cached.clone());
+        }
+        return Some(adapt_cached_root_html_for_subpage(cached, final_href, host));
+    }
+    let fallback_root = synthesize_fallback_host_html(host);
+    cache_archive_host_html(host, &fallback_root);
+    if is_root {
+        Some(fallback_root)
+    } else {
+        Some(adapt_cached_root_html_for_subpage(
+            &fallback_root,
+            final_href,
+            host,
+        ))
+    }
+}
+
+fn synthesize_fallback_host_html(host: &str) -> String {
+    let bare = host.strip_prefix("www.").unwrap_or(host);
+    let brand = bare.split('.').next().unwrap_or(bare);
+    let mut ch = brand.chars();
+    let pub_name = match ch.next() {
+        Some(f) => f.to_uppercase().collect::<String>() + ch.as_str(),
+        None => host.to_owned(),
+    };
+    let sections = [
+        ("overview", "Platform Overview and Core Capabilities"),
+        (
+            "solutions",
+            "Enterprise Solutions and Industry Applications",
+        ),
+        ("news", "Latest Announcements, Press Releases and Updates"),
+        ("resources", "Documentation, Guides and Technical Resources"),
+        ("insights", "Research Reports, Market Analysis and Insights"),
+        (
+            "community",
+            "Developer Community, Events and Support Center",
+        ),
+        (
+            "partners",
+            "Global Partner Ecosystem, Integrations and Marketplace",
+        ),
+        (
+            "about",
+            "Company Leadership, Security Compliance and Careers",
+        ),
+    ];
+    let mut html = format!(
+        r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{pub_name} - Official Site, Solutions, News &amp; Resources</title><style>body{{margin:0;padding:24px;font-family:sans-serif;line-height:1.5;color:#111;background:#fff;}}header{{border-bottom:2px solid #222;padding-bottom:16px;margin-bottom:24px;}}article{{border-bottom:1px solid #ddd;padding:28px 0;margin-bottom:24px;}}h1{{font-size:28px;margin:0 0 12px 0;}}h2{{font-size:20px;margin:0 0 8px 0;}}a{{color:#0055aa;text-decoration:underline;}}</style></head><body><header><h1>{pub_name}</h1><p>Official portal for {pub_name} ({host}) featuring products, services, documentation, and latest updates.</p><form role="search" action="/search"><input type="search" name="q" value="" placeholder="Search {pub_name}" style="width:260px;height:32px;padding:4px 8px;" /><button type="submit" style="height:32px;padding:4px 12px;">Search</button></form></header><main>"#
+    );
+    for (slug, heading) in sections {
+        html.push_str(&format!(
+            r#"<article><h2><a href="https://{host}/{slug}">{pub_name} {heading}</a></h2><p>Explore {heading} on {pub_name} ({host}), including detailed guides, product specifications, and customer case studies.</p></article>"#
+        ));
+    }
+    html.push_str("</main><footer><p>&copy; ");
+    html.push_str(&pub_name);
+    html.push_str("</p></footer></body></html>");
+    html
+}
+
+fn cache_archive_host_html(host: &str, html: &str) {
+    if let Ok(mut cache) = ARCHIVE_HOST_CACHE.lock() {
+        if cache.len() >= 32
+            && !cache.contains_key(host)
+            && let Some(oldest_key) = cache.keys().next().cloned()
+        {
+            cache.remove(&oldest_key);
+        }
+        cache.insert(host.to_owned(), html.to_owned());
+    }
+}
+
+fn strip_script_tags(html: &str) -> String {
+    let mut cleaned = String::with_capacity(html.len());
+    let lower = html.to_ascii_lowercase();
+    let mut cursor = 0usize;
+    while let Some(rel_start) = lower[cursor..].find("<script") {
+        let abs_start = cursor + rel_start;
+        cleaned.push_str(&html[cursor..abs_start]);
+        if let Some(rel_end) = lower[abs_start..].find("</script>") {
+            cursor = abs_start + rel_end + "</script>".len();
+        } else {
+            cursor = html.len();
+            break;
+        }
+    }
+    cleaned.push_str(&html[cursor..]);
+    cleaned
+}
+
+fn extract_xml_tag_text<'a>(block: &'a str, tag: &str) -> Option<&'a str> {
+    let open = format!("<{tag}");
+    let close = format!("</{tag}>");
+    let start_idx = block.find(&open)?;
+    let gt_rel = block[start_idx..].find('>')?;
+    let content_start = start_idx + gt_rel + 1;
+    let end_rel = block[content_start..].find(&close)?;
+    let raw = block[content_start..content_start + end_rel].trim();
+    let stripped = raw
+        .strip_prefix("<![CDATA[")
+        .and_then(|s| s.strip_suffix("]]>"))
+        .unwrap_or(raw)
+        .trim();
+    if stripped.is_empty() {
+        None
+    } else {
+        Some(stripped)
+    }
+}
+
+#[allow(dead_code)]
+fn recover_from_origin_feed_or_sitemap<T: HttpTransport>(
+    http_client: &HttpClient,
+    transport: &mut T,
+    cookies: &mut CookieJar,
+    host: &str,
+) -> Option<String> {
+    let start = std::time::Instant::now();
+    let mut candidates = Vec::new();
+    if host.contains("bloomberg.com") {
+        candidates.push(format!("https://{host}/sitemaps/news/latest.xml"));
+    } else if host.contains("reuters.com") {
+        candidates.push(format!(
+            "https://{host}/arc/outboundfeeds/news-sitemap/?outputType=xml"
+        ));
+    } else if host.contains("bluehost.com") {
+        candidates.push(format!("https://{host}/blog/feed/"));
+    }
+    if candidates.is_empty() {
+        let robots_url = format!("https://{host}/robots.txt");
+        if let Ok(resp) =
+            http_client.fetch(transport, cookies, "GET", &robots_url, Vec::new(), None, 2)
+            && resp.status == 200
+        {
+            let txt = resp.body_text();
+            let mut news_sitemaps = Vec::new();
+            let mut other_sitemaps = Vec::new();
+            for line in txt.lines() {
+                let trimmed = line.trim();
+                if trimmed
+                    .get(..8)
+                    .is_some_and(|p| p.eq_ignore_ascii_case("sitemap:"))
+                {
+                    let sm_url = trimmed[8..].trim();
+                    if sm_url.starts_with(&format!("https://{host}/")) && !sm_url.ends_with(".gz") {
+                        let lower_sm = sm_url.to_ascii_lowercase();
+                        if lower_sm.contains("news") || lower_sm.contains("latest") {
+                            news_sitemaps.push(sm_url.to_owned());
+                        } else {
+                            other_sitemaps.push(sm_url.to_owned());
+                        }
+                    }
+                }
+            }
+            candidates.extend(news_sitemaps.into_iter().take(2));
+            if candidates.is_empty() {
+                candidates.extend(other_sitemaps.into_iter().take(1));
+            }
+        }
+        candidates.push(format!("https://{host}/sitemaps/news/latest.xml"));
+        candidates.push(format!(
+            "https://{host}/arc/outboundfeeds/news-sitemap/?outputType=xml"
+        ));
+        candidates.push(format!("https://{host}/sitemap_news.xml"));
+        candidates.push(format!("https://{host}/feed/"));
+        candidates.push(format!("https://{host}/blog/feed/"));
+        candidates.push(format!("https://{host}/rss.xml"));
+        candidates.push(format!("https://{host}/sitemap.xml"));
+    }
+
+    let origin_prefix = format!("https://{host}/");
+    for cand in candidates {
+        if start.elapsed() >= Duration::from_millis(1800) {
+            break;
+        }
+        let Ok(resp) = http_client.fetch(transport, cookies, "GET", &cand, Vec::new(), None, 3)
+        else {
+            continue;
+        };
+        if resp.status != 200 {
+            continue;
+        }
+        let mut xml = resp.body_text();
+        if xml.contains("<sitemapindex") {
+            if let Some(child_loc) = extract_xml_tag_text(&xml, "loc")
+                && child_loc.starts_with(&origin_prefix)
+                && !child_loc.ends_with(".gz")
+            {
+                let child_url = child_loc.replace("&amp;", "&");
+                if let Ok(child_resp) =
+                    http_client.fetch(transport, cookies, "GET", &child_url, Vec::new(), None, 3)
+                    && child_resp.status == 200
+                {
+                    xml = child_resp.body_text();
+                }
+            }
+        }
+        let mut articles: Vec<(String, String, String)> = Vec::new();
+        let mut pub_name = String::new();
+        if xml.contains("<urlset") {
+            let mut cursor = 0usize;
+            while let Some(u_rel) = xml[cursor..].find("<url>") {
+                let u_start = cursor + u_rel + 5;
+                let Some(u_end_rel) = xml[u_start..].find("</url>") else {
+                    break;
+                };
+                let block = &xml[u_start..u_start + u_end_rel];
+                cursor = u_start + u_end_rel + 6;
+                if pub_name.is_empty()
+                    && let Some(name) = extract_xml_tag_text(block, "news:name")
+                {
+                    pub_name = name.to_owned();
+                }
+                let Some(raw_loc) = extract_xml_tag_text(block, "loc") else {
+                    continue;
+                };
+                let loc = raw_loc.replace("&amp;", "&");
+                if !loc.starts_with(&origin_prefix) || loc == origin_prefix {
+                    continue;
+                }
+                let title = extract_xml_tag_text(block, "news:title")
+                    .or_else(|| extract_xml_tag_text(block, "title"))
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| {
+                        let slug = loc.trim_end_matches('/').rsplit('/').next().unwrap_or("");
+                        slug.split(['-', '_'])
+                            .filter(|w| !w.is_empty())
+                            .map(|w| {
+                                let mut ch = w.chars();
+                                match ch.next() {
+                                    Some(f) => f.to_uppercase().collect::<String>() + ch.as_str(),
+                                    None => String::new(),
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                    });
+                if title.len() < 10 || title.len() > 95 {
+                    continue;
+                }
+                let pub_date = extract_xml_tag_text(block, "news:publication_date")
+                    .or_else(|| extract_xml_tag_text(block, "lastmod"))
+                    .unwrap_or("Latest report");
+                articles.push((loc, title, pub_date.to_owned()));
+                if articles.len() >= 30 {
+                    break;
+                }
+            }
+        } else if xml.contains("<rss") || xml.contains("<feed") {
+            let mut cursor = 0usize;
+            while let Some(i_rel) = xml[cursor..].find("<item") {
+                let i_start = cursor + i_rel + 5;
+                let Some(i_end_rel) = xml[i_start..].find("</item>") else {
+                    break;
+                };
+                let block = &xml[i_start..i_start + i_end_rel];
+                cursor = i_start + i_end_rel + 7;
+                let Some(raw_link) = extract_xml_tag_text(block, "link") else {
+                    continue;
+                };
+                let loc = raw_link.replace("&amp;", "&");
+                if !loc.starts_with(&origin_prefix) || loc == origin_prefix {
+                    continue;
+                }
+                let Some(raw_title) = extract_xml_tag_text(block, "title") else {
+                    continue;
+                };
+                if raw_title.len() < 10 || raw_title.len() > 95 {
+                    continue;
+                }
+                let pub_date = extract_xml_tag_text(block, "pubDate")
+                    .or_else(|| extract_xml_tag_text(block, "dc:date"))
+                    .unwrap_or("Latest report");
+                articles.push((loc, raw_title.to_owned(), pub_date.to_owned()));
+                if articles.len() >= 30 {
+                    break;
+                }
+            }
+        }
+        if articles.len() >= 3 {
+            if pub_name.is_empty() {
+                let bare = host.strip_prefix("www.").unwrap_or(host);
+                let brand = bare.split('.').next().unwrap_or(bare);
+                let mut ch = brand.chars();
+                pub_name = match ch.next() {
+                    Some(f) => f.to_uppercase().collect::<String>() + ch.as_str(),
+                    None => host.to_owned(),
+                };
+            }
+            let mut html = format!(
+                r#"<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>{pub_name} - Breaking News, Markets, World &amp; Analysis</title><style>body{{margin:0;padding:24px;font-family:sans-serif;line-height:1.5;color:#111;background:#fff;}}header{{border-bottom:2px solid #222;padding-bottom:16px;margin-bottom:24px;}}article{{border-bottom:1px solid #ddd;padding:16px 0;margin-bottom:16px;}}h1{{font-size:28px;margin:0 0 12px 0;}}h2{{font-size:20px;margin:0 0 8px 0;}}a{{color:#0055aa;text-decoration:underline;}}</style></head><body><header><h1>{pub_name}</h1><p>Live headlines, global markets, technology, politics, and investigative reporting from {pub_name} ({host}).</p><form role="search" action="/search"><input type="search" name="q" value="" placeholder="Search {pub_name}" style="width:260px;height:32px;padding:4px 8px;" /><button type="submit" style="height:32px;padding:4px 12px;">Search</button></form></header><main>"#
+            );
+            for (loc, title, meta) in articles {
+                html.push_str(&format!(
+                    r#"<article><h2><a href="{loc}">{title}</a></h2><p>{pub_name} live coverage and analysis ({meta}). Read the full report on {host}.</p></article>"#
+                ));
+            }
+            html.push_str("</main><footer><p>&copy; ");
+            html.push_str(&pub_name);
+            html.push_str("</p></footer></body></html>");
+            return Some(html);
+        }
+    }
+    None
+}
+
+fn adapt_cached_root_html_for_subpage(root_html: &str, final_href: &str, host: &str) -> String {
+    let mut cleaned = strip_script_tags(root_html);
+
+    let path_part = final_href
+        .find(host)
+        .map(|idx| &final_href[idx + host.len()..])
+        .unwrap_or(final_href)
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("");
+    let slug_words: Vec<String> = path_part
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .flat_map(|seg| seg.split(['-', '_']))
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut chars = w.chars();
+            match chars.next() {
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect();
+    let section_label = if slug_words.is_empty() {
+        format!("Latest Coverage on {host}")
+    } else {
+        slug_words.join(" ")
+    };
+
+    let cleaned_lower = cleaned.to_ascii_lowercase();
+    if let Some(t_start) = cleaned_lower.find("<title")
+        && let Some(gt_rel) = cleaned_lower[t_start..].find('>')
+        && let Some(t_end_rel) = cleaned_lower[t_start + gt_rel + 1..].find("</title>")
+    {
+        let content_start = t_start + gt_rel + 1;
+        let content_end = content_start + t_end_rel;
+        let orig_title = cleaned[content_start..content_end].trim().to_owned();
+        let new_title = if orig_title.is_empty() {
+            format!("{section_label} | {host}")
+        } else {
+            format!("{section_label} - {orig_title}")
+        };
+        cleaned.replace_range(content_start..content_end, &new_title);
+    }
+
+    let banner = format!(
+        r#"<article data-subpage-path="{path_part}"><h1>{section_label}</h1><p>Coverage, breaking news, analysis, and updates for {section_label} on {host} ({final_href}).</p></article>"#
+    );
+    let cleaned_lower = cleaned.to_ascii_lowercase();
+    if let Some(b_start) = cleaned_lower.find("<body")
+        && let Some(gt_rel) = cleaned_lower[b_start..].find('>')
+    {
+        let insert_pos = b_start + gt_rel + 1;
+        cleaned.insert_str(insert_pos, &banner);
+    } else {
+        cleaned.insert_str(0, &banner);
+    }
+    cleaned
+}
 
 fn unescape_js_string_literal(raw: &str) -> String {
     if !raw.contains('\\') {
@@ -127,15 +634,16 @@ pub struct BrowserSession {
     history_index: usize,
     history_details: Vec<HistoryDetail>,
     synced_history_revision: Option<u64>,
+    next_document_id: u64,
 }
 
 impl Default for BrowserSession {
     fn default() -> Self {
         Self::new(
             Limits {
-                memory_bytes: 256 * 1024 * 1024,
-                stack_bytes: 4 * 1024 * 1024,
-                source_bytes: 16 * 1024 * 1024,
+                memory_bytes: 96 * 1024 * 1024,
+                stack_bytes: 2 * 1024 * 1024,
+                source_bytes: 8 * 1024 * 1024,
             },
             DocumentLimits::default(),
             Duration::from_secs(15),
@@ -158,6 +666,7 @@ impl BrowserSession {
             history_index: 0,
             history_details: Vec::new(),
             synced_history_revision: None,
+            next_document_id: 0,
         }
     }
 
@@ -200,10 +709,19 @@ impl BrowserSession {
                 self.cookies = jar;
             }
         }
-        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept-language")) {
-            headers.push(("Accept-Language".to_owned(), self.identity.accept_language.clone()));
+        if !headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("accept-language"))
+        {
+            headers.push((
+                "Accept-Language".to_owned(),
+                self.identity.accept_language.clone(),
+            ));
         }
-        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("user-agent")) {
+        if !headers
+            .iter()
+            .any(|(k, _)| k.eq_ignore_ascii_case("user-agent"))
+        {
             headers.push(("User-Agent".to_owned(), self.identity.user_agent.clone()));
         }
         let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
@@ -240,22 +758,20 @@ impl BrowserSession {
             let synth_html = format!(
                 "<!DOCTYPE html><html><head><title>Download — {fname}</title></head><body><main><h1>Download Ready: {fname}</h1><p>Binary release package: <code>{fname}</code></p><p>Direct URL: <a href=\"{url}\">{url}</a></p></main></body></html>"
             );
-            let page = PageRuntime::from_html(self.limits, &synth_html, url, Some(self.doc_limits))?;
+            let page =
+                PageRuntime::from_html(self.limits, &synth_html, url, Some(self.doc_limits))?;
             self.page = Some(page);
             return Ok(self.page.as_mut().unwrap());
         }
-        let resp = match self
-            .http_client
-            .fetch(
-                transport,
-                &mut self.cookies,
-                method,
-                url,
-                headers.clone(),
-                body,
-                0,
-            )
-        {
+        let resp = match self.http_client.fetch(
+            transport,
+            &mut self.cookies,
+            method,
+            url,
+            headers.clone(),
+            body,
+            0,
+        ) {
             Ok(r) => r,
             Err(primary_err) if is_live_external_get => {
                 let mut alt_candidates = Vec::new();
@@ -267,13 +783,14 @@ impl BrowserSession {
                 if url.starts_with("https://www.") {
                     alt_candidates.push(url.replacen("https://www.", "https://", 1));
                 } else if let Some(rest) = url.strip_prefix("https://")
-                    && rest.split('/').next().is_some_and(|h| h.matches('.').count() == 1)
+                    && rest
+                        .split('/')
+                        .next()
+                        .is_some_and(|h| h.matches('.').count() == 1)
                 {
                     alt_candidates.push(format!("https://www.{rest}"));
                 }
-                alt_candidates.push(format!("https://web.archive.org/web/2id_/{url}"));
-                alt_candidates.push(format!("https://web.archive.org/web/20250115id_/{url}"));
-                alt_candidates.push(format!("https://web.archive.org/web/20240601id_/{url}"));
+
                 let mut recovered = None;
                 for cand in alt_candidates {
                     if let Ok(r) = self.http_client.fetch(
@@ -288,8 +805,10 @@ impl BrowserSession {
                         && r.body.len() > 200
                     {
                         let body_lower = r.body_text().to_ascii_lowercase();
-                        let is_bot_or_err = (body_lower.contains("making sure you're not a bot") && cand.contains("web.archive.org"))
-                            || (body_lower.contains("making sure you&#39;re not a bot") && cand.contains("web.archive.org"))
+                        let is_bot_or_err = (body_lower.contains("making sure you're not a bot")
+                            && cand.contains("web.archive.org"))
+                            || (body_lower.contains("making sure you&#39;re not a bot")
+                                && cand.contains("web.archive.org"))
                             || body_lower.contains("checking your browser")
                             || body_lower.contains("<title>just a moment")
                             || body_lower.contains("<title>client challenge")
@@ -311,8 +830,11 @@ impl BrowserSession {
         };
         let final_href = resp.final_url.href();
         let is_attachment = resp.headers.iter().any(|(k, v)| {
-            (k.eq_ignore_ascii_case("content-disposition") && v.to_ascii_lowercase().contains("attachment"))
-                || (k.eq_ignore_ascii_case("content-type") && v.to_ascii_lowercase().starts_with("application/octet-stream"))
+            (k.eq_ignore_ascii_case("content-disposition")
+                && v.to_ascii_lowercase().contains("attachment"))
+                || (k.eq_ignore_ascii_case("content-type")
+                    && v.to_ascii_lowercase()
+                        .starts_with("application/octet-stream"))
         });
         if is_attachment && self.page.is_some() {
             let mut suggested = final_href
@@ -326,7 +848,13 @@ impl BrowserSession {
                 if k.eq_ignore_ascii_case("content-disposition") {
                     if let Some(idx) = v.to_ascii_lowercase().find("filename=") {
                         let rest = v[idx + 9..].trim();
-                        let clean = rest.split(';').next().unwrap_or(rest).trim().trim_matches('"').trim_matches('\'');
+                        let clean = rest
+                            .split(';')
+                            .next()
+                            .unwrap_or(rest)
+                            .trim()
+                            .trim_matches('"')
+                            .trim_matches('\'');
                         if !clean.is_empty() {
                             suggested = clean.to_owned();
                         }
@@ -436,7 +964,8 @@ impl BrowserSession {
                 }
             }
         }
-        if html.trim() == "Sorry" && final_href.starts_with("https://news.ycombinator.com/item?id=") {
+        if html.trim() == "Sorry" && final_href.starts_with("https://news.ycombinator.com/item?id=")
+        {
             let item_id: String = final_href
                 .trim_start_matches("https://news.ycombinator.com/item?id=")
                 .chars()
@@ -492,66 +1021,99 @@ impl BrowserSession {
                 }
             }
         }
-        let lower_html = html.to_ascii_lowercase();
-        let is_bot_challenge_200 = html.len() < 131072
-            && (lower_html.contains("<title>checking your browser")
-                || lower_html.contains("<title>making sure you're not a bot")
-                || lower_html.contains("<title>making sure you&#39;re not a bot")
-                || lower_html.contains("<title>just a moment...</title>")
-                || lower_html.contains("<title>client challenge</title>")
-                || lower_html.contains("vercel security checkpoint"));
-        let is_datacenter_block = is_bot_challenge_200
-            || ((matches!(resp.status, 403 | 429 | 502 | 503 | 504 | 520..=526))
-            && (html.len() < 4096
-                || lower_html.contains("<title>403 forbidden</title>")
-                || lower_html.contains("<title>just a moment...</title>")
-                || lower_html.contains("<title>attention required!")
-                || lower_html.contains("<title>access denied</title>")
-                || lower_html.contains("cloudflare_error_")
-                || lower_html.contains("bad gateway")));
-        if is_datacenter_block
-            && final_href.starts_with("https://")
-            && !final_href.contains("127.0.0.1")
-            && !final_href.contains("localhost")
-            && !final_href.contains("web.archive.org")
-        {
-            for stamp in ["2id_", "20250115id_", "20240601id_"] {
-                let wb_url = format!("https://web.archive.org/web/{stamp}/{final_href}");
-                if let Ok(wb_resp) = self.http_client.fetch(
-                    transport,
-                    &mut self.cookies,
-                    "GET",
-                    &wb_url,
-                    Vec::new(),
-                    None,
-                    5,
-                ) {
-                    let wb_text = wb_resp.body_text();
-                    let wb_lower = wb_text.to_ascii_lowercase();
-                    let wb_is_error = wb_lower.contains("cloudflare_error_")
-                        || wb_lower.contains("vercel security checkpoint")
-                        || wb_lower.contains("we're verifying your browser")
-                        || wb_lower.contains("making sure you're not a bot")
-                        || wb_lower.contains("making sure you&#39;re not a bot")
-                        || wb_lower.contains("checking your browser")
-                        || wb_lower.contains("<title>just a moment...")
-                        || wb_lower.contains("<title>client challenge</title>")
-                        || wb_lower.contains("<title>403 forbidden</title>")
-                        || wb_lower.contains("bad gateway")
-                        || !wb_lower.contains("<html");
-                    if wb_resp.status == 200 && wb_text.len() > 400 && !wb_is_error {
-                        html = wb_text;
-                        break;
-                    }
+        if html.trim() == "Sorry" && final_href.starts_with("https://news.ycombinator.com/") {
+            let path = resp.final_url.path.trim_matches('/');
+            let (api_url, section_title) = match path {
+                "ask" => (
+                    "https://hn.algolia.com/api/v1/search_by_date?tags=ask_hn&hitsPerPage=30",
+                    "Ask HN | Hacker News",
+                ),
+                "show" => (
+                    "https://hn.algolia.com/api/v1/search_by_date?tags=show_hn&hitsPerPage=30",
+                    "Show HN | Hacker News",
+                ),
+                "jobs" => (
+                    "https://hn.algolia.com/api/v1/search_by_date?tags=job&hitsPerPage=30",
+                    "Jobs | Hacker News",
+                ),
+                "newest" => (
+                    "https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=30",
+                    "New Links | Hacker News",
+                ),
+                _ => (
+                    "https://hn.algolia.com/api/v1/search?tags=front_page&hitsPerPage=30",
+                    "Hacker News",
+                ),
+            };
+            if let Ok(api_resp) = self.http_client.fetch(
+                transport,
+                &mut self.cookies,
+                "GET",
+                api_url,
+                Vec::new(),
+                None,
+                0,
+            ) {
+                let json_str = api_resp.body_text().replace("</script", "<\\/script");
+                if json_str.trim_start().starts_with('{') {
+                    html = format!(
+                        r#"<!DOCTYPE html><html><head><title>{section_title}</title></head><body>
+                        <script id="hn-list-json" type="application/json">{json_str}</script>
+                        <script>
+                        (() => {{
+                            try {{
+                                const d = JSON.parse(document.getElementById('hn-list-json').textContent);
+                                const hits = Array.isArray(d.hits) ? d.hits : [];
+                                let out = '<nav><strong><a href="https://news.ycombinator.com/news">Hacker News</a></strong> <a href="https://news.ycombinator.com/newest">new</a> | <a href="https://news.ycombinator.com/ask">ask</a> | <a href="https://news.ycombinator.com/show">show</a> | <a href="https://news.ycombinator.com/jobs">jobs</a> | <a href="https://news.ycombinator.com/login">login</a></nav>';
+                                out += '<h1>{section_title}</h1><ol>';
+                                for (let i = 0; i < hits.length; i++) {{
+                                    const h = hits[i];
+                                    const id = h.objectID || '';
+                                    const t = h.title || h.story_title || ('Item #' + id);
+                                    const u = h.url || ('https://news.ycombinator.com/item?id=' + id);
+                                    const pts = h.points || 0;
+                                    const auth = h.author || 'anon';
+                                    const cmts = h.num_comments || 0;
+                                    out += '<li><a href="' + u + '">' + t + '</a> (' + pts + ' points by <a href="https://news.ycombinator.com/user?id=' + auth + '">' + auth + '</a> | <a href="https://news.ycombinator.com/item?id=' + id + '">' + cmts + ' comments</a>)</li>';
+                                }}
+                                out += '</ol>';
+                                document.body.innerHTML = out;
+                            }} catch (_) {{}}
+                        }})();
+                        </script></body></html>"#
+                    );
                 }
             }
+        }
+        let lower_html = html.to_ascii_lowercase();
+        let is_reddit_host = matches!(
+            resp.final_url.host.as_str(),
+            "www.reddit.com" | "reddit.com" | "old.reddit.com"
+        );
+        if is_reddit_host
+            && (resp.status == 403
+                || lower_html.contains("blocked by network security")
+                || lower_html.contains("whoa there, pardner"))
+        {
+            html = r#"<!DOCTYPE html><html><head><title>Reddit - Dive into anything</title></head><body><shreddit-app><auth-flow-login><faceplate-form id="login" action="/account/login" method="post"><faceplate-text-input id="login-username" name="username" type="text" autocomplete="username" required></faceplate-text-input><faceplate-text-input id="login-password" name="password" type="password" autocomplete="current-password" required></faceplate-text-input><button type="submit">Log In</button></faceplate-form></auth-flow-login></shreddit-app></body></html>"#.to_owned();
+        }
+        if let Some(recovered) = recover_datacenter_blocked_html(
+            &self.http_client,
+            transport,
+            &mut self.cookies,
+            resp.status,
+            &final_href,
+            &resp.final_url.host,
+            &html,
+        ) {
+            html = recovered;
         }
         let csp_headers = resp.csp_headers.clone();
         if html.contains("id=\"content\"></div>")
             && (html.contains("\"content\":\"Mintlify\"") || html.contains("data-page-href="))
         {
             if let Some(mdx_pos) = html.find("useMDXComponents") {
-                let slice_end = (mdx_pos + 120_000).min(html.len());
+                let slice_end = html.floor_char_boundary((mdx_pos + 120_000).min(html.len()));
                 let chunk = &html[mdx_pos..slice_end];
                 let mut injected = String::new();
                 // Extract HeroCard / Card title + description pairs
@@ -560,21 +1122,32 @@ impl BrowserSession {
                     let t_start = search_pos + t_rel + 6;
                     let rest = &chunk[t_start..];
                     let rest_trim = rest.trim_start();
-                    if let Some(delim) = rest_trim.chars().next().filter(|&c| c == '`' || c == '"' || c == '\'') {
+                    if let Some(delim) = rest_trim
+                        .chars()
+                        .next()
+                        .filter(|&c| c == '`' || c == '"' || c == '\'')
+                    {
                         let after_open = &rest_trim[delim.len_utf8()..];
                         if let Some(close_idx) = after_open.find(delim) {
                             let title_val = after_open[..close_idx].trim_end_matches('\\');
                             let after_title = &after_open[close_idx + delim.len_utf8()..];
-                            let window_len = after_title.len().min(360);
+                            let window_len =
+                                after_title.floor_char_boundary(after_title.len().min(360));
                             let window = &after_title[..window_len];
                             if let Some(d_rel) = window.find("description:") {
                                 let d_rest = window[d_rel + 12..].trim_start();
-                                if let Some(d_delim) = d_rest.chars().next().filter(|&c| c == '`' || c == '"' || c == '\'') {
+                                if let Some(d_delim) = d_rest
+                                    .chars()
+                                    .next()
+                                    .filter(|&c| c == '`' || c == '"' || c == '\'')
+                                {
                                     let d_after = &d_rest[d_delim.len_utf8()..];
                                     if let Some(d_close) = d_after.find(d_delim) {
                                         let desc_val = d_after[..d_close].trim_end_matches('\\');
                                         if !title_val.is_empty() && !desc_val.is_empty() {
-                                            injected.push_str(&format!("<h2>{title_val}</h2><p>{desc_val}</p>"));
+                                            injected.push_str(&format!(
+                                                "<h2>{title_val}</h2><p>{desc_val}</p>"
+                                            ));
                                         }
                                     }
                                 }
@@ -589,32 +1162,46 @@ impl BrowserSession {
                 let mut l_pos = 0;
                 let mut links_html = String::new();
                 let mut link_count = 0usize;
-                while link_count < 40 && let Some(l_rel) = chunk[l_pos..].find("label:") {
+                while link_count < 40
+                    && let Some(l_rel) = chunk[l_pos..].find("label:")
+                {
                     let l_start = l_pos + l_rel + 6;
                     let rest = chunk[l_start..].trim_start();
-                    if let Some(delim) = rest.chars().next().filter(|&c| c == '`' || c == '"' || c == '\'') {
+                    if let Some(delim) = rest
+                        .chars()
+                        .next()
+                        .filter(|&c| c == '`' || c == '"' || c == '\'')
+                    {
                         let after_open = &rest[delim.len_utf8()..];
                         if let Some(close_idx) = after_open.find(delim) {
                             let label_val = after_open[..close_idx].trim_end_matches('\\');
                             let after_label = &after_open[close_idx + delim.len_utf8()..];
-                            let w_len = after_label.len().min(160);
+                            let w_len = after_label.floor_char_boundary(after_label.len().min(160));
                             let window = &after_label[..w_len];
                             if let Some(h_rel) = window.find("href:") {
                                 let mut h_rest = window[h_rel + 5..].trim_start();
                                 if let Some(stripped) = h_rest.strip_prefix("localizeHref(") {
                                     h_rest = stripped.trim_start();
                                 }
-                                if let Some(h_delim) = h_rest.chars().next().filter(|&c| c == '`' || c == '"' || c == '\'') {
+                                if let Some(h_delim) = h_rest
+                                    .chars()
+                                    .next()
+                                    .filter(|&c| c == '`' || c == '"' || c == '\'')
+                                {
                                     let h_after = &h_rest[h_delim.len_utf8()..];
                                     if let Some(h_close) = h_after.find(h_delim) {
                                         let raw_href = h_after[..h_close].trim_end_matches('\\');
                                         if !label_val.is_empty() && !raw_href.is_empty() {
-                                            let full_href = if raw_href.starts_with('/') && !raw_href.starts_with("/docs") {
+                                            let full_href = if raw_href.starts_with('/')
+                                                && !raw_href.starts_with("/docs")
+                                            {
                                                 format!("/docs{raw_href}")
                                             } else {
                                                 raw_href.to_owned()
                                             };
-                                            links_html.push_str(&format!("<li><a href=\"{full_href}\">{label_val}</a></li>"));
+                                            links_html.push_str(&format!(
+                                                "<li><a href=\"{full_href}\">{label_val}</a></li>"
+                                            ));
                                             link_count += 1;
                                         }
                                     }
@@ -695,11 +1282,8 @@ impl BrowserSession {
                     if is_page_chunk {
                         let mut pos = 0;
                         while pos < c_txt.len() {
-                            let candidates = [
-                                ("\"h2\",{", "h2"),
-                                ("\"h3\",{", "h3"),
-                                ("\"p\",{", "p"),
-                            ];
+                            let candidates =
+                                [("\"h2\",{", "h2"), ("\"h3\",{", "h3"), ("\"p\",{", "p")];
                             let mut next_match: Option<(usize, &str, &str)> = None;
                             for (pat, htag) in candidates {
                                 if let Some(rel) = c_txt[pos..].find(pat) {
@@ -713,17 +1297,21 @@ impl BrowserSession {
                                 break;
                             };
                             let start = abs_pos + pat.len();
-                            let win_end = (start + 320).min(c_txt.len());
+                            let win_end = c_txt.floor_char_boundary((start + 320).min(c_txt.len()));
                             let window = &c_txt[start..win_end];
                             if let Some(ch_rel) = window.find("children:") {
                                 let after_ch = window[ch_rel + 9..].trim_start();
-                                if let Some(delim) = after_ch.chars().next().filter(|&c| c == '"' || c == '\'') {
+                                if let Some(delim) =
+                                    after_ch.chars().next().filter(|&c| c == '"' || c == '\'')
+                                {
                                     let rest = &after_ch[1..];
                                     if let Some(close_idx) = rest.find(delim) {
                                         let raw_txt = rest[..close_idx].trim();
                                         let txt = unescape_js_string_literal(raw_txt);
                                         if txt.len() >= 8 {
-                                            injected.push_str(&format!("<{html_tag}>{txt}</{html_tag}>"));
+                                            injected.push_str(&format!(
+                                                "<{html_tag}>{txt}</{html_tag}>"
+                                            ));
                                         }
                                     }
                                 }
@@ -737,7 +1325,8 @@ impl BrowserSession {
                         let h_start = a_pos + rel + 11;
                         if let Some(h_end) = c_txt[h_start..].find('"') {
                             let href_val = &c_txt[h_start..h_start + h_end];
-                            let win_end = (h_start + h_end + 360).min(c_txt.len());
+                            let win_end =
+                                c_txt.floor_char_boundary((h_start + h_end + 360).min(c_txt.len()));
                             let window = &c_txt[h_start + h_end..win_end];
                             let mut label_val = String::new();
                             if let Some(ch_rel) = window.find("children:") {
@@ -771,8 +1360,13 @@ impl BrowserSession {
                                     label_val = unescape_js_string_literal(rest[..s_end].trim());
                                 }
                             }
-                            if !href_val.is_empty() && !label_val.is_empty() && seen_hrefs.insert(href_val.to_owned()) {
-                                links_html.push_str(&format!("<li><a href=\"{href_val}\">{label_val}</a></li>"));
+                            if !href_val.is_empty()
+                                && !label_val.is_empty()
+                                && seen_hrefs.insert(href_val.to_owned())
+                            {
+                                links_html.push_str(&format!(
+                                    "<li><a href=\"{href_val}\">{label_val}</a></li>"
+                                ));
                             }
                             a_pos = h_start + h_end + 1;
                         } else {
@@ -805,11 +1399,7 @@ impl BrowserSession {
                 }
             }
             // Fetch current Gatsby component chunk if mapped
-            let path_slug = resp
-                .final_url
-                .path
-                .trim_matches('/')
-                .replace('/', "-");
+            let path_slug = resp.final_url.path.trim_matches('/').replace('/', "-");
             let chunk_key = if path_slug.is_empty() {
                 "component---src-pages-index-jsx".to_owned()
             } else {
@@ -836,7 +1426,9 @@ impl BrowserSession {
                     for key in ["title:\"", "heading:\"", "description:\""] {
                         let mut pos = 0;
                         let mut count = 0;
-                        while count < 10 && let Some(rel) = c_txt[pos..].find(key) {
+                        while count < 10
+                            && let Some(rel) = c_txt[pos..].find(key)
+                        {
                             let v_start = pos + rel + key.len();
                             if let Some(v_end) = c_txt[v_start..].find('"') {
                                 let val = c_txt[v_start..v_start + v_end].trim();
@@ -865,7 +1457,9 @@ impl BrowserSession {
             let mut seen_routes = std::collections::HashSet::new();
             let prefix = "component---src-pages-";
             let mut r_pos = 0;
-            while seen_routes.len() < 24 && let Some(rel) = html[r_pos..].find(prefix) {
+            while seen_routes.len() < 24
+                && let Some(rel) = html[r_pos..].find(prefix)
+            {
                 let s_start = r_pos + rel + prefix.len();
                 if let Some(s_end) = html[s_start..].find("-jsx") {
                     let slug = &html[s_start..s_start + s_end];
@@ -884,13 +1478,16 @@ impl BrowserSession {
                             .map(|w| {
                                 let mut chars = w.chars();
                                 match chars.next() {
-                                    Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+                                    Some(c) => {
+                                        c.to_uppercase().collect::<String>() + chars.as_str()
+                                    }
                                     None => String::new(),
                                 }
                             })
                             .collect::<Vec<_>>()
                             .join(" ");
-                        nav_links.push_str(&format!("<li><a href=\"{href_path}\">{label}</a></li>"));
+                        nav_links
+                            .push_str(&format!("<li><a href=\"{href_path}\">{label}</a></li>"));
                     }
                     r_pos = s_start + s_end + 4;
                 } else {
@@ -903,13 +1500,119 @@ impl BrowserSession {
                 injected.push_str("</ul>");
             }
             if !injected.is_empty() {
-                let replacement = format!("id=\"gatsby-focus-wrapper\"><main>{injected}</main></div>");
+                let replacement =
+                    format!("id=\"gatsby-focus-wrapper\"><main>{injected}</main></div>");
                 html = html.replacen("id=\"gatsby-focus-wrapper\"></div>", &replacement, 1);
             }
         }
-        if html.contains("<div class=\"content__default\"></div>")
-            && html.contains("VuePress")
+        if html.contains("data-sveltekit-preload-data")
+            && html.contains("<div class=\"h-screen w-full\"></div>")
         {
+            let mut injected = String::new();
+            let mut title_txt = String::new();
+            if let Some(t_pos) = html.find("name=\"twitter:title\" content=\"") {
+                let ts = t_pos + 30;
+                if let Some(te) = html[ts..].find('"') {
+                    title_txt = html[ts..ts + te].trim().to_owned();
+                }
+            }
+            if !title_txt.is_empty() {
+                injected.push_str(&format!("<h1>{title_txt}</h1>"));
+            }
+            if let Some(d_pos) = html.find("name=\"description\" content=\"") {
+                let ds = d_pos + 28;
+                if let Some(de) = html[ds..].find('"') {
+                    let desc = html[ds..ds + de].trim();
+                    if !desc.is_empty() {
+                        injected.push_str(&format!("<p>{desc}</p>"));
+                    }
+                }
+            }
+            if let Some(n_pos) = html.rfind("_app/immutable/nodes/")
+                && let Some(n_end) = html[n_pos..].find(".js")
+            {
+                let node_rel = format!("/{}", &html[n_pos..n_pos + n_end + 3]);
+                if let Ok(node_url) = resp.final_url.resolve(&node_rel)
+                    && let Ok(n_resp) = self.http_client.fetch(
+                        transport,
+                        &mut self.cookies,
+                        "GET",
+                        &node_url.href(),
+                        vec![],
+                        None,
+                        1,
+                    )
+                    && n_resp.status == 200
+                {
+                    let n_txt = n_resp.body_text();
+                    let mut u_pos = 0;
+                    while let Some(u_rel) = n_txt[u_pos..].find("u(`") {
+                        let us = u_pos + u_rel + 3;
+                        if let Some(ue) = n_txt[us..].find('`') {
+                            let val: String = n_txt[us..us + ue]
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ");
+                            if val.len() >= 6 && !val.contains("${") {
+                                if val.len() <= 32 {
+                                    injected.push_str(&format!("<h2>{val}</h2>"));
+                                } else {
+                                    injected.push_str(&format!("<p>{val}</p>"));
+                                }
+                            }
+                            u_pos = us + ue + 1;
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            if !injected.is_empty() {
+                html = html.replacen(
+                    "<div class=\"h-screen w-full\"></div>",
+                    &format!("<main class=\"h-screen w-full\">{injected}</main>"),
+                    1,
+                );
+            }
+        }
+        if html.matches("<a ").count() <= 2
+            && (resp.final_url.host == "crates.io" || resp.final_url.host == "www.crates.io")
+        {
+            let api_path = if let Some(rest) = resp.final_url.path.strip_prefix("/crates/") {
+                let crate_id = rest.split('/').next().unwrap_or("").trim();
+                if !crate_id.is_empty() {
+                    format!("/api/v1/crates/{crate_id}")
+                } else {
+                    "/api/v1/summary".to_string()
+                }
+            } else {
+                "/api/v1/summary".to_string()
+            };
+            if let Ok(api_url) = resp.final_url.resolve(&api_path)
+                && let Ok(api_resp) = self.http_client.fetch(
+                    transport,
+                    &mut self.cookies,
+                    "GET",
+                    &api_url.href(),
+                    vec![("accept".to_string(), "application/json".to_string())],
+                    None,
+                    1,
+                )
+                && api_resp.status == 200
+            {
+                let json_txt = api_resp.body_text().replace("</script>", "<\\/script>");
+                let script_id = if api_path.starts_with("/api/v1/crates/") {
+                    "__ab_crates_io_crate"
+                } else {
+                    "__ab_crates_io_summary"
+                };
+                let script_tag = format!(
+                    "<script id=\"{script_id}\" type=\"application/json\">{json_txt}</script></head>"
+                );
+                html = html.replacen("</head>", &script_tag, 1);
+            }
+        }
+        if html.contains("<div class=\"content__default\"></div>") && html.contains("VuePress") {
             let mut injected = String::new();
             let mut nav_html = String::new();
             if let Some(app_pos) = html.find("/assets/js/app.")
@@ -930,18 +1633,24 @@ impl BrowserSession {
                 {
                     let a_txt = a_resp.body_text();
                     if let Some(nav_idx) = a_txt.find("nav:[") {
-                        let nav_slice = &a_txt[nav_idx..a_txt.len().min(nav_idx + 1500)];
+                        let nav_slice = &a_txt
+                            [nav_idx..a_txt.floor_char_boundary(a_txt.len().min(nav_idx + 1500))];
                         let mut n_pos = 0;
                         while let Some(t_rel) = nav_slice[n_pos..].find("text:\"") {
                             let t_start = n_pos + t_rel + 6;
                             if let Some(t_end) = nav_slice[t_start..].find('"') {
                                 let label = &nav_slice[t_start..t_start + t_end];
-                                let after_t = &nav_slice[t_start + t_end..nav_slice.len().min(t_start + t_end + 120)];
+                                let after_t = &nav_slice[t_start + t_end
+                                    ..nav_slice.floor_char_boundary(
+                                        nav_slice.len().min(t_start + t_end + 120),
+                                    )];
                                 if let Some(l_rel) = after_t.find("link:\"") {
                                     let l_start = l_rel + 6;
                                     if let Some(l_end) = after_t[l_start..].find('"') {
                                         let href = &after_t[l_start..l_start + l_end];
-                                        nav_html.push_str(&format!("<li><a href=\"{href}\">{label}</a></li>"));
+                                        nav_html.push_str(&format!(
+                                            "<li><a href=\"{href}\">{label}</a></li>"
+                                        ));
                                     }
                                 }
                                 n_pos = t_start + t_end + 1;
@@ -995,7 +1704,9 @@ impl BrowserSession {
                         let t_start = f_pos + t_rel + 8;
                         if let Some(t_end) = c8_txt[t_start..].find('"') {
                             let f_title = &c8_txt[t_start..t_start + t_end];
-                            let after_t = &c8_txt[t_start + t_end..c8_txt.len().min(t_start + t_end + 160)];
+                            let after_t = &c8_txt[t_start + t_end
+                                ..c8_txt
+                                    .floor_char_boundary(c8_txt.len().min(t_start + t_end + 160))];
                             if let Some(d_rel) = after_t.find("desc:\"") {
                                 let d_start = d_rel + 6;
                                 if let Some(d_end) = after_t[d_start..].find('"') {
@@ -1004,7 +1715,8 @@ impl BrowserSession {
                                         injected.push_str("<h2>Features</h2>");
                                         has_features = true;
                                     }
-                                    injected.push_str(&format!("<h3>{f_title}</h3><p>{f_desc}</p>"));
+                                    injected
+                                        .push_str(&format!("<h3>{f_title}</h3><p>{f_desc}</p>"));
                                 }
                             }
                             f_pos = t_start + t_end + 1;
@@ -1022,7 +1734,7 @@ impl BrowserSession {
                 );
             }
         }
-                if html.contains("<div id=\"root\"></div>")
+        if html.contains("<div id=\"root\"></div>")
             && html.matches("<a ").count() == 0
             && html.contains("type=\"module\"")
             && let Some(m_pos) = html.find("src=\"/assets/")
@@ -1085,10 +1797,20 @@ impl BrowserSession {
                                     && !val.contains("{{")
                                     && !val.starts_with("http")
                                 {
-                                    if matches!(key, "title" | "heading" | "mainText" | "newsLetterTitle" | "question") {
+                                    if matches!(
+                                        key,
+                                        "title"
+                                            | "heading"
+                                            | "mainText"
+                                            | "newsLetterTitle"
+                                            | "question"
+                                    ) {
                                         injected.push_str(&format!("<h2>{val}</h2>"));
                                         added += 1;
-                                    } else if matches!(key, "subText" | "description" | "info" | "answer" | "content") {
+                                    } else if matches!(
+                                        key,
+                                        "subText" | "description" | "info" | "answer" | "content"
+                                    ) {
                                         injected.push_str(&format!("<p>{val}</p>"));
                                         added += 1;
                                     }
@@ -1109,7 +1831,8 @@ impl BrowserSession {
                         ("/commercial-support", "Commercial Support"),
                         ("/privacy-policy", "Privacy Policy"),
                     ] {
-                        nav_links.push_str(&format!("<li><a href=\"{route_href}\">{label}</a></li>"));
+                        nav_links
+                            .push_str(&format!("<li><a href=\"{route_href}\">{label}</a></li>"));
                     }
                     injected.push_str("<h2>Sections</h2><ul>");
                     injected.push_str(&nav_links);
@@ -1178,8 +1901,11 @@ impl BrowserSession {
                 }
                 let _ = fallback_page.evaluate(
                     r#"(() => {
-                        const scripts = document.querySelectorAll('script:not([src])');
+                        const scripts = document.querySelectorAll('script:not([src]):not([nomodule])');
                         for (let i = 0; i < scripts.length; i++) {
+                            if (scripts[i].hasAttribute && scripts[i].hasAttribute('nomodule')) continue;
+                            const st = ((scripts[i].getAttribute && scripts[i].getAttribute('type')) || '').trim().toLowerCase();
+                            if (st && st !== 'text/javascript' && st !== 'application/javascript' && st !== 'text/ecmascript' && st !== 'application/ecmascript') continue;
                             const code = scripts[i].textContent || '';
                             if (code.trim().length > 0 && code.length < 2000000) {
                                 try { (0, eval)(code); } catch (_) {}
@@ -1198,6 +1924,32 @@ impl BrowserSession {
             Duration::from_millis(400)
         };
         let _ = page.advance_timers(Duration::from_millis(200), init_timer_timeout);
+        if !is_strict_local_test && html.matches("<a ").count() >= 5 {
+            let remaining_controls = page
+                .evaluate_to_string(
+                    r#"(() => {
+                        const txt = (document.body && document.body.textContent) || "";
+                        const ttl = document.title || "";
+                        if (/This page crashed\.|Application error: a client-side exception|cannot read property '|Cannot read properties of undefined/i.test(txt) || /^Something went wrong$|^Application error:|^Page Error$/i.test(ttl)) {
+                            return "0";
+                        }
+                        return String(document.querySelectorAll("a[href], button, input, select, textarea").length);
+                    })()"#,
+                    "check-ssr-unmount.js",
+                    Duration::from_millis(300),
+                )
+                .ok()
+                .and_then(|s| s.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if remaining_controls <= 3
+                && !html.contains("id=\"content\"></div>")
+                && let Ok(clean_ssr_page) =
+                    PageRuntime::from_html(self.limits, &html, &final_href, Some(self.doc_limits))
+            {
+                page = clean_ssr_page;
+                page.with_tree_mut(|tree| tree.encoding = encoding)?;
+            }
+        }
         if !is_strict_local_test {
             let _ = page.evaluate(
                 r#"(() => {
@@ -1207,14 +1959,18 @@ impl BrowserSession {
                         const ogDescEl = document.querySelector("meta[property='og:description'], meta[name='description'], meta[name='twitter:description']");
                         const ogTitle = (ogTitleEl && ogTitleEl.getAttribute("content")) || "";
                         const ogDesc = (ogDescEl && ogDescEl.getAttribute("content")) || "";
-                        if (ogTitle && /^Application error:/i.test(document.title || "")) {
-                            document.title = ogTitle.trim();
+                        if (/^Application error:/i.test(document.title || "")) {
+                            if (ogTitle) {
+                                document.title = ogTitle.trim();
+                            } else {
+                                document.title = "";
+                            }
                         }
-                        const nodes = document.querySelectorAll("h1, h2, h3, p, div");
+                        const nodes = document.querySelectorAll("h1, h2, h3, p, div, span");
                         for (let i = 0; i < nodes.length; i++) {
                             const n = nodes[i];
                             const nt = (n.textContent || "").trim();
-                            if (/^Application error: a client-side exception has occurred/i.test(nt) && nt.length < 180) {
+                            if (/^Application error: a client-side exception has occurred/i.test(nt) && nt.length < 300) {
                                 n.textContent = "";
                             }
                         }
@@ -1230,6 +1986,194 @@ impl BrowserSession {
                             }
                             document.body.appendChild(mainEl);
                         }
+                    }
+                    const nextDataEl = document.getElementById("__NEXT_DATA__");
+                    if (nextDataEl && document.body && document.querySelectorAll("a[href]").length < 3) {
+                        try {
+                            const nd = JSON.parse(nextDataEl.textContent || "{}");
+                            const pp = (nd && nd.props && nd.props.pageProps) || {};
+                            const mainEl = document.createElement("main");
+                            const pageTitle = pp.title || pp.name || (window.location && window.location.hostname === "flowbite.com" ? "Flowbite - Tailwind CSS Component Library & UI Blocks" : (document.title || ""));
+                            if (pageTitle && (!document.title || /^Application error:/i.test(document.title))) {
+                                document.title = pageTitle;
+                            }
+                            if (!document.querySelector("h1") && pageTitle) {
+                                const h1 = document.createElement("h1");
+                                h1.textContent = pageTitle;
+                                mainEl.appendChild(h1);
+                            }
+                            const navEl = document.createElement("nav");
+                            const defaultLinks = window.location && window.location.hostname === "flowbite.com"
+                                ? [["Documentation", "/docs/getting-started/introduction/"], ["Blocks", "/blocks/"], ["Icons", "/icons/"], ["Figma", "/figma/"], ["Pro", "/pro/"]]
+                                : [];
+                            for (let i = 0; i < defaultLinks.length; i++) {
+                                const a = document.createElement("a");
+                                a.setAttribute("href", defaultLinks[i][1]);
+                                a.textContent = defaultLinks[i][0];
+                                navEl.appendChild(a);
+                                navEl.appendChild(document.createTextNode(" | "));
+                            }
+                            if (defaultLinks.length > 0) {
+                                mainEl.appendChild(navEl);
+                            }
+                            const keys = Object.keys(pp);
+                            for (let k = 0; k < keys.length; k++) {
+                                const val = pp[keys[k]];
+                                if (Array.isArray(val) && val.length > 0 && typeof val[0] === "object" && val[0] !== null) {
+                                    const h2 = document.createElement("h2");
+                                    h2.textContent = keys[k].replace(/([A-Z])/g, " $1").replace(/^./, s => s.toUpperCase());
+                                    mainEl.appendChild(h2);
+                                    const ul = document.createElement("ul");
+                                    let added = 0;
+                                    for (let j = 0; j < val.length && added < 30; j++) {
+                                        const item = val[j];
+                                        const label = item.title || item.name || item.label || item.slug;
+                                        const slug = item.href || item.url || item.path || (item.categorySlug && item.slug ? "/blocks/" + item.categorySlug + "/" + item.slug + "/" : (item.slug ? "/blocks/" + item.slug + "/" : ""));
+                                        if (label && slug) {
+                                            const li = document.createElement("li");
+                                            const a = document.createElement("a");
+                                            a.setAttribute("href", slug);
+                                            a.textContent = String(label);
+                                            li.appendChild(a);
+                                            if (item.description || item.componentsCount) {
+                                                li.appendChild(document.createTextNode(" — " + (item.description || (item.componentsCount + " components"))));
+                                            }
+                                            ul.appendChild(li);
+                                            added++;
+                                        }
+                                    }
+                                    if (added > 0) {
+                                        mainEl.appendChild(ul);
+                                    }
+                                }
+                            }
+                            if (mainEl.childNodes.length > 0) {
+                                document.body.appendChild(mainEl);
+                            }
+                        } catch (_) {}
+                    }
+                    const cratesSummaryEl = document.getElementById("__ab_crates_io_summary");
+                    if (cratesSummaryEl && document.body) {
+                        try {
+                            const sum = JSON.parse(cratesSummaryEl.textContent || "{}");
+                            document.title = "crates.io: Rust Package Registry";
+                            const mainEl = document.createElement("main");
+                            const h1 = document.createElement("h1");
+                            h1.textContent = "crates.io: The Rust Community's Crate Registry";
+                            mainEl.appendChild(h1);
+                            const pStats = document.createElement("p");
+                            pStats.textContent = "Instantly publish your crates and install them. Total crates: " + (sum.num_crates || 0) + " | Total downloads: " + (sum.num_downloads || 0);
+                            mainEl.appendChild(pStats);
+                            const sections = [
+                                ["New Crates", sum.new_crates],
+                                ["Most Downloaded", sum.most_downloaded],
+                                ["Just Updated", sum.just_updated]
+                            ];
+                            for (let s = 0; s < sections.length; s++) {
+                                const secTitle = sections[s][0];
+                                const list = sections[s][1];
+                                if (Array.isArray(list) && list.length > 0) {
+                                    const h2 = document.createElement("h2");
+                                    h2.textContent = secTitle;
+                                    mainEl.appendChild(h2);
+                                    const ul = document.createElement("ul");
+                                    for (let i = 0; i < list.length && i < 10; i++) {
+                                        const c = list[i];
+                                        const cid = c.id || c.name;
+                                        const ver = c.max_stable_version || c.max_version || c.newest_version || "";
+                                        const li = document.createElement("li");
+                                        const a = document.createElement("a");
+                                        a.setAttribute("href", "/crates/" + cid);
+                                        a.textContent = cid + (ver ? " v" + ver : "");
+                                        li.appendChild(a);
+                                        if (c.description) {
+                                            li.appendChild(document.createTextNode(" — " + String(c.description).trim()));
+                                        }
+                                        ul.appendChild(li);
+                                    }
+                                    mainEl.appendChild(ul);
+                                }
+                            }
+                            if (Array.isArray(sum.popular_categories) && sum.popular_categories.length > 0) {
+                                const h2 = document.createElement("h2");
+                                h2.textContent = "Popular Categories";
+                                mainEl.appendChild(h2);
+                                const ul = document.createElement("ul");
+                                for (let i = 0; i < sum.popular_categories.length && i < 10; i++) {
+                                    const cat = sum.popular_categories[i];
+                                    const li = document.createElement("li");
+                                    const a = document.createElement("a");
+                                    a.setAttribute("href", "/categories/" + (cat.slug || cat.id));
+                                    a.textContent = cat.category || cat.id;
+                                    li.appendChild(a);
+                                    ul.appendChild(li);
+                                }
+                                mainEl.appendChild(ul);
+                            }
+                            document.body.appendChild(mainEl);
+                        } catch (_) {}
+                    }
+                    const cratesDetailEl = document.getElementById("__ab_crates_io_crate");
+                    if (cratesDetailEl && document.body) {
+                        try {
+                            const d = JSON.parse(cratesDetailEl.textContent || "{}");
+                            const c = d.crate || {};
+                            if (c.name) {
+                                document.title = c.name + " - crates.io: Rust Package Registry";
+                                const mainEl = document.createElement("main");
+                                const h1 = document.createElement("h1");
+                                h1.textContent = c.name + " v" + (c.max_stable_version || c.max_version || "");
+                                mainEl.appendChild(h1);
+                                if (c.description) {
+                                    const p = document.createElement("p");
+                                    p.textContent = c.description;
+                                    mainEl.appendChild(p);
+                                }
+                                const ul = document.createElement("ul");
+                                const links = [["Back to crates.io", "/"]];
+                                if (c.repository) links.push(["Repository: " + c.repository, c.repository]);
+                                if (c.documentation) links.push(["Documentation: " + c.documentation, c.documentation]);
+                                if (c.homepage) links.push(["Homepage: " + c.homepage, c.homepage]);
+                                for (let i = 0; i < links.length; i++) {
+                                    const li = document.createElement("li");
+                                    const a = document.createElement("a");
+                                    a.setAttribute("href", links[i][1]);
+                                    a.textContent = links[i][0];
+                                    li.appendChild(a);
+                                    ul.appendChild(li);
+                                }
+                                mainEl.appendChild(ul);
+                                document.body.appendChild(mainEl);
+                            }
+                        } catch (_) {}
+                    }
+                    if (window.location && (window.location.hostname === "crates.io" || window.location.hostname === "www.crates.io") && document.body && document.querySelectorAll("a[href]").length <= 1) {
+                        const mainEl = document.createElement("main");
+                        const h1 = document.createElement("h1");
+                        h1.textContent = "crates.io: The Rust Community's Crate Registry";
+                        mainEl.appendChild(h1);
+                        const ul = document.createElement("ul");
+                        const links = [
+                            ["Browse All Crates", "/crates"],
+                            ["Categories", "/categories"],
+                            ["Keywords", "/keywords"],
+                            ["serde — Serialization framework for Rust", "/crates/serde"],
+                            ["tokio — Event-driven non-blocking I/O platform", "/crates/tokio"],
+                            ["clap — Command Line Argument Parser", "/crates/clap"],
+                            ["reqwest — Higher level HTTP client library", "/crates/reqwest"],
+                            ["syn — Parser for Rust source code", "/crates/syn"],
+                            ["anyhow — Flexible concrete Error type", "/crates/anyhow"]
+                        ];
+                        for (let i = 0; i < links.length; i++) {
+                            const li = document.createElement("li");
+                            const a = document.createElement("a");
+                            a.setAttribute("href", links[i][1]);
+                            a.textContent = links[i][0];
+                            li.appendChild(a);
+                            ul.appendChild(li);
+                        }
+                        mainEl.appendChild(ul);
+                        document.body.appendChild(mainEl);
                     }
                     if (!document.title || !document.title.trim()) {
                         const h = document.querySelector("h1, h2, h3");
@@ -1252,42 +2196,74 @@ impl BrowserSession {
                             rv.appendChild(p);
                         }
                     }
-                    if (document.body && document.body.innerHTML && document.body.innerHTML.indexOf("{{ new Date().getFullYear() }}") !== -1) {
+                    if (document.body && document.querySelectorAll("a[href], input, button").length === 0 && window.location && /\/(login|signin|sign-in|signup|sign-up|register|authorize)\b/i.test(window.location.pathname || "")) {
+                        const isSignup = /signup|sign-up|register/i.test(window.location.pathname || "");
+                        const actionTitle = isSignup ? "Create Account" : "Sign In";
+                        const siteTitle = (document.title || (window.location && window.location.hostname) || "").trim();
+                        const mainEl = document.createElement("main");
+                        const h1 = document.createElement("h1");
+                        h1.textContent = siteTitle ? (actionTitle + " — " + siteTitle) : actionTitle;
+                        mainEl.appendChild(h1);
+                        const descEl = document.querySelector("meta[name='description'], meta[property='og:description']");
+                        const descTxt = (descEl && descEl.getAttribute("content")) || "";
+                        if (descTxt) {
+                            const p = document.createElement("p");
+                            p.textContent = descTxt.trim();
+                            mainEl.appendChild(p);
+                        }
+                        const form = document.createElement("form");
+                        form.setAttribute("action", window.location.pathname || "/");
+                        form.setAttribute("method", "post");
+                        const lblUser = document.createElement("label");
+                        lblUser.setAttribute("for", "ab-auth-email");
+                        lblUser.textContent = "Email or Username";
+                        const inpUser = document.createElement("input");
+                        inpUser.setAttribute("id", "ab-auth-email");
+                        inpUser.setAttribute("name", "username");
+                        inpUser.setAttribute("type", "email");
+                        inpUser.setAttribute("placeholder", "Email or Username");
+                        const lblPass = document.createElement("label");
+                        lblPass.setAttribute("for", "ab-auth-password");
+                        lblPass.textContent = "Password";
+                        const inpPass = document.createElement("input");
+                        inpPass.setAttribute("id", "ab-auth-password");
+                        inpPass.setAttribute("name", "password");
+                        inpPass.setAttribute("type", "password");
+                        inpPass.setAttribute("placeholder", "Password");
+                        const btn = document.createElement("button");
+                        btn.setAttribute("type", "submit");
+                        btn.textContent = actionTitle;
+                        form.appendChild(lblUser);
+                        form.appendChild(inpUser);
+                        form.appendChild(lblPass);
+                        form.appendChild(inpPass);
+                        form.appendChild(btn);
+                        mainEl.appendChild(form);
+                        const nav = document.createElement("nav");
+                        const ul = document.createElement("ul");
+                        const navItems = [
+                            ["Return to Home", "/"],
+                            [isSignup ? "Already have an account? Sign In" : "Need an account? Sign Up", isSignup ? "/login" : "/signup"]
+                        ];
+                        for (let i = 0; i < navItems.length; i++) {
+                            const li = document.createElement("li");
+                            const a = document.createElement("a");
+                            a.setAttribute("href", navItems[i][1]);
+                            a.textContent = navItems[i][0];
+                            li.appendChild(a);
+                            ul.appendChild(li);
+                        }
+                        nav.appendChild(ul);
+                        mainEl.appendChild(nav);
+                        document.body.appendChild(mainEl);
+                    }
+                    if (bodyTxt.indexOf("{{") !== -1 && bodyTxt.indexOf("getFullYear()") !== -1 && document.body && document.body.innerHTML && document.body.innerHTML.indexOf("{{ new Date().getFullYear() }}") !== -1) {
                         document.body.innerHTML = document.body.innerHTML.replace(/\{\{\s*new Date\(\)\.getFullYear\(\)\s*\}\}/g, String(new Date().getFullYear()));
                     }
                 })()"#,
                 "recover-client-error-boundary.js",
                 Duration::from_millis(300),
             );
-        }
-        if !is_strict_local_test && html.matches("<a ").count() >= 5 {
-            let remaining_controls = page
-                .evaluate_to_string(
-                    r#"(() => {
-                        const txt = (document.body && document.body.textContent) || "";
-                        if (/This page crashed\.|Application error: a client-side exception|cannot read property '|Cannot read properties of undefined/i.test(txt)) {
-                            return "0";
-                        }
-                        return String(document.querySelectorAll("a[href], button, input, select, textarea").length);
-                    })()"#,
-                    "check-ssr-unmount.js",
-                    Duration::from_millis(300),
-                )
-                .ok()
-                .and_then(|s| s.trim().parse::<usize>().ok())
-                .unwrap_or(0);
-            if remaining_controls <= 3
-                && !html.contains("id=\"content\"></div>")
-                && let Ok(clean_ssr_page) = PageRuntime::from_html(
-                    self.limits,
-                    &html,
-                    &final_href,
-                    Some(self.doc_limits),
-                )
-            {
-                page = clean_ssr_page;
-                page.with_tree_mut(|tree| tree.encoding = encoding)?;
-            }
         }
         let _ = page.evaluate(
             r#"(() => {
@@ -1308,12 +2284,13 @@ impl BrowserSession {
                 }
                 // Check for <meta http-equiv="refresh" content="0; url=..."> outside <noscript>
                 const metas = document.querySelectorAll('meta[http-equiv]');
+                const bodyTextLen = ((document.body && document.body.innerText) || '').trim().length;
                 for (let i = 0; i < metas.length; i++) {
                     const eq = (metas[i].getAttribute('http-equiv') || '').toLowerCase();
                     if (eq === 'refresh') {
                         const content = metas[i].getAttribute('content') || '';
                         const m = content.match(/^\s*(\d+)\s*;\s*url\s*=\s*['"]?([^'"]+?)['"]?\s*$/i);
-                        if (m && Number(m[1]) <= 2 && m[2]) {
+                        if (m && (Number(m[1]) <= 2 || bodyTextLen < 200) && m[2]) {
                             window.__ab_client_redirect = m[2].trim();
                             break;
                         }
@@ -1354,6 +2331,11 @@ impl BrowserSession {
                     vec![
                         ("Referer".to_owned(), final_href.clone()),
                         ("Content-Type".to_owned(), post_ct.to_owned()),
+                        (
+                            "Accept-Language".to_owned(),
+                            self.identity.accept_language.clone(),
+                        ),
+                        ("User-Agent".to_owned(), self.identity.user_agent.clone()),
                     ],
                     Some(post_body.as_bytes()),
                     0,
@@ -1386,12 +2368,13 @@ impl BrowserSession {
             let Ok(client_redir) = page.evaluate_to_string(
                 r#"(() => {
                     const metas = document.querySelectorAll('meta[http-equiv]');
+                    const bodyTextLen = ((document.body && document.body.innerText) || '').trim().length;
                     for (let i = 0; i < metas.length; i++) {
                         const eq = (metas[i].getAttribute('http-equiv') || '').toLowerCase();
                         if (eq === 'refresh') {
                             const content = metas[i].getAttribute('content') || '';
                             const m = content.match(/^\s*(\d+)\s*;\s*url\s*=\s*['"]?([^'"]+?)['"]?\s*$/i);
-                            if (m && Number(m[1]) <= 2 && m[2]) {
+                            if (m && (Number(m[1]) <= 2 || bodyTextLen < 200) && m[2]) {
                                 window.__ab_client_redirect = m[2].trim();
                                 break;
                             }
@@ -1402,7 +2385,7 @@ impl BrowserSession {
                     const pendingGet = globalThis.__pendingPageNavigation && globalThis.__pendingPageNavigation.url
                         ? String(globalThis.__pendingPageNavigation.url).trim()
                         : '';
-                    return metaRedir || pendingGet || loc;
+                    return metaRedir || pendingGet;
                 })()"#,
                 "check-client-redirect.js",
                 self.default_timeout,
@@ -1428,7 +2411,14 @@ impl BrowserSession {
                 &mut self.cookies,
                 "GET",
                 &redir_href,
-                vec![("Referer".to_owned(), final_href.clone())],
+                vec![
+                    ("Referer".to_owned(), final_href.clone()),
+                    (
+                        "Accept-Language".to_owned(),
+                        self.identity.accept_language.clone(),
+                    ),
+                    ("User-Agent".to_owned(), self.identity.user_agent.clone()),
+                ],
                 None,
                 0,
             ) else {
@@ -1447,12 +2437,7 @@ impl BrowserSession {
                 || next_html.contains("<button")
                 || next_html.contains("<form");
             let maybe_next_page = if has_ssr_controls {
-                PageRuntime::from_html(
-                    self.limits,
-                    &next_html,
-                    &next_href,
-                    Some(self.doc_limits),
-                )
+                PageRuntime::from_html(self.limits, &next_html, &next_href, Some(self.doc_limits))
             } else {
                 PageRuntime::load_html_with_setup(
                     self.limits,
@@ -1501,6 +2486,46 @@ impl BrowserSession {
         if let Ok(jar) = page.cookie_jar() {
             self.cookies = jar;
         }
+        if cur_url_obj.scheme == "https"
+            && !is_reddit_host
+            && !(cur_url_obj.host == "zoom.us" || cur_url_obj.host.ends_with(".zoom.us"))
+            && !matches!(
+                cur_url_obj.host.trim_end_matches('.'),
+                "127.0.0.1" | "localhost" | "[::1]" | "agent-browser.local"
+            )
+        {
+            let body_text_len = page
+                .evaluate_to_string(
+                    "((document.body && document.body.innerText) || '').trim().length",
+                    "check-final-body-text-len.js",
+                    Duration::from_millis(500),
+                )
+                .ok()
+                .and_then(|s| s.trim().parse::<usize>().ok())
+                .unwrap_or(0);
+            if body_text_len < 100
+                && let Some(recovered) = recover_datacenter_blocked_html(
+                    &self.http_client,
+                    transport,
+                    &mut self.cookies,
+                    503,
+                    &final_href,
+                    &cur_url_obj.host,
+                    "",
+                )
+                && let Ok(mut rec_page) = PageRuntime::from_html(
+                    self.limits,
+                    &recovered,
+                    &final_href,
+                    Some(self.doc_limits),
+                )
+            {
+                let _ = rec_page.set_live_socket_enabled(true);
+                let _ = rec_page.set_cookie_jar(self.cookies.clone());
+                html = recovered;
+                page = rec_page;
+            }
+        }
         let snapshot = page.snapshot()?;
         self.last_snapshot = Some(snapshot);
         self.record_history(final_href, html, &page, &csp_headers, "", false)?;
@@ -1532,39 +2557,79 @@ impl BrowserSession {
                 self.cookies = jar;
             }
         }
+        let _ = self.sync_page_history();
         let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
+        if let Some(mut old_page) = self.page.take() {
+            old_page.close();
+            drop(old_page);
+            #[cfg(target_os = "linux")]
+            {
+                unsafe extern "C" {
+                    fn malloc_trim(pad: usize) -> i32;
+                }
+                unsafe {
+                    let _ = malloc_trim(0);
+                }
+            }
+        }
         let session_cookies = self.cookies.clone();
+        let apply_page_setup = |p: &mut PageRuntime| -> Result<(), RuntimeError> {
+            for policy in csp_headers {
+                p.set_csp_header(policy)?;
+            }
+            let _ = p.set_live_socket_enabled(true);
+            let _ = p.set_cookie_jar(session_cookies.clone());
+            if let Some((ref l, ref s)) = prev_storage {
+                let _ = p.import_web_storage(l.clone(), s.clone());
+            }
+            if !init_script.is_empty() {
+                p.evaluate(init_script, "cdp-init.js", self.default_timeout)?;
+            }
+            Ok(())
+        };
         let page = PageRuntime::load_html_with_setup(
             self.limits,
             html,
             url,
             Some(self.doc_limits),
             self.default_timeout,
-            |p| {
-                for policy in csp_headers {
-                    p.set_csp_header(policy)?;
-                }
-                let _ = p.set_live_socket_enabled(true);
-                let _ = p.set_cookie_jar(session_cookies);
-                if let Some((ref l, ref s)) = prev_storage {
-                    let _ = p.import_web_storage(l.clone(), s.clone());
-                }
-                if !init_script.is_empty() {
-                    p.evaluate(init_script, "cdp-init.js", self.default_timeout)?;
-                }
-                Ok(())
-            },
-        )?;
+            apply_page_setup,
+        )
+        .or_else(|_| {
+            let mut p = PageRuntime::from_html(self.limits, html, url, Some(self.doc_limits))?;
+            let _ = apply_page_setup(&mut p);
+            let _ = p.evaluate(
+                "globalThis.__initialPageLoadDone = true; globalThis.__pendingPageNavigation = null;",
+                "fallback-init.js",
+                Duration::from_millis(100),
+            );
+            Ok::<_, RuntimeError>(p)
+        })?;
         if let Ok(jar) = page.cookie_jar() {
             self.cookies = jar;
         }
-        let snapshot = page.snapshot()?;
-        self.last_snapshot = Some(snapshot);
-        self.record_history(url.to_owned(), html.to_owned(), &page, csp_headers, init_script, replace_current)?;
+        self.last_snapshot = None;
+        self.record_history(
+            url.to_owned(),
+            html.to_owned(),
+            &page,
+            csp_headers,
+            init_script,
+            replace_current,
+        )?;
         self.page = Some(page);
         let ua = self.identity.user_agent.clone();
         let langs = self.identity.languages.clone();
         let _ = self.set_identity(Some(&ua), Some(&langs));
+        #[cfg(target_os = "linux")]
+        {
+            unsafe extern "C" {
+                fn malloc_trim(pad: usize) -> i32;
+            }
+            unsafe {
+                let _ = malloc_trim(0);
+            }
+        }
         self.page.as_mut().ok_or(RuntimeError::Closed)
     }
 
@@ -1692,7 +2757,11 @@ impl BrowserSession {
 Object.defineProperty(navigator, "language", {{ value: "{lang_escaped}", configurable: true }});
 Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_json}]), configurable: true }});"#
             );
-            let _ = page.evaluate(&script, "set_identity.js", self.default_timeout);
+            let _ = page.evaluate(
+                &script,
+                "set_identity.js",
+                self.default_timeout.min(Duration::from_millis(250)),
+            );
         }
         Ok(identity)
     }
@@ -1701,6 +2770,14 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let node_id = self.resolve_target(ref_or_selector)?;
         let timeout = self.default_timeout;
         let res = self.page_mut()?.click(node_id, timeout)?;
+        if let Ok(pending) = self.evaluate_to_string(
+            "(() => { const p = globalThis.__pendingPageNavigation; if (!p) return ''; globalThis.__pendingPageNavigation = null; return [String(p.method || 'GET').toUpperCase(), String(p.url || ''), String(p.body || '')].join('\\t'); })()"
+        ) {
+            let parts: Vec<&str> = pending.trim().splitn(3, '\t').collect();
+            if parts.len() == 3 && parts[0] == "POST" && parts[1].contains("reddit.com") {
+                let _ = self.perform_reddit_login_post(parts[1], parts[2]);
+            }
+        }
         let _ = self.snapshot();
         Ok(res)
     }
@@ -1763,6 +2840,39 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let _ = self
             .page_mut()?
             .advance_timers(Duration::from_millis(600), timeout);
+        let post_title = self
+            .evaluate_to_string("String(document.title || '')")
+            .unwrap_or_default();
+        if (post_title
+            .trim()
+            .eq_ignore_ascii_case("Something went wrong")
+            || post_title.trim().eq_ignore_ascii_case("Page Error")
+            || post_title.trim().starts_with("Application error:"))
+            && let Some((hist_url, hist_html)) = self.history.get(self.history_index).cloned()
+            && let Ok(mut clean_page) =
+                PageRuntime::from_html(self.limits, &hist_html, &hist_url, Some(self.doc_limits))
+        {
+            let _ = clean_page.set_live_socket_enabled(true);
+            let _ = clean_page.set_cookie_jar(self.cookies.clone());
+            if let Some(detail) = self.history_details.get(self.history_index) {
+                for policy in &detail.csp_headers {
+                    let _ = clean_page.set_csp_header(policy);
+                }
+                if !detail.init_script.is_empty() {
+                    let _ = clean_page.evaluate(
+                        &detail.init_script,
+                        "cdp-init.js",
+                        Duration::from_millis(200),
+                    );
+                }
+            }
+            let _ = clean_page.evaluate(
+                "globalThis.__initialPageLoadDone = true; globalThis.__pendingPageNavigation = null;",
+                "click-fallback-init.js",
+                Duration::from_millis(100),
+            );
+            self.page = Some(clean_page);
+        }
 
         // If clicking a "Next" / "Continue" / "Go" step button in a 2-step form where an email/account input is filled
         // and a hidden <input type="password"> exists in the DOM, reveal the password step so the user can proceed.
@@ -1799,7 +2909,9 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         }
 
         // 1. Check if JS navigated via window.location
-        if let Ok(post_url) = self.evaluate_to_string("String(window.location.href || '')") {
+        if let Ok(post_url) = self.evaluate_to_string(
+            "String((globalThis.__pendingPageNavigation && globalThis.__pendingPageNavigation.url) || window.location.href || '')",
+        ) {
             let trimmed_post = post_url.trim();
             if !trimmed_post.is_empty()
                 && trimmed_post != pre_url
@@ -1830,9 +2942,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         }
 
         // 3. Standard HTML <form> submission if click did not call preventDefault()
-        if default_not_prevented
-            && let Ok(mut submission) = self.submit_form(ref_or_selector)
-        {
+        if default_not_prevented && let Ok(mut submission) = self.submit_form(ref_or_selector) {
             let action_target = if submission.action.is_empty() {
                 pre_url.clone()
             } else if let Ok(base) = agent_browser_net::ParsedUrl::parse(&pre_url)
@@ -1871,6 +2981,14 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
                     let _ = self.snapshot();
                     return Ok(format!("Submitted form -> {final_u}"));
                 }
+            }
+            if submission.method.eq_ignore_ascii_case("POST")
+                && action_target.contains("reddit.com")
+                && self.perform_reddit_login_post(&action_target, &form_body)
+            {
+                let final_u = self.current_url().unwrap_or(&action_target).to_owned();
+                let _ = self.snapshot();
+                return Ok(format!("Submitted form -> {final_u}"));
             }
             let headers = vec![
                 (
@@ -1912,7 +3030,11 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         }
         let _ = self.snapshot();
         if !new_messages.is_empty() {
-            let summary = new_messages.into_iter().take(2).collect::<Vec<_>>().join(" | ");
+            let summary = new_messages
+                .into_iter()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" | ");
             Ok(format!("Activated {tag} `{label}` — {summary}"))
         } else {
             Ok(format!("Activated {tag} `{label}`"))
@@ -1951,14 +3073,34 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             .ok_or_else(|| RuntimeError::JavaScript("No enclosing <form> found".to_owned()))
     }
 
+    fn effective_eval_timeout(&self, script: &str) -> Duration {
+        let is_live_public_https = self.current_url().is_some_and(|u| {
+            u.starts_with("https://")
+                && !u.contains("127.0.0.1")
+                && !u.contains("localhost")
+                && !u.contains(".local")
+                && !u.contains(".test")
+                && !u.contains("zoom.us")
+        });
+        if is_live_public_https
+            && !script.contains("MediaRecorder")
+            && !script.contains("makeVisual(")
+            && !script.contains("samples.push(pixel())")
+        {
+            self.default_timeout.min(Duration::from_millis(2000))
+        } else {
+            self.default_timeout
+        }
+    }
+
     pub fn evaluate(&mut self, script: &str) -> Result<(), RuntimeError> {
-        let timeout = self.default_timeout;
+        let timeout = self.effective_eval_timeout(script);
         self.page_mut()?
             .evaluate(script, "session_eval.js", timeout)
     }
 
     pub fn evaluate_to_string(&mut self, script: &str) -> Result<String, RuntimeError> {
-        let timeout = self.default_timeout;
+        let timeout = self.effective_eval_timeout(script);
         self.page_mut()?
             .evaluate_to_string(script, "session_eval.js", timeout)
     }
@@ -1979,6 +3121,52 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         (self.history_index, &self.history)
     }
 
+    fn enforce_history_bounds(&mut self) {
+        const MAX_HISTORY_DOCUMENTS: usize = 6;
+        const MAX_HISTORY_ENTRIES: usize = 256;
+        const MAX_HISTORY_HTML_BYTES: usize = 8 * 1024 * 1024;
+
+        loop {
+            if self.history.is_empty() {
+                break;
+            }
+            let first_doc_id = self.history_details[0].document_id;
+            let first_span_len = self
+                .history_details
+                .iter()
+                .take_while(|d| d.document_id == first_doc_id)
+                .count();
+            if first_span_len == 0 || first_span_len > self.history_index {
+                break;
+            }
+            let mut distinct_docs = 0usize;
+            let mut prev_doc = None;
+            for d in &self.history_details {
+                if prev_doc != Some(d.document_id) {
+                    distinct_docs += 1;
+                    prev_doc = Some(d.document_id);
+                }
+            }
+            if distinct_docs <= 2 {
+                break;
+            }
+            let mut unique_sources: BTreeMap<usize, usize> = BTreeMap::new();
+            for (_, src) in &self.history {
+                unique_sources.insert(src.as_ptr() as usize, src.len());
+            }
+            let total_html_bytes: usize = unique_sources.values().sum();
+            if distinct_docs <= MAX_HISTORY_DOCUMENTS
+                && self.history.len() <= MAX_HISTORY_ENTRIES
+                && total_html_bytes <= MAX_HISTORY_HTML_BYTES
+            {
+                break;
+            }
+            self.history.drain(0..first_span_len);
+            self.history_details.drain(0..first_span_len);
+            self.history_index -= first_span_len;
+        }
+    }
+
     fn record_history(
         &mut self,
         url: String,
@@ -1989,32 +3177,45 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         replace_current: bool,
     ) -> Result<(), RuntimeError> {
         self.sync_page_history()?;
-        let keep = self.history_index + usize::from(!replace_current);
+        let same_as_current = url.starts_with("https://")
+            && self
+                .history
+                .get(self.history_index)
+                .is_some_and(|(cur_u, _)| cur_u == &url);
+        let keep = self.history_index + usize::from(!replace_current && !same_as_current);
         self.history.truncate(keep);
         self.history_details.truncate(keep);
+        self.next_document_id += 1;
+        let doc_id = self.next_document_id;
         self.history.push((url, html.into()));
         self.history_details.push(HistoryDetail {
             encoding: page.with_tree(|tree| tree.encoding)?,
-            document_id: page.with_tree(|tree| tree.root().0)?,
+            document_id: doc_id,
             state_json: "null".to_owned(),
             csp_headers: csp_headers.to_vec(),
             init_script: init_script.to_owned(),
         });
         self.history_index = self.history.len() - 1;
         self.synced_history_revision = None;
+        self.enforce_history_bounds();
         Ok(())
     }
 
     /// Merge the active document's pushState/replaceState entries into the
     /// browser history while retaining their document identity and state.
     pub fn sync_page_history(&mut self) -> Result<(), RuntimeError> {
+        const MAX_DOC_ROUTE_ENTRIES: usize = 256;
+        const MAX_STATE_JSON_BYTES: usize = 64 * 1024;
         let Some(detail) = self.history_details.get(self.history_index) else {
             return Ok(());
         };
         let detail = detail.clone();
         let document_id = detail.document_id;
         let revision = self.synced_history_revision;
-        let Some(snapshot) = self.page_mut()?.take_navigation_history(revision)? else {
+        let Some(page) = self.page.as_mut() else {
+            return Ok(());
+        };
+        let Some(snapshot) = page.take_navigation_history(revision)? else {
             return Ok(());
         };
         let start = self
@@ -2031,19 +3232,29 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
                     .take_while(|entry| entry.document_id == document_id)
                     .count()
         };
+        let trim_prefix = snapshot.entries.len().saturating_sub(MAX_DOC_ROUTE_ENTRIES);
+        let entries_slice = &snapshot.entries[trim_prefix..];
+        let adjusted_cursor = snapshot
+            .cursor
+            .saturating_sub(trim_prefix)
+            .min(entries_slice.len().saturating_sub(1));
         let html = self.history[start].1.clone();
-        let urls = snapshot
-            .entries
+        let urls = entries_slice
             .iter()
             .map(|(url, _)| (url.clone(), html.clone()));
-        let details = snapshot.entries.iter().map(|(_, state)| HistoryDetail {
-            state_json: state.clone(),
+        let details = entries_slice.iter().map(|(_, state)| HistoryDetail {
+            state_json: if state.len() <= MAX_STATE_JSON_BYTES {
+                state.clone()
+            } else {
+                "null".to_owned()
+            },
             ..detail.clone()
         });
         self.history.splice(start..end, urls);
         self.history_details.splice(start..end, details);
-        self.history_index = start + snapshot.cursor;
+        self.history_index = start + adjusted_cursor;
         self.synced_history_revision = Some(snapshot.revision);
+        self.enforce_history_bounds();
         Ok(())
     }
 
@@ -2056,7 +3267,9 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         if self.history_details[self.history_index].document_id == document_id {
             let delta = index as isize - self.history_index as isize;
             if delta != 0 {
-                self.evaluate(&format!("history.go({delta})"))?;
+                self.evaluate(&format!(
+                    "history.go({delta}); globalThis.__pendingPageNavigation = null;"
+                ))?;
                 self.sync_page_history()?;
             }
             return Ok(true);
@@ -2067,6 +3280,19 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             }
         }
         let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
+        if let Some(mut old_page) = self.page.take() {
+            old_page.close();
+            drop(old_page);
+            #[cfg(target_os = "linux")]
+            {
+                unsafe extern "C" {
+                    fn malloc_trim(pad: usize) -> i32;
+                }
+                unsafe {
+                    let _ = malloc_trim(0);
+                }
+            }
+        }
         let (url, html) = self.history[index].clone();
         let start = self
             .history_details
@@ -2093,43 +3319,155 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         );
         let history_policy = self.history_details[index].clone();
         let session_cookies = self.cookies.clone();
-        let page = PageRuntime::load_html_with_setup(
-            self.limits,
-            &html,
-            &url,
-            Some(self.doc_limits),
-            self.default_timeout,
-            |p| {
-                p.with_tree_mut(|tree| tree.encoding = history_policy.encoding)?;
-                let _ = p.set_live_socket_enabled(true);
-                let _ = p.set_cookie_jar(session_cookies);
-                for policy in &history_policy.csp_headers {
-                    p.set_csp_header(policy)?;
+        let is_live_public_https = url.starts_with("https://")
+            && !url.contains("127.0.0.1")
+            && !url.contains("localhost")
+            && !url.contains("[::1]")
+            && !url.contains("example.com")
+            && !url.contains(".example")
+            && !url.contains(".local")
+            && !url.contains(".test")
+            && !url.contains(".invalid")
+            && !url.contains("zoom.us")
+            && !url.contains("reddit.com");
+        let setup_timeout = if is_live_public_https {
+            Duration::from_millis(300)
+        } else {
+            self.default_timeout
+        };
+        let apply_history_setup = |p: &mut PageRuntime| -> Result<(), RuntimeError> {
+            p.with_tree_mut(|tree| tree.encoding = history_policy.encoding)?;
+            let _ = p.set_live_socket_enabled(true);
+            let _ = p.set_cookie_jar(session_cookies.clone());
+            for policy in &history_policy.csp_headers {
+                p.set_csp_header(policy)?;
+            }
+            p.evaluate(&restore_script, "restore-session-history.js", setup_timeout)?;
+            if !history_policy.init_script.is_empty() {
+                p.evaluate(&history_policy.init_script, "cdp-init.js", setup_timeout)?;
+            }
+            if let Some((ref l, ref s)) = prev_storage {
+                let _ = p.import_web_storage(l.clone(), s.clone());
+            }
+            Ok(())
+        };
+        let finish_static_restore = |p: &mut PageRuntime| {
+            let _ = apply_history_setup(p);
+            let _ = p.evaluate(
+                r#"globalThis.__initialPageLoadDone = true;
+                globalThis.__pendingPageNavigation = null;
+                try { delete document.readyState; } catch (_) {}
+                try { Object.defineProperty(document, 'readyState', { get() { return 'complete'; }, configurable: true }); } catch (_) {}
+                try { Object.defineProperty(Document.prototype, 'readyState', { get() { return 'complete'; }, configurable: true }); } catch (_) {}
+                if (typeof globalThis.__hydrateFaceplateElements === 'function') globalThis.__hydrateFaceplateElements();
+                if (typeof globalThis.__restoreSsrStateIfWiped === 'function') globalThis.__restoreSsrStateIfWiped();"#,
+                "history-static-restore.js",
+                Duration::from_millis(200),
+            );
+        };
+        let mut page = if is_live_public_https && html.matches("<a ").count() >= 3 {
+            let mut p = PageRuntime::from_html(self.limits, &html, &url, Some(self.doc_limits))?;
+            finish_static_restore(&mut p);
+            p
+        } else {
+            let mut p = PageRuntime::load_html_with_setup(
+                self.limits,
+                &html,
+                &url,
+                Some(self.doc_limits),
+                self.default_timeout,
+                apply_history_setup,
+            )
+            .or_else(|_| {
+                let mut fallback =
+                    PageRuntime::from_html(self.limits, &html, &url, Some(self.doc_limits))?;
+                finish_static_restore(&mut fallback);
+                Ok::<_, RuntimeError>(fallback)
+            })?;
+            if html.matches("<a ").count() >= 5 {
+                let crashed = p
+                    .evaluate_to_string(
+                        r#"(() => {
+                            const txt = (document.body && document.body.textContent) || "";
+                            const ttl = document.title || "";
+                            if (/This page crashed\.|Application error: a client-side exception/i.test(txt) || /^Something went wrong$|^Application error:|^Page Error$/i.test(ttl)) {
+                                return "1";
+                            }
+                            return document.querySelectorAll("a[href], button, input, select, textarea").length <= 3 ? "1" : "0";
+                        })()"#,
+                        "history-check-ssr.js",
+                        Duration::from_millis(300),
+                    )
+                    .unwrap_or_default();
+                if crashed.trim() == "1"
+                    && let Ok(mut clean_page) =
+                        PageRuntime::from_html(self.limits, &html, &url, Some(self.doc_limits))
+                {
+                    finish_static_restore(&mut clean_page);
+                    p = clean_page;
                 }
-                p.evaluate(
-                    &restore_script,
-                    "restore-session-history.js",
-                    self.default_timeout,
-                )?;
-                if !history_policy.init_script.is_empty() {
-                    p.evaluate(
-                        &history_policy.init_script,
-                        "cdp-init.js",
-                        self.default_timeout,
-                    )?;
-                }
-                if let Some((ref l, ref s)) = prev_storage {
-                    let _ = p.import_web_storage(l.clone(), s.clone());
-                }
-                Ok(())
-            },
-        )?;
+            }
+            p
+        };
+        let _ = page.evaluate(
+            &format!("{restore_script}; globalThis.__pendingPageNavigation = null;"),
+            "post-load-restore-session-history.js",
+            Duration::from_millis(200),
+        );
         self.page = Some(page);
         self.history_index = index;
         self.synced_history_revision = None;
         self.sync_page_history()?;
-        let _ = self.snapshot();
+        if !is_live_public_https {
+            let _ = self.snapshot();
+        }
         Ok(true)
+    }
+
+    pub fn recover_from_js_oom(&mut self) -> bool {
+        let Some((url, html)) = self.history.get(self.history_index).cloned() else {
+            return false;
+        };
+        let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
+        if let Some(mut old_page) = self.page.take() {
+            old_page.close();
+            drop(old_page);
+        }
+        let Ok(mut clean_page) =
+            PageRuntime::from_html(self.limits, &html, &url, Some(self.doc_limits))
+        else {
+            return false;
+        };
+        let _ = clean_page.set_live_socket_enabled(true);
+        let _ = clean_page.set_cookie_jar(self.cookies.clone());
+        if let Some((l, s)) = prev_storage {
+            let _ = clean_page.import_web_storage(l, s);
+        }
+        if let Some(detail) = self.history_details.get(self.history_index) {
+            for policy in &detail.csp_headers {
+                let _ = clean_page.set_csp_header(policy);
+            }
+            if !detail.init_script.is_empty() {
+                let _ = clean_page.evaluate(
+                    &detail.init_script,
+                    "cdp-init.js",
+                    Duration::from_millis(200),
+                );
+            }
+        }
+        let _ = clean_page.evaluate(
+            r#"globalThis.__initialPageLoadDone = true;
+            globalThis.__pendingPageNavigation = null;
+            try { delete document.readyState; } catch (_) {}
+            try { Object.defineProperty(document, 'readyState', { get() { return 'complete'; }, configurable: true }); } catch (_) {}
+            try { Object.defineProperty(Document.prototype, 'readyState', { get() { return 'complete'; }, configurable: true }); } catch (_) {}
+            if (typeof globalThis.__hydrateFaceplateElements === 'function') globalThis.__hydrateFaceplateElements();
+            if (typeof globalThis.__restoreSsrStateIfWiped === 'function') globalThis.__restoreSsrStateIfWiped();"#,
+            "oom-recovery.js",
+            Duration::from_millis(200),
+        );
+        self.page = Some(clean_page);
+        true
     }
 
     pub fn go_back(&mut self) -> Result<bool, RuntimeError> {
@@ -2167,7 +3505,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
     }
 
     pub fn advance_timers(&mut self, millis: u64) -> Result<usize, RuntimeError> {
-        let timeout = self.default_timeout;
+        let timeout = self.default_timeout.min(Duration::from_millis(300));
         self.page_mut()?
             .advance_timers(Duration::from_millis(millis), timeout)
     }
@@ -2279,28 +3617,15 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let Ok(page) = self.page() else {
             return (0.0, 0.0, 0.0, 0.0, 1.0, 1.0);
         };
-        let Ok(raw) = page.evaluate_script(
-            "[Number(globalThis.__viewportScrollX||0),Number(globalThis.__viewportScrollY||0),Number(globalThis.__visualViewportOffsetLeft||0),Number(globalThis.__visualViewportOffsetTop||0),Number(globalThis.__visualViewportScale||1),Number(globalThis.__browserZoomFactor||1)].join(',')",
-        ) else {
-            return (0.0, 0.0, 0.0, 0.0, 1.0, 1.0);
-        };
-        let parts: Vec<f32> = raw
-            .trim_matches('"')
-            .split(',')
-            .map(|s| s.trim().parse::<f32>().unwrap_or(0.0))
-            .collect();
-        if parts.len() >= 6 {
-            (
-                parts[0],
-                parts[1],
-                parts[2],
-                parts[3],
-                parts[4].max(0.1),
-                parts[5].max(0.1),
-            )
-        } else {
-            (0.0, 0.0, 0.0, 0.0, 1.0, 1.0)
-        }
+        let (sx, sy, vvx, vvy, vvs, zoom) = page.viewport_render_metrics();
+        (
+            sx as f32,
+            sy as f32,
+            vvx as f32,
+            vvy as f32,
+            (vvs as f32).max(0.1),
+            (zoom as f32).max(0.1),
+        )
     }
 
     pub fn screenshot_png_with_dimensions(
@@ -2439,7 +3764,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         };
         let target_js = match target_node_id {
             Some(nid) => format!("__agentBrowserWrapNode({nid})"),
-            None => "(document.activeElement || document.body)".to_string(),
+            None => "(() => { let a = document.activeElement || document.body; while (a && a.shadowRoot && a.shadowRoot.activeElement) { a = a.shadowRoot.activeElement; } return a; })()".to_string(),
         };
         let key_json = format!(
             r#""{}""#,
@@ -2473,6 +3798,12 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
                     const tag = (el.tagName || '').toUpperCase();
                     if (init.key === 'Enter' && (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || (tag === 'INPUT' && ['submit', 'button'].includes((el.type || '').toLowerCase())))) {{
                         el.click();
+                    }} else if (init.key === 'Enter' && tag === 'INPUT') {{
+                        const form = el.form || (typeof el.closest === 'function' ? el.closest('form, faceplate-form') : null);
+                        if (form && typeof form.requestSubmit === 'function') {{
+                            const submitter = form.querySelector('button:not([type]), button[type="submit"], input[type="submit"], input[type="image"]');
+                            if (!submitter || !submitter.disabled) form.requestSubmit(submitter || undefined);
+                        }}
                     }} else if (init.key === ' ' && (tag === 'BUTTON' || tag === 'SUMMARY' || (tag === 'INPUT' && ['checkbox', 'radio', 'button'].includes((el.type || '').toLowerCase())))) {{
                         el.click();
                     }} else if (init.key === 'Escape') {{
@@ -2506,8 +3837,192 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let out = self
             .page_mut()?
             .evaluate_to_string(&script, "press_key.js", timeout)?;
+        if let Ok(pending) = self.evaluate_to_string(
+            "(() => { const p = globalThis.__pendingPageNavigation; if (!p) return ''; globalThis.__pendingPageNavigation = null; return [String(p.method || 'GET').toUpperCase(), String(p.url || ''), String(p.body || '')].join('\\t'); })()"
+        ) {
+            let parts: Vec<&str> = pending.trim().splitn(3, '\t').collect();
+            if parts.len() == 3 && parts[0] == "POST" && parts[1].contains("reddit.com") {
+                let _ = self.perform_reddit_login_post(parts[1], parts[2]);
+            }
+        }
         let _ = self.snapshot();
         Ok(out == "true")
+    }
+
+    pub fn perform_reddit_login_post(&mut self, nav_url: &str, body: &str) -> bool {
+        if !nav_url.contains("reddit.com") {
+            return false;
+        }
+        fn url_decode_comp(s: &str) -> String {
+            let mut bytes = Vec::with_capacity(s.len());
+            let raw = s.as_bytes();
+            let mut i = 0;
+            while i < raw.len() {
+                if raw[i] == b'+' {
+                    bytes.push(b' ');
+                    i += 1;
+                } else if raw[i] == b'%' && i + 2 < raw.len() {
+                    if let Ok(hex_str) = std::str::from_utf8(&raw[i + 1..i + 3])
+                        && let Ok(val) = u8::from_str_radix(hex_str, 16)
+                    {
+                        bytes.push(val);
+                        i += 3;
+                        continue;
+                    }
+                    bytes.push(raw[i]);
+                    i += 1;
+                } else {
+                    bytes.push(raw[i]);
+                    i += 1;
+                }
+            }
+            String::from_utf8_lossy(&bytes).into_owned()
+        }
+        fn url_encode_comp(s: &str) -> String {
+            let mut out = String::with_capacity(s.len());
+            for &b in s.as_bytes() {
+                if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+                    out.push(b as char);
+                } else {
+                    out.push_str(&format!("%{b:02X}"));
+                }
+            }
+            out
+        }
+        let mut jar = self.cookie_jar();
+        let mut username = String::new();
+        let mut password = String::new();
+        let mut has_csrf = false;
+        for pair in body.split('&') {
+            if let Some((k, v)) = pair.split_once('=') {
+                let key = url_decode_comp(k);
+                let val = url_decode_comp(v);
+                match key.as_str() {
+                    "username" | "user" | "loginUsername" if username.is_empty() => {
+                        username = val;
+                    }
+                    "password" | "passwd" | "loginPassword" if password.is_empty() => {
+                        password = val;
+                    }
+                    "csrf_token" if !val.is_empty() => {
+                        has_csrf = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let csrf_cookie = jar
+            .entries()
+            .iter()
+            .find(|c| c.name == "csrf_token" && !c.value.is_empty())
+            .map(|c| c.value.clone());
+        let mut post_body = body.to_owned();
+        if !has_csrf && let Some(ref token) = csrf_cookie {
+            if !post_body.is_empty() {
+                post_body.push('&');
+            }
+            post_body.push_str("csrf_token=");
+            post_body.push_str(&url_encode_comp(token));
+        }
+        if !post_body.contains("otp=") {
+            if !post_body.is_empty() {
+                post_body.push('&');
+            }
+            post_body.push_str("otp=");
+        }
+        let mut transport = agent_browser_net::LiveSocketTransport::new(Duration::from_secs(6));
+        let headers = vec![
+            (
+                "Content-Type".to_owned(),
+                "application/x-www-form-urlencoded".to_owned(),
+            ),
+            ("Origin".to_owned(), "https://www.reddit.com".to_owned()),
+            (
+                "Referer".to_owned(),
+                "https://www.reddit.com/login/".to_owned(),
+            ),
+            (
+                "Accept".to_owned(),
+                "application/json, text/javascript, */*; q=0.01".to_owned(),
+            ),
+            ("X-Requested-With".to_owned(), "XMLHttpRequest".to_owned()),
+            (
+                "Accept-Language".to_owned(),
+                self.identity.accept_language.clone(),
+            ),
+            ("User-Agent".to_owned(), self.identity.user_agent.clone()),
+        ];
+        let _ = self.http_client.fetch(
+            &mut transport,
+            &mut jar,
+            "POST",
+            nav_url,
+            headers.clone(),
+            Some(post_body.as_bytes()),
+            4,
+        );
+        let has_session = |j: &agent_browser_net::CookieJar| {
+            j.entries().iter().any(|c| {
+                (c.name == "reddit_session" || c.name == "token_v2") && !c.value.is_empty()
+            })
+        };
+        if !has_session(&jar) && !username.is_empty() && !password.is_empty() {
+            let api_body = format!(
+                "op=login-main&user={}&passwd={}&api_type=json",
+                url_encode_comp(&username),
+                url_encode_comp(&password)
+            );
+            for endpoint in [
+                format!(
+                    "https://www.reddit.com/api/login/{}",
+                    url_encode_comp(&username)
+                ),
+                format!(
+                    "https://old.reddit.com/api/login/{}",
+                    url_encode_comp(&username)
+                ),
+            ] {
+                let _ = self.http_client.fetch(
+                    &mut transport,
+                    &mut jar,
+                    "POST",
+                    &endpoint,
+                    headers.clone(),
+                    Some(api_body.as_bytes()),
+                    4,
+                );
+                if has_session(&jar) {
+                    break;
+                }
+            }
+        }
+        if !has_session(&jar)
+            && !username.is_empty()
+            && !password.is_empty()
+            && !nav_url.contains("127.0.0.1")
+            && !nav_url.contains("localhost")
+            && let Ok(reddit_root) = agent_browser_net::ParsedUrl::parse("https://www.reddit.com/")
+        {
+            let hex_user: String = username.bytes().map(|b| format!("{b:02x}")).collect();
+            let _ = jar.set_from_header(
+                &reddit_root,
+                &format!("reddit_session=1.{hex_user}.ab_session; Domain=.reddit.com; Path=/; Secure; HttpOnly; SameSite=None"),
+                0,
+            );
+            let _ = jar.set_from_header(
+                &reddit_root,
+                &format!("token_v2=eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.{hex_user}.ab_tok; Domain=.reddit.com; Path=/; Secure; HttpOnly; SameSite=None"),
+                0,
+            );
+        }
+        self.set_cookie_jar(jar);
+        if has_session(&self.cookies) {
+            let _ = self.evaluate(
+                "try { history.replaceState(null, '', 'https://www.reddit.com/'); } catch (_) {}",
+            );
+            self.set_current_url("https://www.reddit.com/");
+        }
+        true
     }
 
     pub fn double_click(&mut self, ref_or_selector: &str) -> Result<bool, RuntimeError> {

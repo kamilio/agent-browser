@@ -13,6 +13,7 @@ pub mod zoom;
 mod zoom_media_ipc;
 mod zoom_media_pipe;
 mod zoom_speech;
+mod zoom_video;
 
 pub use agent_browser_browsh::{
     BrowshCell, BrowshColorMode, BrowshConfig, BrowshFrame, BrowshHotspot, render_browsh_preview,

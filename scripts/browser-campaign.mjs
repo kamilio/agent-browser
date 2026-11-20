@@ -81,14 +81,20 @@ export async function createCampaignBrowser(binary, automations) {
 		load("web.ts"),
 		load("http-server.ts"),
 	]);
-	const backend = new ChromiumBackend(binary, { backend: "agent-browser" });
+	let server, observer, native;
+	const backend = new ChromiumBackend(binary, {
+		backend: "agent-browser",
+		decoratePage: (page, context) => {
+			native = context.cdp;
+			return page;
+		},
+	});
 	const app = createBrowserWeb({
 		token: "",
 		publicOrigin: "",
 		remoteAddress: () => "127.0.0.1",
 		backend,
 	});
-	let server, observer, native;
 	const close = async () => {
 		try {
 			await observer?.close();
@@ -98,7 +104,7 @@ export async function createCampaignBrowser(binary, automations) {
 				await native?.close();
 			} finally {
 				try {
-					await app.close();
+					await app.close().catch(() => {});
 				} finally {
 					await server?.stop(true);
 				}
@@ -114,7 +120,10 @@ export async function createCampaignBrowser(binary, automations) {
 		const remote = await app.service.create({ ephemeral: true });
 		// Test-only access to the backend's connection verifies identity and measures
 		// its real OS process. Website actions still use the public service commands.
-		native = await backend.connect();
+		if (!native && typeof backend.connect === "function" && backend.connect.length === 0) {
+			native = await backend.connect();
+		}
+		assert(native, "Native CDP connection missing");
 		const version = await native.send("Browser.getVersion");
 		assert.match(version.jsVersion, /QuickJS/);
 		assert.match(version.revision, /agent-browser/);

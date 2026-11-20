@@ -1,7 +1,6 @@
-use std::collections::BTreeMap;
 use crate::StyleProperties;
+use std::collections::BTreeMap;
 
-use agent_browser_dom::selectors::selector_specificity;
 use agent_browser_dom::{DocumentQueries, DocumentTree, NodeId, NodeKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -257,21 +256,27 @@ impl ComputedStyle {
     pub fn get_property_value(&self, name: &str) -> String {
         let trimmed = name.trim();
         if trimmed.starts_with("--") {
-            return self.properties.get(trimmed).cloned().unwrap_or_default();
+            return self
+                .properties
+                .get(trimmed)
+                .map(|v| resolve_css_variables_with_custom(v, self.properties.custom()))
+                .unwrap_or_default();
         }
         let key = trimmed.to_ascii_lowercase();
         match key.as_str() {
-            "display" => return match self.display {
-                Display::Block => "block".to_owned(),
-                Display::Inline => "inline".to_owned(),
-                Display::InlineBlock => "inline-block".to_owned(),
-                Display::Flex => "flex".to_owned(),
-                Display::Grid => "grid".to_owned(),
-                Display::Table => "table".to_owned(),
-                Display::TableRow => "table-row".to_owned(),
-                Display::TableCell => "table-cell".to_owned(),
-                Display::None => "none".to_owned(),
-            },
+            "display" => {
+                return match self.display {
+                    Display::Block => "block".to_owned(),
+                    Display::Inline => "inline".to_owned(),
+                    Display::InlineBlock => "inline-block".to_owned(),
+                    Display::Flex => "flex".to_owned(),
+                    Display::Grid => "grid".to_owned(),
+                    Display::Table => "table".to_owned(),
+                    Display::TableRow => "table-row".to_owned(),
+                    Display::TableCell => "table-cell".to_owned(),
+                    Display::None => "none".to_owned(),
+                };
+            }
             "color" => return self.color.clone(),
             "background-color" => return self.background_color.clone(),
             _ => {}
@@ -321,7 +326,8 @@ impl ComputedStyle {
             "overflow" => "visible".to_owned(),
             "direction" => "ltr".to_owned(),
             "outline-width" | "outline-offset" | "border-width" => "0px".to_owned(),
-            "outline-style" | "border-style" | "animation-name" | "transform" | "max-width" | "max-height" | "float" | "clear" => "none".to_owned(),
+            "outline-style" | "border-style" | "animation-name" | "transform" | "max-width"
+            | "max-height" | "float" | "clear" => "none".to_owned(),
             _ => String::new(),
         }
     }
@@ -330,6 +336,7 @@ impl ComputedStyle {
 #[derive(Clone, Debug)]
 struct CssRule {
     selector: String,
+    parsed: Vec<agent_browser_dom::selectors::ComplexSelector>,
     declarations: Vec<(String, String, bool)>,
     order: usize,
     layer_order: Vec<usize>,
@@ -406,7 +413,23 @@ fn extract_rightmost_key(selector: &str) -> (Option<String>, Option<String>, Opt
         }
     }
     let right = trimmed[last_split..].trim();
-    if right.is_empty() || right.contains('(') {
+    if right.is_empty() {
+        return (None, None, None);
+    }
+    if right.eq_ignore_ascii_case(":root") || right.eq_ignore_ascii_case(":scope") {
+        return (None, None, Some("html".to_owned()));
+    }
+    let right_lower = right.to_ascii_lowercase();
+    if right_lower.starts_with(":is(")
+        || right_lower.starts_with(":where(")
+        || right_lower.starts_with(":matches(")
+        || right_lower.starts_with(":has(")
+        || right_lower.starts_with(":not(")
+    {
+        return (None, None, None);
+    }
+    let right = right.split('(').next().unwrap_or(right).trim();
+    if right.is_empty() {
         return (None, None, None);
     }
     if let Some(hash_pos) = right.find('#') {
@@ -419,7 +442,7 @@ fn extract_rightmost_key(selector: &str) -> (Option<String>, Option<String>, Opt
             return (Some(id_str), None, None);
         }
     }
-    if let Some(dot_pos) = right.find('.') {
+    if let Some(dot_pos) = right.rfind('.') {
         let after = &right[dot_pos + 1..];
         let cls_str: String = after
             .chars()
@@ -470,19 +493,101 @@ pub fn compute_styles_with_viewport(
     viewport_w: f32,
     viewport_h: f32,
 ) -> BTreeMap<NodeId, ComputedStyle> {
-    let rules = collect_stylesheet_rules(tree, viewport_w, viewport_h);
-    let index = StylesheetIndex::build(rules);
+    let index = cached_stylesheet_index(tree, viewport_w, viewport_h);
     let mut styles = BTreeMap::new();
     let root = tree.root();
-    compute_node_style_recursive(tree, root, None, &index, viewport_w, viewport_h, &mut styles);
+    compute_node_style_recursive(
+        tree,
+        root,
+        None,
+        &index,
+        viewport_w,
+        viewport_h,
+        &mut styles,
+    );
     styles
 }
 
-fn collect_stylesheet_rules(tree: &DocumentTree, viewport_w: f32, viewport_h: f32) -> Vec<CssRule> {
-    let mut rules = Vec::new();
-    let mut order = StylesheetOrder::default();
+pub fn compute_style_for_node_with_viewport(
+    tree: &DocumentTree,
+    node_id: NodeId,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> Option<ComputedStyle> {
+    let target_node = tree.get(node_id).ok()?;
+    if target_node.kind != NodeKind::Element {
+        return None;
+    }
+    let mut chain = Vec::with_capacity(16);
+    let mut cur = Some(node_id);
+    while let Some(id) = cur {
+        chain.push(id);
+        cur = tree.get(id).ok().and_then(|n| n.parent);
+    }
+    if chain.last().copied() != Some(tree.root()) {
+        return None;
+    }
+    chain.reverse();
+    let index = cached_stylesheet_index(tree, viewport_w, viewport_h);
+    let mut current_style: Option<ComputedStyle> = None;
+    for (idx, &id) in chain.iter().enumerate() {
+        let node = tree.get(id).ok()?;
+        let is_target = idx + 1 == chain.len();
+        if node.kind == NodeKind::Element {
+            let (style, skip_children) = compute_single_element_style(
+                tree,
+                id,
+                node,
+                current_style.as_ref(),
+                &index,
+                viewport_w,
+                viewport_h,
+            );
+            if skip_children && !is_target {
+                return None;
+            }
+            current_style = Some(style);
+        } else if current_style.is_none() {
+            current_style = Some(ComputedStyle::default());
+        }
+    }
+    current_style
+}
+
+struct CachedStylesheetEntry {
+    vw_bits: u32,
+    vh_bits: u32,
+    coarse_pointer: bool,
+    style_texts: Vec<String>,
+    index: std::rc::Rc<StylesheetIndex>,
+}
+
+thread_local! {
+    static STYLESHEET_INDEX_CACHE: std::cell::RefCell<Vec<CachedStylesheetEntry>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn cached_stylesheet_index(
+    tree: &DocumentTree,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> std::rc::Rc<StylesheetIndex> {
+    let vw_bits = viewport_w.to_bits();
+    let vh_bits = viewport_h.to_bits();
+    let coarse_pointer = tree
+        .document_element()
+        .ok()
+        .flatten()
+        .and_then(|doc_el| {
+            tree.get_attribute(doc_el, "data-touch-emulation")
+                .ok()
+                .flatten()
+        })
+        .as_deref()
+        == Some("true");
     let style_ids =
         DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "style").unwrap_or_default();
+    let mut style_texts = Vec::with_capacity(style_ids.len());
     for id in style_ids {
         let mut inside_noscript = false;
         let mut p = tree.get(id).ok().and_then(|n| n.parent);
@@ -500,26 +605,52 @@ fn collect_stylesheet_rules(tree: &DocumentTree, viewport_w: f32, viewport_h: f3
         if inside_noscript {
             continue;
         }
-        let coarse_pointer = tree
-            .document_element()
-            .ok()
-            .flatten()
-            .and_then(|doc_el| tree.get_attribute(doc_el, "data-touch-emulation").ok().flatten())
-            .as_deref()
-            == Some("true");
         if let Ok(css_text) = tree.text_content(id) {
-            parse_stylesheet_with_pointer(
-                &css_text,
-                &mut order,
-                &mut rules,
-                viewport_w,
-                viewport_h,
-                coarse_pointer,
-                &[],
-            );
+            style_texts.push(css_text);
         }
     }
-    rules
+    if let Some(hit) = STYLESHEET_INDEX_CACHE.with(|cache| {
+        let borrow = cache.borrow();
+        borrow
+            .iter()
+            .find(|entry| {
+                entry.vw_bits == vw_bits
+                    && entry.vh_bits == vh_bits
+                    && entry.coarse_pointer == coarse_pointer
+                    && entry.style_texts == style_texts
+            })
+            .map(|entry| entry.index.clone())
+    }) {
+        return hit;
+    }
+    let mut rules = Vec::new();
+    let mut order = StylesheetOrder::default();
+    for css_text in &style_texts {
+        parse_stylesheet_with_pointer(
+            css_text,
+            &mut order,
+            &mut rules,
+            viewport_w,
+            viewport_h,
+            coarse_pointer,
+            &[],
+        );
+    }
+    let built = std::rc::Rc::new(StylesheetIndex::build(rules));
+    STYLESHEET_INDEX_CACHE.with(|cache| {
+        let mut borrow = cache.borrow_mut();
+        if borrow.len() >= 4 {
+            borrow.remove(0);
+        }
+        borrow.push(CachedStylesheetEntry {
+            vw_bits,
+            vh_bits,
+            coarse_pointer,
+            style_texts,
+            index: built.clone(),
+        });
+    });
+    built
 }
 
 fn split_top_level_commas(input: &str) -> Vec<&str> {
@@ -705,9 +836,16 @@ fn parse_stylesheet_with_pointer(
         pos = idx;
 
         if let Some(media_cond) = header.strip_prefix("@media") {
-            if evaluate_media_query_with_pointer(media_cond, viewport_w, viewport_h, coarse_pointer) {
+            if evaluate_media_query_with_pointer(media_cond, viewport_w, viewport_h, coarse_pointer)
+            {
                 parse_stylesheet_with_pointer(
-                    body, order, out, viewport_w, viewport_h, coarse_pointer, layer,
+                    body,
+                    order,
+                    out,
+                    viewport_w,
+                    viewport_h,
+                    coarse_pointer,
+                    layer,
                 );
             }
             continue;
@@ -718,7 +856,13 @@ fn parse_stylesheet_with_pointer(
             }
             let path = order.register_layer(layer, name);
             parse_stylesheet_with_pointer(
-                body, order, out, viewport_w, viewport_h, coarse_pointer, &path,
+                body,
+                order,
+                out,
+                viewport_w,
+                viewport_h,
+                coarse_pointer,
+                &path,
             );
             continue;
         }
@@ -732,9 +876,17 @@ fn parse_stylesheet_with_pointer(
         for single_selector in split_top_level_commas(header) {
             let trimmed = single_selector.trim();
             if !trimmed.is_empty() {
-                let specificity = selector_specificity(trimmed).unwrap_or_default();
+                let Ok(parsed) = agent_browser_dom::parse_selector_list(trimmed) else {
+                    continue;
+                };
+                let specificity = parsed
+                    .iter()
+                    .map(|c| c.specificity())
+                    .max()
+                    .unwrap_or_default();
                 out.push(CssRule {
                     selector: trimmed.to_owned(),
+                    parsed,
                     declarations: declarations.clone(),
                     order: order.rule,
                     layer_order: order.layer_rank(layer),
@@ -831,32 +983,45 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
     out
 }
 
-fn compute_node_style_recursive(
+fn compute_single_element_style(
     tree: &DocumentTree,
     node_id: NodeId,
+    node: &agent_browser_dom::DocumentNode,
     parent_style: Option<&ComputedStyle>,
     index: &StylesheetIndex,
     viewport_w: f32,
     viewport_h: f32,
-    out: &mut BTreeMap<NodeId, ComputedStyle>,
-) {
-    let Ok(node) = tree.get(node_id) else {
-        return;
-    };
-
-    if node.kind == NodeKind::Element {
+) -> (ComputedStyle, bool) {
+    {
         let tag = node.tag_name.to_ascii_lowercase();
         if matches!(
             tag.as_str(),
-            "head" | "meta" | "link" | "script" | "style" | "title" | "noscript" | "template"
+            "head"
+                | "meta"
+                | "link"
+                | "script"
+                | "style"
+                | "title"
+                | "noscript"
+                | "template"
+                | "defs"
+                | "clippath"
+                | "mask"
+                | "pattern"
+                | "lineargradient"
+                | "radialgradient"
+                | "symbol"
+                | "marker"
+                | "filter"
+                | "metadata"
+                | "desc"
         ) {
             let mut hidden_style = default_style_for_tag(&tag, parent_style);
             hidden_style.display = Display::None;
             hidden_style
                 .properties
                 .insert("display".to_owned(), "none".to_owned());
-            out.insert(node_id, hidden_style);
-            return;
+            return (hidden_style, true);
         }
 
         let mut style = default_style_for_tag(&tag, parent_style);
@@ -883,15 +1048,17 @@ fn compute_node_style_recursive(
                     | "theme-list"
                     | "mdbook-theme-list"
                     | "displayMode"
+                    | "sitenav-trigger"
             )
         });
-        let is_llm_or_docusaurus_fallback_banner = matches!(tag.as_str(), "blockquote" | "div" | "p")
-            && node.children.len() <= 6
-            && tree.text_content(node_id).is_ok_and(|txt| {
-                let t = txt.trim_start();
-                t.starts_with("IMPORTANT: To view this page as Markdown")
-                    || t.starts_with("Your Docusaurus site did not load properly.")
-            });
+        let is_llm_or_docusaurus_fallback_banner =
+            matches!(tag.as_str(), "blockquote" | "div" | "p")
+                && node.children.len() <= 6
+                && tree.text_content(node_id).is_ok_and(|txt| {
+                    let t = txt.trim_start();
+                    t.starts_with("IMPORTANT: To view this page as Markdown")
+                        || t.starts_with("Your Docusaurus site did not load properly.")
+                });
         let has_hidden_utility_class = is_hidden_wiki_menu
             || is_llm_or_docusaurus_fallback_banner
             || node.get_attribute("class").is_some_and(|cls| {
@@ -949,8 +1116,16 @@ fn compute_node_style_recursive(
                             | "os-android"
                             | "currentMode"
                             | "vp-navbar-dropdown-title-mobile"
+                            | "material-icons"
+                            | "material-icons-outlined"
+                            | "material-icons-round"
+                            | "material-symbols-outlined"
+                            | "material-symbols-rounded"
+                            | "material-symbols-sharp"
+                            | "sidenav-trigger"
+                            | "nav-trigger"
                     ) || (!has_responsive_or_open
-                        && matches!(
+                        && (matches!(
                             token,
                             "hidden"
                                 | "md:hidden"
@@ -961,23 +1136,40 @@ fn compute_node_style_recursive(
                                 | "is-hidden"
                                 | "invisible"
                                 | "modal"
-                        ))
+                        ) || token.starts_with("u-hidden@desktop")))
                 })
             });
         let is_css_toggle_checkbox = tag == "input"
-            && node.get_attribute("type").is_some_and(|t| t.eq_ignore_ascii_case("checkbox"))
+            && node
+                .get_attribute("type")
+                .is_some_and(|t| t.eq_ignore_ascii_case("checkbox"))
             && {
                 let id_l = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
-                let cls_l = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
-                ["burger", "toggle", "drop", "menu", "nav-trigger", "drawer", "sidebar", "toctree", "vector-", "md-"]
-                    .iter()
-                    .any(|kw| id_l.contains(kw) || cls_l.contains(kw))
+                let cls_l = node
+                    .get_attribute("class")
+                    .unwrap_or("")
+                    .to_ascii_lowercase();
+                [
+                    "burger",
+                    "toggle",
+                    "drop",
+                    "menu",
+                    "nav-trigger",
+                    "drawer",
+                    "sidebar",
+                    "toctree",
+                    "vector-",
+                    "md-",
+                ]
+                .iter()
+                .any(|kw| id_l.contains(kw) || cls_l.contains(kw))
             };
         let is_unhydrated_template = (node.get_attribute("v-for").is_some()
             || node.get_attribute("ng-repeat").is_some())
             && tree.text_content(node_id).is_ok_and(|t| t.contains("{{"));
         if node.get_attribute("hidden").is_some()
-            || node.get_attribute("aria-hidden") == Some("true")
+            || (!matches!(tag.as_str(), "a" | "img" | "svg" | "figure" | "picture")
+                && node.get_attribute("aria-hidden") == Some("true"))
             || is_unhydrated_template
             || has_hidden_utility_class
             || is_css_toggle_checkbox
@@ -990,9 +1182,13 @@ fn compute_node_style_recursive(
         }
         if let Some(parent_id) = node.parent {
             if let Ok(parent_node) = tree.get(parent_id) {
+                let is_rustdoc_decl_toggle = parent_node
+                    .get_attribute("class")
+                    .is_some_and(|c| c.split_whitespace().any(|t| t == "type-contents-toggle"));
                 if parent_node.kind == NodeKind::Element
                     && parent_node.tag_name.eq_ignore_ascii_case("details")
                     && parent_node.get_attribute("open").is_none()
+                    && !is_rustdoc_decl_toggle
                     && tag != "summary"
                 {
                     style.display = Display::None;
@@ -1028,7 +1224,7 @@ fn compute_node_style_recursive(
         let mut matched = Vec::new();
         for rule_idx in candidate_indices {
             let rule = &index.rules[rule_idx];
-            if DocumentQueries::matches(tree, node_id, &rule.selector).unwrap_or(false) {
+            if DocumentQueries::matches_parsed(tree, node_id, &rule.parsed).unwrap_or(false) {
                 for decl in &rule.declarations {
                     matched.push((rule.specificity, rule.order, decl, &rule.layer_order));
                 }
@@ -1037,47 +1233,98 @@ fn compute_node_style_recursive(
         matched.sort_by(|a, b| {
             a.2.2
                 .cmp(&b.2.2)
-                .then_with(|| {
-                    if a.2.2 { b.3.cmp(a.3) } else { a.3.cmp(b.3) }
-                })
+                .then_with(|| if a.2.2 { b.3.cmp(a.3) } else { a.3.cmp(b.3) })
                 .then_with(|| a.0.cmp(&b.0))
                 .then_with(|| a.1.cmp(&b.1))
         });
 
+        let inline_css = node.get_attribute("style");
+        let inline_decls = inline_css.map(parse_declarations);
         let mut important_props = std::collections::BTreeSet::new();
+
+        // Pass 1: cascade custom properties (--*) across stylesheet rules and inline styles
+        // so higher-specificity or inline variable overrides are finalized before var() consumers run.
+        let mut final_custom_props: BTreeMap<&str, &str> = BTreeMap::new();
+        for (_, _, (prop, val, important), _) in &matched {
+            if prop.starts_with("--") {
+                if *important {
+                    important_props.insert(prop.clone());
+                }
+                final_custom_props.insert(prop.as_str(), val.trim());
+            }
+        }
+        if let Some(ref decls) = inline_decls {
+            for (prop, val, important) in decls {
+                if prop.starts_with("--") && (*important || !important_props.contains(prop)) {
+                    final_custom_props.insert(prop.as_str(), val.trim());
+                }
+            }
+        }
+        for (prop, val) in final_custom_props {
+            style.properties.insert(prop.to_owned(), val.to_owned());
+        }
+
+        // Pass 2: cascade ordinary properties using the finalized custom-property map.
         for (_, _, (prop, val, important), _) in matched {
+            if prop.starts_with("--") {
+                continue;
+            }
             if *important {
                 important_props.insert(prop.clone());
             }
-            apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
+            apply_declaration_with_viewport(
+                &mut style,
+                parent_style,
+                prop,
+                val,
+                viewport_w,
+                viewport_h,
+            );
         }
 
         if node.get_attribute("hidden").is_some()
-            || node.get_attribute("aria-hidden") == Some("true")
+            || (!matches!(tag.as_str(), "a" | "img" | "svg" | "figure" | "picture")
+                && node.get_attribute("aria-hidden") == Some("true"))
             || has_hidden_utility_class
             || (tag == "dialog" && node.get_attribute("open").is_none())
         {
             style.display = Display::None;
-            style.properties.insert("display".to_owned(), "none".to_owned());
+            style
+                .properties
+                .insert("display".to_owned(), "none".to_owned());
         }
 
         // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
-        if let Some(inline_css) = node.get_attribute("style") {
-            let inline_decls = parse_declarations(inline_css);
+        if let (Some(inline_css), Some(inline_decls)) = (inline_css, inline_decls) {
             for (prop, val, important) in &inline_decls {
-                if *important || !important_props.contains(prop) {
-                    apply_declaration_with_viewport(&mut style, parent_style, prop, val, viewport_w, viewport_h);
+                if !prop.starts_with("--") && (*important || !important_props.contains(prop)) {
+                    apply_declaration_with_viewport(
+                        &mut style,
+                        parent_style,
+                        prop,
+                        val,
+                        viewport_w,
+                        viewport_h,
+                    );
                 }
             }
             let ic_lower = inline_css.to_ascii_lowercase();
-            let cls_lower = node.get_attribute("class").unwrap_or("").to_ascii_lowercase();
+            let cls_lower = node
+                .get_attribute("class")
+                .unwrap_or("")
+                .to_ascii_lowercase();
             let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
-            let is_overlay_or_menu = ["submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer", "loader"]
-                .iter()
-                .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
+            let is_overlay_or_menu = [
+                "submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer",
+                "loader",
+            ]
+            .iter()
+            .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
             if style.opacity == 0.0
                 && !is_overlay_or_menu
-                && (ic_lower.contains("transform") || ic_lower.contains("transition") || !cls_lower.contains("h-0"))
+                && (ic_lower.contains("transform")
+                    || ic_lower.contains("transition")
+                    || !cls_lower.contains("h-0"))
                 && !ic_lower.contains("height:0")
                 && !ic_lower.contains("height: 0")
                 && !ic_lower.contains("pointer-events:none")
@@ -1086,18 +1333,55 @@ fn compute_node_style_recursive(
                 style.opacity = 1.0;
             }
         }
+        if style.opacity == 0.0 {
+            let cls_lower = node
+                .get_attribute("class")
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
+            let is_page_root = matches!(tag.as_str(), "html" | "body" | "main" | "article")
+                || matches!(id_lower.as_str(), "root" | "__next" | "app" | "fusion-app");
+            let is_overlay_or_menu = [
+                "submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer",
+                "loader", "skeleton", "spinner",
+            ]
+            .iter()
+            .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
+            let has_pointer_events_none = style
+                .properties
+                .get("pointer-events")
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("none"));
+            if is_page_root || (!is_overlay_or_menu && cls_lower.contains("lazyload")) {
+                style.opacity = 1.0;
+                style
+                    .properties
+                    .insert("opacity".to_owned(), "1".to_owned());
+            } else if is_overlay_or_menu
+                || (has_pointer_events_none
+                    && matches!(style.position, Position::Absolute | Position::Fixed))
+            {
+                style.display = Display::None;
+                style
+                    .properties
+                    .insert("display".to_owned(), "none".to_owned());
+            }
+        }
 
         // Width/height HTML attributes fallback for img/svg/canvas/input
         if style.width.is_none() && style.width_pct.is_none() {
             if let Some(w_attr) = node.get_attribute("width") {
-                if let Some(px) = parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h) {
+                if let Some(px) =
+                    parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h)
+                {
                     style.width = Some(px);
                 }
             }
         }
         if style.height.is_none() && style.height_pct.is_none() {
             if let Some(h_attr) = node.get_attribute("height") {
-                if let Some(px) = parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h) {
+                if let Some(px) =
+                    parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h)
+                {
                     style.height = Some(px);
                 }
             }
@@ -1128,26 +1412,86 @@ fn compute_node_style_recursive(
                             | "os-android"
                             | "currentMode"
                             | "vp-navbar-dropdown-title-mobile"
+                            | "material-icons"
+                            | "material-icons-outlined"
+                            | "material-icons-round"
+                            | "material-symbols-outlined"
+                            | "material-symbols-rounded"
+                            | "material-symbols-sharp"
+                            | "sidenav-trigger"
+                            | "nav-trigger"
                     )
                 })
             });
-        if is_suppressed_banner_or_popup || parent_style.is_some_and(|p| p.display == Display::None) {
+        if is_suppressed_banner_or_popup || parent_style.is_some_and(|p| p.display == Display::None)
+        {
             style.display = Display::None;
-            style.properties.insert("display".to_owned(), "none".to_owned());
+            style
+                .properties
+                .insert("display".to_owned(), "none".to_owned());
         }
+        (style, false)
+    }
+}
 
-        let style_clone = style.clone();
+fn compute_node_style_recursive(
+    tree: &DocumentTree,
+    node_id: NodeId,
+    parent_style: Option<&ComputedStyle>,
+    index: &StylesheetIndex,
+    viewport_w: f32,
+    viewport_h: f32,
+    out: &mut BTreeMap<NodeId, ComputedStyle>,
+) {
+    let Ok(node) = tree.get(node_id) else {
+        return;
+    };
+
+    if node.kind == NodeKind::Element {
+        let (style, skip_children) = compute_single_element_style(
+            tree,
+            node_id,
+            node,
+            parent_style,
+            index,
+            viewport_w,
+            viewport_h,
+        );
+        if skip_children {
+            out.insert(node_id, style);
+            return;
+        }
+        for &child in &node.children {
+            compute_node_style_recursive(
+                tree,
+                child,
+                Some(&style),
+                index,
+                viewport_w,
+                viewport_h,
+                out,
+            );
+        }
         out.insert(node_id, style);
-
-        let children = node.children.clone();
-        for child in children {
-            compute_node_style_recursive(tree, child, Some(&style_clone), index, viewport_w, viewport_h, out);
-        }
     } else {
-        let inherited = parent_style.cloned().unwrap_or_default();
-        let children = node.children.clone();
-        for child in children {
-            compute_node_style_recursive(tree, child, Some(&inherited), index, viewport_w, viewport_h, out);
+        let default_style;
+        let inherited = match parent_style {
+            Some(p) => p,
+            None => {
+                default_style = ComputedStyle::default();
+                &default_style
+            }
+        };
+        for &child in &node.children {
+            compute_node_style_recursive(
+                tree,
+                child,
+                Some(inherited),
+                index,
+                viewport_w,
+                viewport_h,
+                out,
+            );
         }
     }
 }
@@ -1162,13 +1506,13 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
     }
 
     style.display = match tag {
-        "head" | "script" | "style" | "template" | "meta" | "link" | "title" | "noscript" => {
-            Display::None
-        }
-        "span" | "a" | "strong" | "em" | "b" | "i" | "code" | "label" | "small" | "sub"
-        | "sup" | "abbr" | "acronym" | "cite" | "dfn" | "kbd" | "mark" | "q" | "s" | "samp"
-        | "time" | "tt" | "u" | "var" | "del" | "ins" | "big" | "font" | "bdi" | "bdo"
-        | "wbr" | "ruby" | "rt" | "rp" => Display::Inline,
+        "head" | "script" | "style" | "template" | "meta" | "link" | "title" | "noscript"
+        | "defs" | "clippath" | "mask" | "pattern" | "lineargradient" | "radialgradient"
+        | "symbol" | "marker" | "filter" | "metadata" | "desc" => Display::None,
+        "span" | "a" | "strong" | "em" | "b" | "i" | "code" | "label" | "small" | "sub" | "sup"
+        | "abbr" | "acronym" | "cite" | "dfn" | "kbd" | "mark" | "q" | "s" | "samp" | "time"
+        | "tt" | "u" | "var" | "del" | "ins" | "big" | "font" | "bdi" | "bdo" | "wbr" | "ruby"
+        | "rt" | "rp" => Display::Inline,
         "button" | "input" | "select" | "textarea" | "img" => Display::InlineBlock,
         "table" => Display::Table,
         "tr" => Display::TableRow,
@@ -1217,6 +1561,20 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
 }
 
 pub fn resolve_css_variables(input: &str, props: &BTreeMap<String, String>) -> String {
+    resolve_css_variables_with_lookup(input, |name| props.get(name).map(String::as_str))
+}
+
+pub(crate) fn resolve_css_variables_with_custom(
+    input: &str,
+    props: &crate::properties::CustomProperties,
+) -> String {
+    resolve_css_variables_with_lookup(input, |name| props.get(name).map(String::as_str))
+}
+
+fn resolve_css_variables_with_lookup<'a>(
+    input: &str,
+    mut lookup: impl FnMut(&str) -> Option<&'a str>,
+) -> String {
     let mut current = input.trim().to_owned();
     for _ in 0..8 {
         let Some(start) = current.find("var(") else {
@@ -1244,11 +1602,7 @@ pub fn resolve_css_variables(input: &str, props: &BTreeMap<String, String>) -> S
             Some((n, fb)) => (n.trim(), Some(fb.trim())),
             None => (inner.trim(), None),
         };
-        let replacement = props
-            .get(var_name)
-            .map(String::as_str)
-            .or(fallback)
-            .unwrap_or("");
+        let replacement = lookup(var_name).or(fallback).unwrap_or("");
         current = format!(
             "{}{}{}",
             &current[..start],
@@ -1310,7 +1664,7 @@ fn apply_declaration_with_viewport(
             .insert(prop.to_owned(), raw_val.trim().to_owned());
         return;
     }
-    let resolved = resolve_css_variables(raw_val, style.properties.custom());
+    let resolved = resolve_css_variables_with_custom(raw_val, style.properties.custom());
     let val = resolved.trim();
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {
@@ -1338,7 +1692,12 @@ fn apply_declaration_with_viewport(
             if let Some(declarations) = crate::parse_flex_declarations(prop, val) {
                 for (name, value) in declarations {
                     apply_declaration_with_viewport(
-                        style, parent_style, name, &value, viewport_w, viewport_h,
+                        style,
+                        parent_style,
+                        name,
+                        &value,
+                        viewport_w,
+                        viewport_h,
                     );
                 }
             }
@@ -1360,11 +1719,19 @@ fn apply_declaration_with_viewport(
         "outline" => {
             let lower = val.to_ascii_lowercase();
             if lower == "none" || lower == "0" {
-                style.properties.insert("outline-width".to_owned(), "0px".to_owned());
-                style.properties.insert("outline-style".to_owned(), "none".to_owned());
+                style
+                    .properties
+                    .insert("outline-width".to_owned(), "0px".to_owned());
+                style
+                    .properties
+                    .insert("outline-style".to_owned(), "none".to_owned());
             } else if let Some((w, col)) = parse_border_shorthand(val, style.font_size) {
-                style.properties.insert("outline-width".to_owned(), format!("{w}px"));
-                style.properties.insert("outline-style".to_owned(), "solid".to_owned());
+                style
+                    .properties
+                    .insert("outline-width".to_owned(), format!("{w}px"));
+                style
+                    .properties
+                    .insert("outline-style".to_owned(), "solid".to_owned());
                 if let Some(c) = col {
                     style.properties.insert("outline-color".to_owned(), c);
                 }
@@ -1427,14 +1794,16 @@ fn apply_declaration_with_viewport(
             if val.trim().eq_ignore_ascii_case("none") {
                 style.max_width = None;
             } else {
-                style.max_width = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
+                style.max_width =
+                    parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
             }
         }
         "max-height" => {
             if val.trim().eq_ignore_ascii_case("none") {
                 style.max_height = None;
             } else {
-                style.max_height = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
+                style.max_height =
+                    parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h);
             }
         }
         "top" => style.top = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h),
@@ -1449,15 +1818,21 @@ fn apply_declaration_with_viewport(
         }
         "color" => {
             if val.eq_ignore_ascii_case("inherit") || val.eq_ignore_ascii_case("currentcolor") {
-                style.color = parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone());
+                style.color =
+                    parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone());
             } else {
                 style.color = normalize_css_color(val);
             }
-            style.properties.insert("color".to_owned(), style.color.clone());
+            style
+                .properties
+                .insert("color".to_owned(), style.color.clone());
         }
         "background" | "background-color" => {
             style.background_color = normalize_css_color(val);
-            style.properties.insert("background-color".to_owned(), style.background_color.clone());
+            style.properties.insert(
+                "background-color".to_owned(),
+                style.background_color.clone(),
+            );
         }
         "opacity" => {
             if let Ok(op) = val.trim().parse::<f32>() {
@@ -1728,18 +2103,31 @@ pub fn parse_px_with_viewport(
     }
     for suffix in ["dvh", "svh", "lvh", "vh"] {
         if let Some(num) = s.strip_suffix(suffix) {
-            return num.trim().parse::<f32>().ok().map(|v| v * (viewport_h / 100.0));
+            return num
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .map(|v| v * (viewport_h / 100.0));
         }
     }
     for suffix in ["dvw", "svw", "lvw", "vw"] {
         if let Some(num) = s.strip_suffix(suffix) {
-            return num.trim().parse::<f32>().ok().map(|v| v * (viewport_w / 100.0));
+            return num
+                .trim()
+                .parse::<f32>()
+                .ok()
+                .map(|v| v * (viewport_w / 100.0));
         }
     }
     s.parse::<f32>().ok()
 }
 
-fn eval_simple_math_expr(expr: &str, font_size: f32, viewport_w: f32, viewport_h: f32) -> Option<f32> {
+fn eval_simple_math_expr(
+    expr: &str,
+    font_size: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> Option<f32> {
     if let Some((lhs, rhs)) = expr.split_once(" + ") {
         return Some(
             parse_px_with_viewport(lhs, font_size, viewport_w, viewport_h)?

@@ -46,6 +46,67 @@ pub struct LayoutTree {
     untranslated_boxes: BTreeMap<NodeId, Rect>,
 }
 
+fn resolve_padding_pct_factor(raw: &str) -> Option<f32> {
+    let s = raw.trim().to_ascii_lowercase();
+    if let Some(num) = s.strip_suffix('%') {
+        if let Ok(v) = num.trim().parse::<f32>() {
+            return Some((v / 100.0).max(0.0));
+        }
+    }
+    if let Some(inner) = s.strip_prefix("calc(").and_then(|r| r.strip_suffix(')')) {
+        let clean = inner.replace(' ', "");
+        if let Some(ratio_str) = clean
+            .strip_suffix("*100%")
+            .or_else(|| clean.strip_prefix("100%*"))
+        {
+            if let Some((num_s, den_s)) = ratio_str.split_once('/')
+                && let (Ok(n), Ok(d)) = (
+                    num_s.trim_matches(|c| c == '(' || c == ')').parse::<f32>(),
+                    den_s.trim_matches(|c| c == '(' || c == ')').parse::<f32>(),
+                )
+                && d.abs() > f32::EPSILON
+            {
+                return Some((n / d).max(0.0));
+            }
+        }
+    }
+    None
+}
+
+fn clamp_subtree_to_rect(
+    tree: &DocumentTree,
+    node_id: NodeId,
+    bounds: Rect,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    boxes: &mut BTreeMap<NodeId, Rect>,
+) {
+    if let Ok(node) = tree.get(node_id) {
+        for &child in &node.children {
+            if styles
+                .get(&child)
+                .is_some_and(|cs| cs.position == Position::Fixed)
+            {
+                continue;
+            }
+            if let Some(r) = boxes.get_mut(&child)
+                && (r.width > 0.0 || r.height > 0.0)
+            {
+                let x1 = r.x.clamp(bounds.x, bounds.right());
+                let y1 = r.y.clamp(bounds.y, bounds.bottom());
+                let x2 = r.right().clamp(bounds.x, bounds.right());
+                let y2 = r.bottom().clamp(bounds.y, bounds.bottom());
+                *r = Rect {
+                    x: x1,
+                    y: y1,
+                    width: (x2 - x1).max(0.0),
+                    height: (y2 - y1).max(0.0),
+                };
+            }
+            clamp_subtree_to_rect(tree, child, bounds, styles, boxes);
+        }
+    }
+}
+
 fn shift_subtree(
     tree: &DocumentTree,
     node_id: NodeId,
@@ -403,7 +464,8 @@ fn layout_node(
             while let Some(pid) = cur_parent {
                 if let Some(ps) = styles.get(&pid) {
                     if let Some(ws) = ps.properties.get("white-space") {
-                        is_nowrap = ws.trim().eq_ignore_ascii_case("nowrap") || ws.trim().eq_ignore_ascii_case("pre");
+                        is_nowrap = ws.trim().eq_ignore_ascii_case("nowrap")
+                            || ws.trim().eq_ignore_ascii_case("pre");
                         break;
                     }
                 }
@@ -431,7 +493,17 @@ fn layout_node(
         }
         NodeKind::Element => {
             let style = styles.get(&node_id).cloned().unwrap_or_default();
-            if style.display == Display::None {
+            let has_zero_scale = style.properties.get("transform").is_some_and(|raw| {
+                let lower = raw.to_ascii_lowercase().replace(' ', "");
+                lower.contains("scale(0)")
+                    || lower.contains("scalex(0)")
+                    || lower.contains("scaley(0)")
+                    || lower.contains("scale(0,")
+                    || lower.contains("scale(1,0)")
+                    || lower.contains("scale3d(0,")
+                    || lower.contains("scale3d(1,0,")
+            });
+            if style.display == Display::None || style.opacity <= 0.0 || has_zero_scale {
                 let r = Rect::default();
                 boxes.insert(node_id, r);
                 return r;
@@ -442,11 +514,28 @@ fn layout_node(
             let intrinsic_text_len = direct_or_control_text_len(tree, node_id) as f32;
             let intrinsic_content_w = (intrinsic_text_len * 8.0).max(style.min_width);
 
-            let right_offset = style
-                .properties
-                .get("right")
-                .and_then(|v| v.trim().strip_suffix("px").or(Some(v.trim())))
-                .and_then(|v| v.trim().parse::<f32>().ok());
+            let left_offset = style.left.or_else(|| {
+                style
+                    .properties
+                    .get("left")
+                    .and_then(|v| v.trim().strip_suffix('%'))
+                    .and_then(|v| v.trim().parse::<f32>().ok())
+                    .map(|pct| available_width * (pct / 100.0))
+            });
+            let right_offset = style.properties.get("right").and_then(|v| {
+                let t = v.trim();
+                if let Some(pct_str) = t.strip_suffix('%') {
+                    pct_str
+                        .trim()
+                        .parse::<f32>()
+                        .ok()
+                        .map(|pct| available_width * (pct / 100.0))
+                } else {
+                    t.strip_suffix("px")
+                        .or(Some(t))
+                        .and_then(|s| s.trim().parse::<f32>().ok())
+                }
+            });
             let explicit_w = resolved_width
                 .or(style.width)
                 .or_else(|| style.width_pct.map(|pct| available_width * (pct / 100.0)))
@@ -455,11 +544,11 @@ fn layout_node(
                         return None;
                     }
                     let available = (available_width
-                        - style.left.unwrap_or(0.0)
+                        - left_offset.unwrap_or(0.0)
                         - right_offset.unwrap_or(0.0)
                         - style.margin.horizontal())
                     .max(0.0);
-                    Some(if style.left.is_some() && right_offset.is_some() {
+                    Some(if left_offset.is_some() && right_offset.is_some() {
                         available
                     } else {
                         intrinsic
@@ -470,9 +559,21 @@ fn layout_node(
                     })
                 });
 
+            let has_in_flow_block_child = style.display == Display::Inline
+                && node.children.iter().any(|&cid| {
+                    styles.get(&cid).is_some_and(|cs| {
+                        !matches!(cs.position, Position::Absolute | Position::Fixed)
+                            && matches!(
+                                cs.display,
+                                Display::Block | Display::Flex | Display::Grid | Display::Table
+                            )
+                    })
+                });
             let mut content_avail_w = explicit_w
                 .unwrap_or_else(|| match style.display {
-                    Display::Inline | Display::InlineBlock | Display::TableCell => {
+                    Display::Inline | Display::InlineBlock | Display::TableCell
+                        if !has_in_flow_block_child =>
+                    {
                         intrinsic_content_w.max(style.padding.horizontal() + 16.0)
                     }
                     _ => (available_width - style.margin.horizontal()).max(style.min_width),
@@ -499,7 +600,7 @@ fn layout_node(
 
             let box_x = match style.position {
                 Position::Absolute => {
-                    if let Some(l) = style.left {
+                    if let Some(l) = left_offset {
                         origin_x + l
                     } else if let Some(r) = right_offset {
                         origin_x + available_width - content_avail_w - r
@@ -508,7 +609,7 @@ fn layout_node(
                     }
                 }
                 Position::Fixed => {
-                    if let Some(l) = style.left {
+                    if let Some(l) = left_offset {
                         l
                     } else if let Some(r) = right_offset {
                         available_width - content_avail_w - r
@@ -517,7 +618,7 @@ fn layout_node(
                     }
                 }
                 Position::Relative => {
-                    origin_x + rtl_overflow_shift + style.margin.left + style.left.unwrap_or(0.0)
+                    origin_x + rtl_overflow_shift + style.margin.left + left_offset.unwrap_or(0.0)
                 }
                 _ => origin_x + rtl_overflow_shift + style.margin.left,
             };
@@ -528,8 +629,20 @@ fn layout_node(
                 _ => origin_y + style.margin.top,
             };
 
+            let pad_top = style
+                .properties
+                .get("padding-top")
+                .and_then(|v| resolve_padding_pct_factor(v))
+                .map(|f| content_avail_w * f)
+                .unwrap_or(style.padding.top);
+            let pad_bottom = style
+                .properties
+                .get("padding-bottom")
+                .and_then(|v| resolve_padding_pct_factor(v))
+                .map(|f| content_avail_w * f)
+                .unwrap_or(style.padding.bottom);
             let inner_x = box_x + style.padding.left + style.border.left;
-            let inner_y = box_y + style.padding.top + style.border.top;
+            let inner_y = box_y + pad_top + style.border.top;
             let inner_avail_w =
                 (content_avail_w - style.padding.horizontal() - style.border.horizontal()).max(0.0);
 
@@ -695,10 +808,31 @@ fn layout_node(
                     }
                 }
             } else if style.display == Display::Grid {
-                let cols = style.grid_columns.max(1);
+                let in_flow_children = node
+                    .children
+                    .iter()
+                    .filter(|&&child| {
+                        tree.get(child)
+                            .ok()
+                            .is_some_and(|n| n.kind == NodeKind::Element)
+                            && styles.get(&child).is_none_or(|s| {
+                                s.display != Display::None
+                                    && s.opacity > 0.0
+                                    && !matches!(s.position, Position::Absolute | Position::Fixed)
+                            })
+                    })
+                    .count();
+                let cols = if style.grid_columns >= 6
+                    && in_flow_children > 0
+                    && in_flow_children < style.grid_columns
+                {
+                    in_flow_children
+                } else {
+                    style.grid_columns.max(1)
+                };
                 let total_gap = style.column_gap * ((cols.saturating_sub(1)) as f32);
                 let col_w = ((inner_avail_w - total_gap) / (cols as f32)).max(32.0);
-                let cell_avail_w = if cols >= 3 { col_w.max(200.0) } else { col_w };
+                let cell_avail_w = col_w;
                 let mut col_idx = 0usize;
                 let mut row_y = inner_y;
                 let mut row_h = 0.0f32;
@@ -711,12 +845,18 @@ fn layout_node(
                         continue;
                     }
                     let cs_opt = styles.get(&child);
-                    if cs_opt.is_some_and(|s| s.display == Display::None) {
+                    if cs_opt.is_some_and(|s| s.display == Display::None || s.opacity <= 0.0) {
                         boxes.insert(child, Rect::default());
                         continue;
                     }
-                    let is_oof = cs_opt.is_some_and(|s| matches!(s.position, Position::Absolute | Position::Fixed));
-                    let cell_x = if is_oof { inner_x } else { inner_x + (col_idx as f32) * (col_w + style.column_gap) };
+                    let is_oof = cs_opt.is_some_and(|s| {
+                        matches!(s.position, Position::Absolute | Position::Fixed)
+                    });
+                    let cell_x = if is_oof {
+                        inner_x
+                    } else {
+                        inner_x + (col_idx as f32) * (col_w + style.column_gap)
+                    };
                     let child_rect = layout_node(
                         tree,
                         child,
@@ -750,16 +890,35 @@ fn layout_node(
                 for &child in &node.children {
                     let child_pos = styles.get(&child).map_or(Position::Static, |s| s.position);
                     let is_out_of_flow = matches!(child_pos, Position::Absolute | Position::Fixed);
-                    let is_inline_like = !is_out_of_flow && match tree.get(child).ok().map(|n| &n.kind) {
-                        Some(NodeKind::Text | NodeKind::CData) => true,
-                        Some(NodeKind::Element) => styles.get(&child).is_some_and(|s| {
-                            matches!(
-                                s.display,
-                                Display::Inline | Display::InlineBlock | Display::TableCell
-                            )
-                        }),
-                        _ => false,
-                    };
+                    let is_inline_like = !is_out_of_flow
+                        && match tree.get(child).ok().map(|n| &n.kind) {
+                            Some(NodeKind::Text | NodeKind::CData) => true,
+                            Some(NodeKind::Element) => styles.get(&child).is_some_and(|s| {
+                                let child_has_block = s.display == Display::Inline
+                                    && tree.get(child).ok().is_some_and(|cn| {
+                                        cn.children.iter().any(|&gc| {
+                                            styles.get(&gc).is_some_and(|gcs| {
+                                                !matches!(
+                                                    gcs.position,
+                                                    Position::Absolute | Position::Fixed
+                                                ) && matches!(
+                                                    gcs.display,
+                                                    Display::Block
+                                                        | Display::Flex
+                                                        | Display::Grid
+                                                        | Display::Table
+                                                )
+                                            })
+                                        })
+                                    });
+                                !child_has_block
+                                    && matches!(
+                                        s.display,
+                                        Display::Inline | Display::InlineBlock | Display::TableCell
+                                    )
+                            }),
+                            _ => false,
+                        };
 
                     if is_inline_like {
                         let r = layout_node(
@@ -775,8 +934,10 @@ fn layout_node(
                             paint_order,
                         );
                         if r.width > 0.0 || r.height > 0.0 {
-                            let child_margin_bottom = styles.get(&child).map_or(0.0, |s| s.margin.bottom);
-                            let child_margin_right = styles.get(&child).map_or(0.0, |s| s.margin.right);
+                            let child_margin_bottom =
+                                styles.get(&child).map_or(0.0, |s| s.margin.bottom);
+                            let child_margin_right =
+                                styles.get(&child).map_or(0.0, |s| s.margin.right);
                             if line_x > inner_x && (line_x - inner_x) + r.width > inner_avail_w {
                                 // Wrap to next line
                                 line_y += line_height.max(20.0);
@@ -795,14 +956,18 @@ fn layout_node(
                                     paint_order,
                                 );
                                 line_x = wrapped.right() + child_margin_right.max(4.0);
-                                line_height = line_height.max((wrapped.bottom() - line_y) + child_margin_bottom);
+                                line_height = line_height
+                                    .max((wrapped.bottom() - line_y) + child_margin_bottom);
                                 children_max_right = children_max_right.max(wrapped.right());
-                                children_max_bottom = children_max_bottom.max(wrapped.bottom() + child_margin_bottom);
+                                children_max_bottom =
+                                    children_max_bottom.max(wrapped.bottom() + child_margin_bottom);
                             } else {
                                 line_x = r.right() + child_margin_right.max(4.0);
-                                line_height = line_height.max((r.bottom() - line_y) + child_margin_bottom);
+                                line_height =
+                                    line_height.max((r.bottom() - line_y) + child_margin_bottom);
                                 children_max_right = children_max_right.max(r.right());
-                                children_max_bottom = children_max_bottom.max(r.bottom() + child_margin_bottom);
+                                children_max_bottom =
+                                    children_max_bottom.max(r.bottom() + child_margin_bottom);
                             }
                         }
                     } else {
@@ -837,8 +1002,37 @@ fn layout_node(
             }
 
             let (raw_media_w, raw_media_h) = intrinsic_element_media_size(node);
-            let intrinsic_media_w = if style.width_pct.is_some() && matches!(style.position, Position::Absolute | Position::Fixed) { 0.0 } else { raw_media_w };
-            let intrinsic_media_h = if style.height_pct.is_some() && matches!(style.position, Position::Absolute | Position::Fixed) { 0.0 } else { raw_media_h };
+            let mut intrinsic_media_w = if style.width_pct.is_some()
+                && matches!(style.position, Position::Absolute | Position::Fixed)
+            {
+                0.0
+            } else {
+                raw_media_w
+            };
+            let mut intrinsic_media_h = if style.height_pct.is_some()
+                && matches!(style.position, Position::Absolute | Position::Fixed)
+            {
+                0.0
+            } else {
+                raw_media_h
+            };
+            if intrinsic_media_w > 0.0 && intrinsic_media_h > 0.0 {
+                if let Some(ew) = explicit_w
+                    && style.height.is_none()
+                    && style.height_pct.is_none()
+                {
+                    let avail_w =
+                        (ew - style.padding.horizontal() - style.border.horizontal()).max(0.0);
+                    intrinsic_media_h *= avail_w / intrinsic_media_w;
+                } else if let Some(eh) = style.height
+                    && explicit_w.is_none()
+                    && style.width_pct.is_none()
+                {
+                    let avail_h =
+                        (eh - style.padding.vertical() - style.border.vertical()).max(0.0);
+                    intrinsic_media_w *= avail_h / intrinsic_media_h;
+                }
+            }
             let content_h = (children_max_bottom - inner_y).max(intrinsic_media_h).max(
                 if intrinsic_text_len > 0.0 {
                     style.font_size * 1.1
@@ -848,7 +1042,7 @@ fn layout_node(
             );
             let mut total_h = style
                 .height
-                .unwrap_or(content_h + style.padding.vertical() + style.border.vertical())
+                .unwrap_or(content_h + pad_top + pad_bottom + style.border.vertical())
                 .max(style.min_height);
             if let Some(mh) = style.max_height {
                 total_h = total_h.min(mh);
@@ -863,7 +1057,9 @@ fn layout_node(
                         intrinsic_media_w + style.padding.horizontal() + style.border.horizontal()
                     } else {
                         match style.display {
-                            Display::Inline | Display::InlineBlock | Display::TableCell => {
+                            Display::Inline | Display::InlineBlock | Display::TableCell
+                                if !has_in_flow_block_child =>
+                            {
                                 content_w + style.padding.horizontal() + style.border.horizontal()
                             }
                             _ => content_avail_w,
@@ -871,13 +1067,42 @@ fn layout_node(
                     }
                 })
                 .max(style.min_width);
-            if let Some(mw) = style.max_width.filter(|_| resolved_width.is_none()) {
+            let max_w_px = style.max_width.or_else(|| {
+                style
+                    .properties
+                    .get("max-width")
+                    .and_then(|v| v.trim().strip_suffix('%'))
+                    .and_then(|n| n.trim().parse::<f32>().ok())
+                    .map(|pct| {
+                        (available_width - style.margin.horizontal()).max(0.0) * (pct / 100.0)
+                    })
+            });
+            if let Some(mw) = max_w_px.filter(|_| resolved_width.is_none()) {
+                if intrinsic_media_w > 0.0
+                    && intrinsic_media_h > 0.0
+                    && !style
+                        .properties
+                        .get("height")
+                        .is_some_and(|h| !h.trim().eq_ignore_ascii_case("auto"))
+                    && style.height_pct.is_none()
+                    && total_w > mw
+                {
+                    let clamped_media_w =
+                        (mw - style.padding.horizontal() - style.border.horizontal()).max(0.0);
+                    let scaled_h = intrinsic_media_h * (clamped_media_w / intrinsic_media_w);
+                    total_h = (scaled_h + pad_top + pad_bottom + style.border.vertical())
+                        .max(style.min_height);
+                    if let Some(mh) = style.max_height {
+                        total_h = total_h.min(mh);
+                    }
+                }
                 total_w = total_w.min(mw);
             }
 
             // Resolve percentage heights now that the parent height is known.
             // Widths were resolved against the content box during child layout.
             for &child in &node.children {
+                let mut pct_top_dy = 0.0;
                 if let Some(cs) = styles.get(&child) {
                     if cs.display != Display::None {
                         if let Some(cr) = boxes.get_mut(&child) {
@@ -885,20 +1110,36 @@ fn layout_node(
                                 cr.height = total_h * (hp / 100.0);
                             }
                         }
+                        if cs.top.is_none()
+                            && matches!(cs.position, Position::Absolute | Position::Relative)
+                            && let Some(raw_top) = cs.properties.get("top")
+                            && let Some(pct_str) = raw_top.trim().strip_suffix('%')
+                            && let Ok(top_pct) = pct_str.trim().parse::<f32>()
+                        {
+                            pct_top_dy = total_h * (top_pct / 100.0);
+                        }
                     }
+                }
+                if pct_top_dy.abs() > 0.01 {
+                    shift_subtree(tree, child, 0.0, pct_top_dy, styles, boxes, true);
                 }
             }
 
             // If this is a flex column container with explicit height, distribute remaining height to flex-grow children
             if style.display == Display::Flex && style.flex_direction == FlexDirection::Column {
                 let used_h = (children_max_bottom - inner_y).max(0.0);
-                let avail_inner_h = (total_h - style.padding.vertical() - style.border.vertical()).max(0.0);
+                let avail_inner_h =
+                    (total_h - style.padding.vertical() - style.border.vertical()).max(0.0);
                 if avail_inner_h > used_h {
                     let extra_h = avail_inner_h - used_h;
                     let mut grew = false;
                     for &child in &node.children {
-                        let Some(cs) = styles.get(&child) else { continue; };
-                        if cs.display == Display::None || matches!(cs.position, Position::Absolute | Position::Fixed) {
+                        let Some(cs) = styles.get(&child) else {
+                            continue;
+                        };
+                        if cs.display == Display::None
+                            || matches!(cs.position, Position::Absolute | Position::Fixed)
+                        {
                             continue;
                         }
                         if grew {
@@ -941,6 +1182,17 @@ fn layout_node(
                 width: total_w,
                 height: total_h,
             };
+            let clips_box = !matches!(node.tag_name.to_ascii_lowercase().as_str(), "html" | "body")
+                && ["overflow", "overflow-x", "overflow-y"].iter().any(|k| {
+                    style.properties.get(*k).is_some_and(|v| {
+                        v.split_whitespace().any(|tok| {
+                            tok.eq_ignore_ascii_case("hidden") || tok.eq_ignore_ascii_case("clip")
+                        })
+                    })
+                });
+            if node.tag_name.eq_ignore_ascii_case("svg") || clips_box {
+                clamp_subtree_to_rect(tree, node_id, rect, styles, boxes);
+            }
             boxes.insert(node_id, rect);
             rect
         }

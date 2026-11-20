@@ -16,7 +16,9 @@ pub fn decode_html_entities(input: &str, in_attribute: bool) -> String {
             out.push(ch);
             rest = &rest[1 + len..];
         } else if let Some(((first, second), len)) = decode_named(rest, in_attribute) {
-            out.push(char::from_u32(first).unwrap());
+            if !matches!(&rest[..len], "lrm;" | "rlm;") {
+                out.push(char::from_u32(first).unwrap());
+            }
             if second != 0 {
                 out.push(char::from_u32(second).unwrap());
             }

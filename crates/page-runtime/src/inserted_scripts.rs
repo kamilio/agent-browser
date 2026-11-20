@@ -129,7 +129,7 @@ impl DomState {
             if matches!(request.state, State::Waiting)
                 && let Some((url, headers)) = request.prepare(self, limit, true)
             {
-                if dependency && self.module_http_requests >= 6
+                if dependency && self.module_http_requests >= 24
                     || crate::is_non_essential_tracker_script(&request.url)
                 {
                     return Err(NetError::InvalidUrl(

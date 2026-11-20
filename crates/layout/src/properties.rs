@@ -1,12 +1,64 @@
-use std::collections::{BTreeMap, btree_map};
+use std::collections::BTreeMap;
 use std::sync::Arc;
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CustomProperties {
+    parent: Option<Arc<CustomProperties>>,
+    local: BTreeMap<String, String>,
+}
+
+impl CustomProperties {
+    pub(crate) fn get(&self, name: &str) -> Option<&String> {
+        let mut cur = Some(self);
+        while let Some(node) = cur {
+            if let Some(val) = node.local.get(name) {
+                return Some(val);
+            }
+            cur = node.parent.as_deref();
+        }
+        None
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        let mut cur = Some(self);
+        while let Some(node) = cur {
+            if !node.local.is_empty() {
+                return false;
+            }
+            cur = node.parent.as_deref();
+        }
+        true
+    }
+
+    pub(crate) fn flatten(&self) -> BTreeMap<String, String> {
+        let mut chain = Vec::new();
+        let mut cur = Some(self);
+        while let Some(node) = cur {
+            chain.push(&node.local);
+            cur = node.parent.as_deref();
+        }
+        let mut merged = BTreeMap::new();
+        for map in chain.into_iter().rev() {
+            for (k, v) in map {
+                merged.insert(k.clone(), v.clone());
+            }
+        }
+        merged
+    }
+}
+
+impl PartialEq for CustomProperties {
+    fn eq(&self, other: &Self) -> bool {
+        self.flatten() == other.flatten()
+    }
+}
 
 /// Ordinary declarations belong to one element. Custom properties inherit as
 /// a shared map and are copied only when that element changes a custom value.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StyleProperties {
     ordinary: BTreeMap<String, String>,
-    custom: Arc<BTreeMap<String, String>>,
+    custom: Arc<CustomProperties>,
 }
 
 impl StyleProperties {
@@ -25,32 +77,39 @@ impl StyleProperties {
     pub fn insert(&mut self, name: String, value: String) -> Option<String> {
         if name.starts_with("--") {
             // Repeated declarations need not copy the inherited map.
-            if self.custom.get(&name) == Some(&value) {
-                return Some(value);
+            let prev = self.custom.get(&name).cloned();
+            if prev.as_ref() == Some(&value) {
+                return prev;
             }
-            Arc::make_mut(&mut self.custom).insert(name, value)
+            if let Some(inner) = Arc::get_mut(&mut self.custom) {
+                inner.local.insert(name, value);
+            } else {
+                let mut local = BTreeMap::new();
+                local.insert(name, value);
+                self.custom = Arc::new(CustomProperties {
+                    parent: Some(self.custom.clone()),
+                    local,
+                });
+            }
+            prev
         } else {
             self.ordinary.insert(name, value)
         }
     }
 
     pub fn len(&self) -> usize {
-        self.ordinary.len() + self.custom.len()
+        self.ordinary.len() + self.custom.flatten().len()
     }
 
     pub fn is_empty(&self) -> bool {
         self.ordinary.is_empty() && self.custom.is_empty()
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = (&String, &String)> {
-        self.into_iter()
-    }
-
     pub(crate) fn ordinary(&self) -> &BTreeMap<String, String> {
         &self.ordinary
     }
 
-    pub(crate) fn custom(&self) -> &BTreeMap<String, String> {
+    pub(crate) fn custom(&self) -> &CustomProperties {
         &self.custom
     }
 
@@ -65,16 +124,6 @@ impl StyleProperties {
             ordinary,
             custom: parent.custom.clone(),
         }
-    }
-}
-
-impl<'a> IntoIterator for &'a StyleProperties {
-    type Item = (&'a String, &'a String);
-    type IntoIter =
-        std::iter::Chain<btree_map::Iter<'a, String, String>, btree_map::Iter<'a, String, String>>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.custom.iter().chain(self.ordinary.iter())
     }
 }
 

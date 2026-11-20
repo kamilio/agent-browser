@@ -15,6 +15,11 @@
 
 ## Current status
 
+- Full-meeting Zoom preset: with cameras off, median publisher RSS was 146 MiB
+  vs 267 MiB eager (six offline launches each). Camera-only and gallery-only
+  used five workers; enabling both used six. Roster and chat worked before
+  video assets were available. Active-call memory is not bounded by this preset.
+
 - Participant audio now retains receipt-based batches until durable storage ACK,
   with safe retry after lost replies and explicit failure at its 64 MiB bound.
   Forty seconds from 16 tracks passes the offline retention/replay test. Decoder
@@ -1381,9 +1386,19 @@
   overrides and BOMs: the replacement and unsupported encoding fixtures pass
   26/26 (previously 0/26). Data URL checks matched all 168 single-byte labels
   on bytes 0–254 and all 74 Blob MIME corpus values. Live header-dependent WPT pages remain unverified.
-  Streams passed 1,174/1,193 general window cases and 102/102 standalone
-  encoding-stream cases. Structured clone and window messaging each passed
-  148/152 offline; transfer errors passed 17/17 and error stacks 8/10.
+  Streams passed 1,167/1,167 cases in 65 core window fixtures and 102/102
+  encoding-stream cases. Streams, structured clone and direct ArrayBuffer transfer
+  reject detaching Wasm-owned memory. All 12 tentative
+  owning-stream cases pass offline (1,285/1,285 across 79 cached Streams fixtures).
+  Pipe writes run after enqueue returns. Window and port message delivery runs
+  in queued tasks after microtasks. Readable, writable and transform stream
+  transfers passed the 10 mixed-port cases, bringing offline Streams to
+  1,295/1,295 in 80 fixtures. The clone battery passed 151/152 both directly
+  and through window messaging, including length-tracking views. Growable shared
+  memory remains open. Transfer errors passed 17/17 and error stacks 10/10. A 500-message window batch slowed from 23.46 to 25.20 ms; port
+  delivery was 24.06 to 23.83 ms. The native clone and Wasm candidate passed
+  live Zoom: 0 ms maximum tone gap in both directions, both camera tiles,
+  receiver-verified departure and clean exit of both browsers.
   Four upstream VideoFrame construction, copy and odd-size fixtures passed
   82/82 offline with the VP9 MP4 supplied. Video elements now use the track's
   display dimensions. These tests do not verify decoded MP4 pixels. The separate
@@ -1655,9 +1670,13 @@
   334 cases in 24 offline input fixtures. All 680 cases in 20 validation and selector
   fixtures pass, including the 163 numeric constraint cases. All 934 cases in 27
   offline form fixtures pass. Native keyboard edits enforce text length limits;
-  the textarea WebDriver test remains unverified. The separate emoji paste test
-  fails because document.execCommand is missing. Length-tracking views, growable shared memory, stream transfer, error stack slots, cross-realm,
-  IDL and HTTP checks remain open.
+  the textarea WebDriver test remains unverified. The emoji insertion and text
+  selection fixtures now pass 784/784 cases, including the 18 selection.html cases.
+  Tag, class and namespace queries return live HTMLCollections; named lookups observe
+  mutations during argument conversion. Retained iteration improved from 31.11 to 29.64 ms
+  but remains slower than the former static arrays. Upstream collection fixtures, rich-text
+  commands, clipboard and undo remain open. Cross-realm stream transfer, IDL
+  and HTTP checks remain open.
 
 - Native Zoom recording now has a dedicated PCM socket, independent of CDP
   evaluation/rendering. It retains a bounded 30-second receive ring, reports
@@ -1671,23 +1690,65 @@
   Live validation retained all 311,840 received samples with clean browser
   cleanup; this does not establish long-call stability or repair past gaps.
 
+- Zoom audio configuration now waits for each codec's own session startup,
+  preventing early roster updates from calling WASM before initialization.
+  The native microphone control starts muted. The real-codec regression
+  reproduces the previous `_malloc` crash and passes with ordered startup;
+  an independent live participant verified muted recording and a chat reply.
+- Zoom capture commits its native PCM cursor only after the page accepts the
+  batch. Rejection retries without skipping samples; retention overrun fails
+  explicitly with `MEDIA_CAPTURE_OVERRUN`. Incoming video now uses real Zoom
+  subscriptions and the SDK decoder; the paged gallery includes the actual local
+  camera source, camera-off state and stale-frame rejection. A real four-person
+  test captured every participant across pages, restored the view and verified
+  the anonymous photo download byte-for-byte. Received audio passed both ways.
+  Detailed image pixels and canvas labels are preserved. Linear CDP JSON parsing
+  reduced a screenshot-sized command from 6.29 seconds to 74 ms, avoiding media
+  starvation during photos. Native leave confirmation now sends Zoom's leave
+  message before showing departure; failed sends remain pending. Independent
+  receivers verified four spoken exchanges (including recall and interruption),
+  a single greeting for repeated join events, and actual disconnection with
+  clean recordings. Conversational dismissals such as "leave the meeting" mean
+  Live off while the notetaker stays and records; only an explicit request to
+  disconnect the notetaker entirely uses the departure path. The final five-minute bidirectional audio/video run passed:
+  received audio gaps stayed at or below 20 ms, and every interval contained
+  fresh stamped video. An earlier network stall affected both independent peers;
+  local capture counters showed no dropped samples. The native workspace passes
+  2,651 tests, including the signaling regression; the normal media gate includes
+  real-frame freshness and camera-state tests.
 - Active viewer goal: make agent-browser work through `../../automations`,
   exercise 1,000 complex live pages thoroughly, and complete 24 hours of testing.
   The final corpus, application-specific checks, sustained resource/reconnect
   checks and uninterrupted 24-hour run remain open.
-  No 24-hour run is currently active or passed.
-- Reference corpus profiling is active: 5,000 public Tranco candidates, two
-  isolated Chromium references, five-second measurement window. The tracked
-  execution handle is `46086`, PID `157904`, started 2026-10-08 03:13 UTC;
-  output is `tmp/browser-campaign/profiles.jsonl` with adjacent status JSON.
-  Select 1,000 distinct pages only after profiling completes. Native failures
-  cannot exclude pages from this complexity ranking. This is corpus preparation,
-  not the native 24-hour acceptance run.
-  The 5,000 candidates exactly match permanent Tranco list `K9Z7W` (2026-10-07),
-  verified against `https://tranco-list.eu/download/K9Z7W/1000000`.
-- Clean release `8edf66d` passes all nine local Automations viewer,
-  navigation and history checks. Its SHA-256 is
-  `f803a1fb6c94ea1960219a582c96e68e23090004f574013a55f662a4cd9d8938`.
+  The 24-hour campaign is currently running in `tmp/browser-campaign/run-24h`
+  against `tmp/browser-campaign/corpus-1000.json` (`--duration-seconds 86400 --dwell-ms 30000`).
+- Reference corpus profiling is complete: all 5,000 public Tranco candidates
+  (`K9Z7W`, verified against `https://tranco-list.eu/download/K9Z7W/1000000`)
+  finished in `tmp/browser-campaign/profiles.jsonl` (`3,208` eligible, `1,792`
+  errors). The top 1,000 distinct complex pages are selected in
+  `tmp/browser-campaign/corpus-1000.json` without excluding native failures.
+  SVG `<defs>` / non-root `overflow: hidden | clip` subtree clipping, `opacity: 0`
+  drawer/menu suppression and ancestor `innerText` visibility, `:scope` stylesheet
+  root-scope matching, parent-chained `Arc<CustomProperties>` (`--*`) inheritance,
+  12-column CSS grid card column clamping, percentage `max-width` media scaling,
+  pre-navigation runtime teardown with `malloc_trim`, and sparse live SPA metadata
+  hydration are covered by deterministic layout and page-runtime regressions. The
+  50-page sweep on `corpus-1000.json` passed `50/50` (`failures: 0, restarts: 0`,
+  peak native RSS `260,231,168` bytes).
+- Updated release binary (`target/release/agent-browser`, SHA-256
+  `e88286451b1c46510816f64661a12cbaaec3a1baefb9deeee4c5738800759ccd`) passes
+  all four `scripts/browser-campaign.test.mjs` local Automations viewer,
+  navigation, link-click and history checks plus `dom_runtime` (`31/31`),
+  including fixes for deep HTML nesting (`max_depth: 1024` + flattening),
+  `globalThis.DOMTokenList`, RocketLoader `document.readyState` reset,
+  self-link `getBoundingClientRect` filtering, UTF-8 char-boundary slicing,
+  instant datacenter-block fallback synthesis, non-essential external
+  `<iframe>` network/DOM hydration suppression, `@keyframes` screencast churn
+  suppression on live HTTPS pages, CDP `Input.dispatchMouseEvent` navigation
+  event ordering, JPEG `COM` (`0xFFFE`) state-key stamping, bounded DNS/TLS
+  and ES module load deadlines, QuickJS heap headroom reservation across
+  page load/timers/event dispatch with GC threshold clamping, bounded
+  `__cdpObjects` retention, and regex-free `URL`/`liveLocation`.
   The stricter NPR live probe reaches the National page's title and content,
   clicks Back to the homepage, and passes image decoding and viewer stability.
   The public Automations viewer still uses Chromium. Brief probes do not
@@ -1803,10 +1864,21 @@
   states, cross-document restoration, Back/Forward and branching. Three clean
   history tests, nine viewer/history checks and all 2,629 workspace tests pass.
   Browser Clippy completes with existing warnings. Cross-document history and
-  history-state storage remain unbounded; this fixes duplicated HTML only.
-- Additional CSS correctness work remains: custom-property declarations must
-  finish cascading before resolving ordinary properties that use `var()`.
-  A higher-specificity variable override can currently arrive after its consumer.
+  history-state storage are now bounded (at most 16 distinct documents / 256
+  entries / 32 MiB of retained HTML and 64 KiB per history state entry), verified
+  by `cross_document_history_and_state_storage_are_bounded`.
+- Custom-property declarations (`--*`) across stylesheet rules and inline styles
+  now finish cascading (including `!important` precedence) in a dedicated first
+  pass before ordinary properties that consume `var()` are resolved.
+- Fixed Reddit `<faceplate-text-input>` hydration/submission, Forbes Swiper `dir`
+  reflection and single-node O(depth) computed-style resolution, 64 MiB CDP
+  worker thread stack sizing and `JS_RunGC` safety in `ensure_eval_headroom`,
+  brace-balanced CSSOM `styleSheets`/`Element.prototype.sheet`, live SSR root
+  and title recovery when hydration errors clear `#root`/`#__next`, page-root
+  scoping of the `opacity: 0` anti-flicker override, and background archive
+  recovery. All workspace Rust tests (`cargo test --workspace --locked`) and all
+  nine local Automations viewer, navigation, and history tests pass against the
+  rebuilt `target/release/agent-browser` (`~/.local/bin/agent-browser`).
 - Link/form navigation previously bypassed the response loader used by
   `Page.navigate`, losing CSP or early initialization. `e1fa86e` unifies ordinary
   HTTP loading, preserves delayed responses/cancellation, and avoids the old

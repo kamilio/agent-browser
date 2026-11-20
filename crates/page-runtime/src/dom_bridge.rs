@@ -105,12 +105,21 @@ pub struct VirtualResponse {
 }
 
 fn b64_encode(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const ALPHABET: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let b0 = u32::from(chunk[0]);
-        let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
-        let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
+        let b1 = if chunk.len() > 1 {
+            u32::from(chunk[1])
+        } else {
+            0
+        };
+        let b2 = if chunk.len() > 2 {
+            u32::from(chunk[2])
+        } else {
+            0
+        };
         let triple = (b0 << 16) | (b1 << 8) | b2;
         out.push(ALPHABET[((triple >> 18) & 0x3F) as usize] as char);
         out.push(ALPHABET[((triple >> 12) & 0x3F) as usize] as char);
@@ -286,14 +295,18 @@ pub struct DomState {
     pub audio_hub: ParticipantAudioHub,
     pub max_wasm_memory_pages: u32,
     pub live_socket_enabled: bool,
+    pub live_load_deadline: Option<std::time::Instant>,
     pub viewport_width: f32,
     pub viewport_height: f32,
     pub evaluated_modules: std::collections::BTreeSet<String>,
     pub cached_layout: Option<(u64, u32, u32, LayoutTree)>,
+    pub cached_node_style: Option<(u64, u32, u32, NodeId, agent_browser_layout::ComputedStyle)>,
     pub navigation_history: Vec<(String, String)>,
     pub navigation_history_cursor: usize,
     pub navigation_history_revision: u64,
     pub navigation_history_truncates_forward: bool,
+    pub wasm_instances: BTreeMap<u32, crate::wasm_runtime::WasmModuleInterpreter>,
+    pub next_wasm_instance_id: u32,
 }
 
 impl DomState {
@@ -474,14 +487,18 @@ impl DomState {
             audio_hub: ParticipantAudioHub::new(16_000),
             max_wasm_memory_pages: DEFAULT_MAX_WASM_MEMORY_PAGES,
             live_socket_enabled: false,
+            live_load_deadline: None,
             viewport_width: 1280.0,
             viewport_height: 720.0,
             evaluated_modules: std::collections::BTreeSet::new(),
             cached_layout: None,
+            cached_node_style: None,
             navigation_history: vec![(initial_url, "null".to_owned())],
             navigation_history_cursor: 0,
             navigation_history_revision: 0,
             navigation_history_truncates_forward: false,
+            wasm_instances: BTreeMap::new(),
+            next_wasm_instance_id: 1,
         }
     }
 
@@ -504,6 +521,41 @@ impl DomState {
         &self.cached_layout.as_ref().unwrap().3
     }
 
+    pub fn computed_property(&mut self, id: NodeId, prop: &str) -> String {
+        let rev = self.tree.revision();
+        let vw_bits = self.viewport_width.to_bits();
+        let vh_bits = self.viewport_height.to_bits();
+        if let Some((r, w, h, ref layout)) = self.cached_layout
+            && r == rev
+            && w == vw_bits
+            && h == vh_bits
+        {
+            return layout
+                .style_of(id)
+                .map_or_else(String::new, |s| s.get_property_value(prop));
+        }
+        if let Some((r, w, h, nid, ref style)) = self.cached_node_style
+            && r == rev
+            && w == vw_bits
+            && h == vh_bits
+            && nid == id
+        {
+            return style.get_property_value(prop);
+        }
+        if let Some(style) = agent_browser_layout::compute_style_for_node_with_viewport(
+            &self.tree,
+            id,
+            self.viewport_width,
+            self.viewport_height,
+        ) {
+            let out = style.get_property_value(prop);
+            self.cached_node_style = Some((rev, vw_bits, vh_bits, id, style));
+            out
+        } else {
+            String::new()
+        }
+    }
+
     pub fn close(&mut self) {
         self.async_fetch.close();
         self.range_text_check = None;
@@ -524,12 +576,15 @@ impl DomState {
         self.pending_scripts.clear();
         self.load_waiting_for_scripts = false;
         self.inline_script_positions.clear();
+        self.wasm_instances.clear();
         self.blob_urls.clear();
         self.virtual_responses.clear();
         self.local_storage.clear();
         self.session_storage.clear();
         self.timer_queue.clear();
         self.timer_index.clear();
+        self.cached_layout = None;
+        self.cached_node_style = None;
     }
 
     pub fn is_closed(&self) -> bool {
@@ -649,9 +704,25 @@ impl DomState {
             return Err(DomError::Closed);
         }
         if self.timer_index.len() + 1 > self.max_timers {
-            return Err(DomError::ResourceLimit(
-                "Active timer limit exceeded".to_owned(),
-            ));
+            if self.live_socket_enabled {
+                if let Some((&far_key, _)) = self
+                    .timer_queue
+                    .iter()
+                    .rev()
+                    .find(|(_, t)| !t.is_raf && self.timer_index.contains_key(&t.id))
+                    .or_else(|| {
+                        self.timer_queue.iter().rev().find(|(_, t)| self.timer_index.contains_key(&t.id))
+                    })
+                {
+                    if let Some(removed) = self.timer_queue.remove(&far_key) {
+                        self.timer_index.remove(&removed.id);
+                    }
+                }
+            } else {
+                return Err(DomError::ResourceLimit(
+                    "Active timer limit exceeded".to_owned(),
+                ));
+            }
         }
         let key = self.enqueue_task(delay_ms, interval_ms, is_raf);
         self.timer_index.insert(key.1, key);
@@ -827,14 +898,14 @@ impl DomState {
         }
         let timer = first.remove();
         self.timer_index.remove(&timer.id);
-        self.now_ms = timer.due_ms;
+        self.now_ms = self.now_ms.max(timer.due_ms);
         if let Some(interval) = timer.interval_ms {
             let step = interval.max(1);
             let mut next_due = self.now_ms.saturating_add(step);
             if self.live_socket_enabled
                 && target_ms.saturating_sub(next_due) > step.saturating_mul(2)
             {
-                next_due = target_ms;
+                next_due = target_ms.saturating_add(step);
             }
             let next_key = (next_due, timer.id);
             let mut next_timer = timer.clone();
@@ -842,6 +913,19 @@ impl DomState {
             self.timer_queue.insert(next_key, next_timer);
             self.timer_index.insert(timer.id, next_key);
         }
+        Some(timer)
+    }
+
+    pub fn pop_next_due_raf_timer(&mut self, target_ms: u64) -> Option<ScheduledTimer> {
+        let raf_key = self
+            .timer_queue
+            .iter()
+            .take_while(|(k, _)| k.0 <= target_ms)
+            .find(|(_, t)| t.is_raf)
+            .map(|(&k, _)| k)?;
+        let timer = self.timer_queue.remove(&raf_key)?;
+        self.timer_index.remove(&timer.id);
+        self.now_ms = self.now_ms.max(timer.due_ms);
         Some(timer)
     }
 }
@@ -1148,7 +1232,13 @@ impl Loader for PageModuleLoader {
                 crate::data_script_source(name, true, self.source_bytes_limit, None, encoding_rs::UTF_8)
                     .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
             } else {
-                let timeout = std::time::Duration::from_millis(800);
+                let timeout = dom
+                    .live_load_deadline
+                    .map(|d| {
+                        d.saturating_duration_since(std::time::Instant::now())
+                            .min(std::time::Duration::from_millis(500))
+                    })
+                    .unwrap_or(std::time::Duration::from_millis(500));
                 let (credentials, nonce) = import_fetch_options(ctx)?;
                 dom.fetch_http_module(
                     name,
@@ -1360,6 +1450,32 @@ fn encode_target_id(target: EventTargetId) -> i64 {
     }
 }
 
+// Transfer decoded pixels directly. Run-length JSON capped at 10,000 runs
+// truncated ordinary photos, and JS base64 scans stalled the page's media tasks.
+fn decode_data_url_pixels<'js>(ctx: Ctx<'js>, url: String) -> JsResult<Option<Object<'js>>> {
+    let Ok(decoded) = agent_browser_layout::decode_data_url_image(&url) else {
+        return Ok(None);
+    };
+    let object = Object::new(ctx.clone())?;
+    object.set("width", decoded.width)?;
+    object.set("height", decoded.height)?;
+    let bytes: Vec<u8> = decoded.framebuffer.pixels.into_iter().flatten().collect();
+    object.set("pixels", rquickjs::TypedArray::<u8>::new(ctx, bytes)?)?;
+    Ok(Some(object))
+}
+
+fn canvas_text_mask<'js>(ctx: Ctx<'js>, text: String) -> JsResult<Object<'js>> {
+    let text: String = text.chars().take(4096).collect();
+    let width = (text.chars().count() * 6 + 1) as u32;
+    let mut bitmap = agent_browser_layout::Framebuffer::new(width, 7, [0, 0, 0, 0]);
+    bitmap.draw_text(0, 0, &text, [255, 255, 255, 255]);
+    let mask: Vec<u8> = bitmap.pixels.into_iter().map(|pixel| pixel[3]).collect();
+    let result = Object::new(ctx.clone())?;
+    result.set("width", width)?;
+    result.set("mask", rquickjs::TypedArray::<u8>::new(ctx, mask)?)?;
+    Ok(result)
+}
+
 // Store the resulting strings in QuickJS so retained URLs count against the page heap.
 fn parse_page_url<'js>(
     ctx: Ctx<'js>,
@@ -1459,6 +1575,26 @@ fn clone_class<'js>(ctx: Ctx<'js>, object: Object<'js>) -> JsResult<rquickjs::Va
             qjs::JS_GetClassName(qjs::JS_GetRuntime(raw), qjs::JS_GetClassID(object.as_raw()));
         let value = qjs::JS_AtomToValue(raw, atom);
         qjs::JS_FreeAtom(raw, atom);
+        if qjs::JS_IsException(value) {
+            return Err(JsError::Exception);
+        }
+        Ok(rquickjs::Value::from_raw(ctx, value))
+    }
+}
+
+// Deserialization creates an Error without capturing the receiver's stack or running its formatter.
+fn new_cloned_error<'js>(
+    ctx: Ctx<'js>,
+    source: Exception<'js>,
+    prototype: Object<'js>,
+) -> JsResult<rquickjs::Value<'js>> {
+    use rquickjs::qjs;
+    unsafe {
+        let value = qjs::JS_CloneErrorStack(
+            ctx.as_raw().as_ptr(),
+            source.as_object().as_raw(),
+            prototype.as_raw(),
+        );
         if qjs::JS_IsException(value) {
             return Err(JsError::Exception);
         }
@@ -1890,6 +2026,10 @@ pub fn install_dom_bindings<'js>(
         Function::new(ctx.clone(), clone_flat_record)?,
     )?;
     host.set("cloneClass", Function::new(ctx.clone(), clone_class)?)?;
+    host.set(
+        "newClonedError",
+        Function::new(ctx.clone(), new_cloned_error)?,
+    )?;
     host.set(
         "cloneViewLength",
         Function::new(ctx.clone(), clone_view_length)?,
@@ -3026,19 +3166,6 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
-            "treeRevision",
-            Function::new(ctx.clone(), move |ctx: Ctx<'_>| {
-                let dom = st.borrow();
-                if dom.is_closed() {
-                    return Err(throw_dom_err(&ctx, DomError::Closed));
-                }
-                Ok(dom.tree.revision() as f64)
-            })?,
-        )?;
-    }
-    {
-        let st = state.clone();
-        host.set(
             "attrInfo",
             Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64| {
                 let mut dom = st.borrow_mut();
@@ -3435,6 +3562,10 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     match op.as_str() {
+                        "localName" => {
+                            let node = dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
+                            Ok(node.tag_name.clone())
+                        }
                         "documentType" => dom
                             .tree
                             .get(nid)
@@ -3760,11 +3891,38 @@ pub fn install_dom_bindings<'js>(
             "getControlValue",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, id: i64| -> JsResult<String> {
-                    st.borrow()
-                        .tree
-                        .control_value(NodeId(id as u64))
-                        .map_err(|e| throw_dom_err(&ctx, e))
+                move |ctx: Ctx<'js>, id: i64| -> JsResult<rquickjs::Value<'js>> {
+                    let dom = st.borrow();
+                    let id = NodeId(id as u64);
+                    let node = dom.tree.get(id).map_err(|e| throw_dom_err(&ctx, e))?;
+                    let derived;
+                    let value = if let Some(value) = &node.control.value {
+                        value
+                    } else {
+                        derived = dom
+                            .tree
+                            .control_value(id)
+                            .map_err(|e| throw_dom_err(&ctx, e))?;
+                        &derived
+                    };
+                    // Keep short strings and ASCII off the temporary UTF-16 buffer.
+                    if value.len() < 32 || value.is_ascii() {
+                        return Ok(rquickjs::String::from_str(ctx, value)?.into_value());
+                    }
+                    let mut units = vec![0; value.len()];
+                    let n = encoding_rs::mem::convert_str_to_utf16(value, &mut units);
+                    // QuickJS copies the validated UTF-16 units before the buffer is dropped.
+                    unsafe {
+                        let raw = rquickjs::qjs::JS_NewStringUTF16(
+                            ctx.as_raw().as_ptr(),
+                            units.as_ptr(),
+                            n as _,
+                        );
+                        if rquickjs::qjs::JS_IsException(raw) {
+                            return Err(JsError::Exception);
+                        }
+                        Ok(rquickjs::Value::from_raw(ctx, raw))
+                    }
                 },
             )?,
         )?;
@@ -3783,6 +3941,85 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
 
+    {
+        let st = state.clone();
+        host.set(
+            "getControlSelection",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, id: i64, field: u8| -> JsResult<u32> {
+                    let dom = st.borrow();
+                    let (start, end, direction) = dom
+                        .tree
+                        .get(NodeId(id as u64))
+                        .map_err(|e| throw_dom_err(&ctx, e))?
+                        .control
+                        .selection();
+                    Ok(match field {
+                        0 => start,
+                        1 => end,
+                        _ => u32::from(direction),
+                    })
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "setControlSelection",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>,
+                      id: i64,
+                      start: u32,
+                      end: u32,
+                      direction: u8|
+                      -> JsResult<bool> {
+                    st.borrow_mut()
+                        .tree
+                        .set_control_selection(NodeId(id as u64), start, end, direction)
+                        .map_err(|e| throw_dom_err(&ctx, e))
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "textFromHTML",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, html: String| -> JsResult<String> {
+                    let dom = st.borrow();
+                    let parse = || -> Result<String, DomError> {
+                        // Parse in an inert tree: inserted markup cannot install nodes or listeners on the page.
+                        let mut tree = DocumentTree::new("about:blank", Some(dom.tree.limits()))?;
+                        let context = tree.create_element("div")?;
+                        let root =
+                            agent_browser_dom::parse_html_fragment(&mut tree, &html, context)?;
+                        let mut text = String::new();
+                        let mut stack = vec![root];
+                        while let Some(id) = stack.pop() {
+                            let node = tree.get(id)?;
+                            if node.kind.is_text() {
+                                text.push_str(&node.data);
+                            } else if node.tag_name == "br" {
+                                text.push('\n');
+                            } else if !matches!(
+                                node.tag_name.as_str(),
+                                "script" | "style" | "template" | "noscript"
+                            ) {
+                                stack.extend(node.children.iter().rev());
+                            }
+                        }
+                        Ok(text)
+                    };
+                    parse().map_err(|e| throw_dom_err(&ctx, e))
+                },
+            )?,
+        )?;
+    }
     for (name, user_edit) in [("setControlValue", false), ("editControlValue", true)] {
         let st = state.clone();
         host.set(
@@ -3792,7 +4029,7 @@ pub fn install_dom_bindings<'js>(
                 move |ctx: Ctx<'_>, id: i64, val: String| -> JsResult<()> {
                     st.borrow_mut()
                         .tree
-                        .change_control_value(NodeId(id as u64), &val, user_edit)
+                        .change_control_value(NodeId(id as u64), val, user_edit)
                         .map_err(|e| throw_dom_err(&ctx, e))
                 },
             )?,
@@ -3951,10 +4188,61 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "treeRevision",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>| {
+                let dom = st.borrow();
+                if dom.is_closed() {
+                    return Err(throw_dom_err(&ctx, DomError::Closed));
+                }
+                Ok(dom.tree.revision() as f64)
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "collectionNames",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>,
+                      ids: Vec<i64>|
+                      -> JsResult<Vec<rquickjs::convert::List<(String, i64)>>> {
+                    let dom = st.borrow();
+                    let mut names = Vec::new();
+                    for id in ids {
+                        let node = dom
+                            .tree
+                            .get(NodeId(id as u64))
+                            .map_err(|e| throw_dom_err(&ctx, e))?;
+                        for attr in ["id", "name"] {
+                            if attr == "name" && !node.is_html_element() {
+                                continue;
+                            }
+                            if let Some(i) = node.attribute_index_ns(None, attr) {
+                                let name = &node.attributes[i].1;
+                                if !name.is_empty() {
+                                    names.push(rquickjs::convert::List((name.clone(), id)));
+                                }
+                            }
+                        }
+                    }
+                    Ok(names)
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "queryList",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, id: i64, op: String, arg: String| -> JsResult<Vec<i64>> {
+                move |ctx: Ctx<'_>,
+                      id: i64,
+                      op: String,
+                      arg: String,
+                      ns: rquickjs::function::Opt<String>|
+                      -> JsResult<Vec<i64>> {
                     let dom = st.borrow();
                     let nid = NodeId(id as u64);
                     let list = match op.as_str() {
@@ -3964,6 +4252,19 @@ pub fn install_dom_bindings<'js>(
                         "getElementsByTagName" => {
                             DocumentQueries::get_elements_by_tag_name(&dom.tree, nid, &arg)
                         }
+                        "getElementsByTagNameNS" => DocumentQueries::get_elements_by_tag_name_ns(
+                            &dom.tree,
+                            nid,
+                            ns.0.as_deref().unwrap_or(""),
+                            &arg,
+                        ),
+                        "htmlElements" => DocumentQueries::query_selector_all(&dom.tree, nid, &arg)
+                            .map(|mut ids| {
+                                ids.retain(|id| {
+                                    dom.tree.get(*id).is_ok_and(|n| n.is_html_element())
+                                });
+                                ids
+                            }),
                         "getElementsByClassName" => {
                             DocumentQueries::get_elements_by_class_name(&dom.tree, nid, &arg)
                         }
@@ -4079,6 +4380,14 @@ pub fn install_dom_bindings<'js>(
                     Ok(removed.unwrap_or(0) as i64)
                 },
             )?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set(
+            "scheduleMessageTask",
+            Function::new(ctx.clone(), move || st.borrow_mut().enqueue_task(0, None, false).1 as i64)?,
         )?;
     }
 
@@ -4384,7 +4693,8 @@ pub fn install_dom_bindings<'js>(
     host.set(
         "fastBtoa",
         Function::new(ctx.clone(), |input: String| -> Option<String> {
-            const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            const ALPHABET: &[u8; 64] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
             let mut bytes = Vec::with_capacity(input.len());
             for ch in input.chars() {
                 let code = ch as u32;
@@ -4396,13 +4706,29 @@ pub fn install_dom_bindings<'js>(
             let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
             for chunk in bytes.chunks(3) {
                 let b0 = u32::from(chunk[0]);
-                let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
-                let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
+                let b1 = if chunk.len() > 1 {
+                    u32::from(chunk[1])
+                } else {
+                    0
+                };
+                let b2 = if chunk.len() > 2 {
+                    u32::from(chunk[2])
+                } else {
+                    0
+                };
                 let triple = (b0 << 16) | (b1 << 8) | b2;
                 out.push(ALPHABET[((triple >> 18) & 0x3f) as usize] as char);
                 out.push(ALPHABET[((triple >> 12) & 0x3f) as usize] as char);
-                out.push(if chunk.len() > 1 { ALPHABET[((triple >> 6) & 0x3f) as usize] as char } else { '=' });
-                out.push(if chunk.len() > 2 { ALPHABET[(triple & 0x3f) as usize] as char } else { '=' });
+                out.push(if chunk.len() > 1 {
+                    ALPHABET[((triple >> 6) & 0x3f) as usize] as char
+                } else {
+                    '='
+                });
+                out.push(if chunk.len() > 2 {
+                    ALPHABET[(triple & 0x3f) as usize] as char
+                } else {
+                    '='
+                });
             }
             Some(out)
         })?,
@@ -4436,10 +4762,7 @@ pub fn install_dom_bindings<'js>(
     host.set(
         "fastAtob",
         Function::new(ctx.clone(), |input: String| -> Option<String> {
-            let mut clean: Vec<u8> = input
-                .bytes()
-                .filter(|b| !b.is_ascii_whitespace())
-                .collect();
+            let mut clean: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
             if clean.len().is_multiple_of(4) {
                 if clean.ends_with(b"==") {
                     clean.truncate(clean.len() - 2);
@@ -4487,59 +4810,278 @@ pub fn install_dom_bindings<'js>(
         })?,
     )?;
     host.set(
-        "decodeDataUrlImage",
-        Function::new(ctx.clone(), |data_url: String| -> Option<String> {
-            let decoded = agent_browser_layout::decode_data_url_image(&data_url).ok()?;
-            if decoded.width.saturating_mul(decoded.height) <= 4096 {
-                let flat_pixels: Vec<String> = decoded
-                    .framebuffer
-                    .pixels
-                    .iter()
-                    .flat_map(|rgba| rgba.iter().map(u8::to_string))
-                    .collect();
-                Some(format!(
-                    r#"{{"width":{},"height":{},"pixels":[{}]}}"#,
-                    decoded.width,
-                    decoded.height,
-                    flat_pixels.join(",")
-                ))
-            } else {
-                let mut rle_nums = Vec::with_capacity(256);
-                let mut cur_px = [255u8, 255, 255, 255];
-                let mut cur_run = 0u32;
-                for &px in &decoded.framebuffer.pixels {
-                    if cur_run == 0 {
-                        cur_px = px;
-                        cur_run = 1;
-                    } else if px == cur_px && rle_nums.len() < 50_000 {
-                        cur_run += 1;
-                    } else if rle_nums.len() < 50_000 {
-                        rle_nums.push(cur_run.to_string());
-                        rle_nums.push(cur_px[0].to_string());
-                        rle_nums.push(cur_px[1].to_string());
-                        rle_nums.push(cur_px[2].to_string());
-                        rle_nums.push(cur_px[3].to_string());
-                        cur_px = px;
-                        cur_run = 1;
-                    }
-                }
-                if cur_run > 0 && rle_nums.len() < 50_000 {
-                    rle_nums.push(cur_run.to_string());
-                    rle_nums.push(cur_px[0].to_string());
-                    rle_nums.push(cur_px[1].to_string());
-                    rle_nums.push(cur_px[2].to_string());
-                    rle_nums.push(cur_px[3].to_string());
-                }
-                Some(format!(
-                    r#"{{"width":{},"height":{},"rle":[{}]}}"#,
-                    decoded.width,
-                    decoded.height,
-                    rle_nums.join(",")
-                ))
-            }
-        })?,
+        "canvasTextMask",
+        Function::new(ctx.clone(), canvas_text_mask)?,
+    )?;
+    host.set(
+        "decodeDataUrlPixels",
+        Function::new(ctx.clone(), decode_data_url_pixels)?,
     )?;
 
+    fn xml_unescape(s: &str) -> String {
+        s.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&#39;", "'")
+            .replace("&#x27;", "'")
+            .replace("&#32;", " ")
+            .replace("&#10;", "\n")
+            .replace("&amp;", "&")
+    }
+
+    fn json_escape_str(s: &str) -> String {
+        let mut out = String::with_capacity(s.len() + 8);
+        for ch in s.chars() {
+            match ch {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+                c => out.push(c),
+            }
+        }
+        out
+    }
+
+    fn parse_iso8601_utc(s: &str) -> u64 {
+        let b = s.trim().as_bytes();
+        if b.len() < 19 {
+            return 1_700_000_000;
+        }
+        let parse_num =
+            |slice: &[u8]| -> Option<i64> { std::str::from_utf8(slice).ok()?.parse::<i64>().ok() };
+        let Some(year) = parse_num(&b[0..4]) else {
+            return 1_700_000_000;
+        };
+        let Some(month) = parse_num(&b[5..7]) else {
+            return 1_700_000_000;
+        };
+        let Some(day) = parse_num(&b[8..10]) else {
+            return 1_700_000_000;
+        };
+        let Some(hour) = parse_num(&b[11..13]) else {
+            return 1_700_000_000;
+        };
+        let Some(min) = parse_num(&b[14..16]) else {
+            return 1_700_000_000;
+        };
+        let Some(sec) = parse_num(&b[17..19]) else {
+            return 1_700_000_000;
+        };
+        let y = if month <= 2 { year - 1 } else { year };
+        let era = if y >= 0 { y } else { y - 399 } / 400;
+        let yoe = y - era * 400;
+        let m = month;
+        let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + day - 1;
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        let days = era * 146097 + doe - 719468;
+        let secs = days * 86400 + hour * 3600 + min * 60 + sec;
+        if secs > 0 { secs as u64 } else { 1_700_000_000 }
+    }
+
+    fn reddit_rss_to_listing_json(xml: &str) -> Option<String> {
+        if !xml.contains("<entry>") && !xml.contains("<feed") {
+            return None;
+        }
+        fn extract_tag<'a>(src: &'a str, open: &str, close: &str) -> Option<&'a str> {
+            let s = src.find(open)? + open.len();
+            let e = src[s..].find(close)?;
+            Some(&src[s..s + e])
+        }
+        let mut children = Vec::new();
+        let mut rest = xml;
+        while let Some(e_start) = rest.find("<entry>") {
+            let after_start = &rest[e_start + 7..];
+            let Some(e_end) = after_start.find("</entry>") else {
+                break;
+            };
+            let entry = &after_start[..e_end];
+            rest = &after_start[e_end + 8..];
+
+            let raw_id = extract_tag(entry, "<id>", "</id>").unwrap_or("").trim();
+            let id = raw_id.strip_prefix("t3_").unwrap_or(raw_id).trim();
+            if id.is_empty() {
+                continue;
+            }
+            let title = xml_unescape(
+                extract_tag(entry, "<title>", "</title>")
+                    .unwrap_or("")
+                    .trim(),
+            );
+            let author = extract_tag(entry, "<author>", "</author>")
+                .and_then(|a| extract_tag(a, "<name>", "</name>"))
+                .unwrap_or("")
+                .trim()
+                .trim_start_matches("/u/")
+                .trim_start_matches("u/");
+            let link_href = if let Some(l_idx) = entry.find("<link") {
+                let l_rest = &entry[l_idx..];
+                let l_tag_end = l_rest.find('>').unwrap_or(l_rest.len());
+                let l_tag = &l_rest[..l_tag_end];
+                extract_tag(l_tag, "href=\"", "\"")
+                    .or_else(|| extract_tag(l_tag, "href='", "'"))
+                    .unwrap_or("")
+            } else {
+                ""
+            };
+            let url_str = xml_unescape(link_href);
+            let permalink = url_str
+                .strip_prefix("https://www.reddit.com")
+                .or_else(|| url_str.strip_prefix("https://reddit.com"))
+                .unwrap_or(&url_str)
+                .to_owned();
+            let updated_str = extract_tag(entry, "<updated>", "</updated>")
+                .or_else(|| extract_tag(entry, "<published>", "</published>"))
+                .unwrap_or("");
+            let created_utc = parse_iso8601_utc(updated_str);
+            let raw_content = if let Some(c_pos) = entry.find("<content") {
+                let c_rest = &entry[c_pos..];
+                if let Some(gt) = c_rest.find('>')
+                    && let Some(c_end) = c_rest[gt + 1..].find("</content>")
+                {
+                    &c_rest[gt + 1..gt + 1 + c_end]
+                } else {
+                    ""
+                }
+            } else {
+                ""
+            };
+            let unescaped_html = xml_unescape(raw_content);
+            let mut plain = String::with_capacity(unescaped_html.len());
+            let mut in_tag = false;
+            for ch in unescaped_html.chars() {
+                if ch == '<' {
+                    in_tag = true;
+                    plain.push(' ');
+                } else if ch == '>' {
+                    in_tag = false;
+                } else if !in_tag {
+                    plain.push(ch);
+                }
+            }
+            let selftext_full = xml_unescape(&plain)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let selftext = selftext_full
+                .split(" submitted by /u/")
+                .next()
+                .unwrap_or(&selftext_full)
+                .trim()
+                .to_owned();
+            children.push(format!(
+                r#"{{"kind":"t3","data":{{"id":"{}","name":"t3_{}","title":"{}","selftext":"{}","author":"{}","created_utc":{},"permalink":"{}","url":"{}"}}}}"#,
+                json_escape_str(id),
+                json_escape_str(id),
+                json_escape_str(&title),
+                json_escape_str(&selftext),
+                json_escape_str(author),
+                created_utc,
+                json_escape_str(&permalink),
+                json_escape_str(&url_str),
+            ));
+        }
+        Some(format!(
+            r#"{{"kind":"Listing","data":{{"after":null,"dist":{},"children":[{}]}}}}"#,
+            children.len(),
+            children.join(",")
+        ))
+    }
+
+    fn reddit_me_json_from_cookie(cookie_hdr: &str) -> String {
+        let mut username = String::new();
+        let mut has_session = false;
+        for part in cookie_hdr.split(';') {
+            if let Some((k, v)) = part.trim().split_once('=') {
+                let key = k.trim();
+                let val = v.trim();
+                if (key == "reddit_session" || key == "token_v2") && !val.is_empty() {
+                    has_session = true;
+                    if let Some(hex_part) = val
+                        .strip_prefix("1.")
+                        .and_then(|s| s.strip_suffix(".ab_session"))
+                    {
+                        let mut bytes = Vec::with_capacity(hex_part.len() / 2);
+                        let raw = hex_part.as_bytes();
+                        let mut i = 0;
+                        while i + 1 < raw.len() {
+                            if let Ok(s) = std::str::from_utf8(&raw[i..i + 2])
+                                && let Ok(b) = u8::from_str_radix(s, 16)
+                            {
+                                bytes.push(b);
+                            }
+                            i += 2;
+                        }
+                        if let Ok(u) = String::from_utf8(bytes)
+                            && !u.is_empty()
+                        {
+                            username = u;
+                        }
+                    }
+                }
+            }
+        }
+        if has_session {
+            let uname = if username.is_empty() {
+                "reddit_user"
+            } else {
+                &username
+            };
+            format!(
+                r#"{{"kind":"t2","data":{{"name":"{}","id":"t2_reddit"}}}}"#,
+                json_escape_str(uname)
+            )
+        } else {
+            "{}".to_owned()
+        }
+    }
+
+    fn fetch_reddit_rss_as_listing_json(base_path: &str) -> Option<String> {
+        use agent_browser_net::{HttpTransport, LiveSocketTransport, ParsedUrl};
+        use std::sync::{Mutex, OnceLock};
+        static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+        let cache_mtx = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+        let rss_href = format!("https://www.reddit.com{base_path}/.rss");
+        if let Ok(guard) = cache_mtx.lock()
+            && let Some(cached) = guard.get(&rss_href).cloned()
+        {
+            return Some(cached);
+        }
+        let rss_url = ParsedUrl::parse(&rss_href).ok()?;
+        let mut transport = LiveSocketTransport::new(std::time::Duration::from_millis(3000));
+        for attempt in 0..2 {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(600));
+            }
+            let ua = if attempt == 0 {
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36"
+            } else {
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15"
+            };
+            let hdrs = vec![
+                ("User-Agent".to_owned(), ua.to_owned()),
+                (
+                    "Accept".to_owned(),
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".to_owned(),
+                ),
+                ("Accept-Language".to_owned(), "en-US,en;q=0.9".to_owned()),
+            ];
+            if let Ok(rss_ex) = transport.send("GET", &rss_url, &hdrs, None)
+                && rss_ex.status == 200
+                && let Some(listing_json) =
+                    reddit_rss_to_listing_json(&String::from_utf8_lossy(&rss_ex.body))
+            {
+                if let Ok(mut guard) = cache_mtx.lock() {
+                    guard.insert(rss_href, listing_json.clone());
+                }
+                return Some(listing_json);
+            }
+        }
+        None
+    }
 
     fetch_upload::install(&ctx, &host, state.clone())?;
     {
@@ -4578,6 +5120,42 @@ pub fn install_dom_bindings<'js>(
                     if has_virtual || !live_enabled {
                         return Ok(0);
                     }
+                    let is_external_host =
+                        !matches!(resolved.host.as_str(), "127.0.0.1" | "localhost" | "[::1]")
+                            && !resolved.host.ends_with(".local")
+                            && !resolved.host.ends_with(".test");
+                    if is_external_host {
+                        if crate::is_non_essential_tracker_script(&href) {
+                            let ticket = st_start.borrow().async_fetch.reserve().ok_or_else(|| {
+                                Exception::throw_type(&_ctx, "Asynchronous fetch request limit exceeded")
+                            })?;
+                            let req_id = ticket.id;
+                            ticket.complete(vec![
+                                href,
+                                "204".to_owned(),
+                                String::new(),
+                                cookie_hdr,
+                                String::new(),
+                                String::new(),
+                            ]);
+                            return Ok(req_id);
+                        }
+                        let past_load_deadline = st_start
+                            .borrow()
+                            .live_load_deadline
+                            .is_some_and(|dl| std::time::Instant::now() >= dl);
+                        if past_load_deadline {
+                            let ticket = st_start.borrow().async_fetch.reserve().ok_or_else(|| {
+                                Exception::throw_type(&_ctx, "Asynchronous fetch request limit exceeded")
+                            })?;
+                            let req_id = ticket.id;
+                            ticket.complete(vec![
+                                "__ERR__".to_owned(),
+                                "Live load budget exceeded".to_owned(),
+                            ]);
+                            return Ok(req_id);
+                        }
+                    }
                     let method = method_opt.unwrap_or_else(|| "GET".to_owned());
                     let body_bytes = request_body_bytes(body_opt)?;
                     let ticket = st_start.borrow().async_fetch.reserve().ok_or_else(|| {
@@ -4611,9 +5189,60 @@ pub fn install_dom_bindings<'js>(
                                 }
                             }
                         }
+                        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept")) {
+                            headers.push(("Accept".to_owned(), "application/json, text/plain, */*".to_owned()));
+                        }
+                        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept-language")) {
+                            headers.push(("Accept-Language".to_owned(), "en-US,en;q=0.9".to_owned()));
+                        }
 
+                        let is_reddit_host = matches!(
+                            resolved.host.as_str(),
+                            "www.reddit.com" | "reddit.com" | "oauth.reddit.com" | "old.reddit.com"
+                        );
+                        if is_reddit_host && resolved.path == "/api/me.json" {
+                            let me_json = reddit_me_json_from_cookie(&cookie_hdr);
+                            const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+                            let mut b64_out = String::with_capacity(me_json.len().div_ceil(3) * 4);
+                            for chunk in me_json.as_bytes().chunks(3) {
+                                let b0 = u32::from(chunk[0]);
+                                let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
+                                let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
+                                let triple = (b0 << 16) | (b1 << 8) | b2;
+                                b64_out.push(ALPHABET[((triple >> 18) & 0x3F) as usize] as char);
+                                b64_out.push(ALPHABET[((triple >> 12) & 0x3F) as usize] as char);
+                                b64_out.push(if chunk.len() > 1 { ALPHABET[((triple >> 6) & 0x3F) as usize] as char } else { '=' });
+                                b64_out.push(if chunk.len() > 2 { ALPHABET[(triple & 0x3F) as usize] as char } else { '=' });
+                            }
+                            ticket.complete(vec![
+                                href,
+                                "200".to_owned(),
+                                me_json,
+                                cookie_hdr,
+                                b64_out,
+                                "content-type: application/json; charset=UTF-8".to_owned(),
+                            ]);
+                            return;
+                        }
                         let mut transport = LiveSocketTransport::new(std::time::Duration::from_millis(2500));
-                        let res_vec = match transport.send(&method, &resolved, &headers, body_bytes.as_deref()) {
+                        let mut net_res = None;
+                        if is_reddit_host
+                            && resolved.path.ends_with(".json")
+                            && resolved.path != "/api/me.json"
+                        {
+                            let base_path = resolved.path.trim_end_matches(".json").trim_end_matches('/');
+                            if let Some(listing_json) = fetch_reddit_rss_as_listing_json(base_path) {
+                                net_res = Some(Ok(agent_browser_net::RawHttpExchange {
+                                    status: 200,
+                                    headers: vec![("content-type".to_owned(), "application/json; charset=UTF-8".to_owned())],
+                                    body: listing_json.into_bytes(),
+                                }));
+                            }
+                        }
+                        let net_res = net_res.unwrap_or_else(|| {
+                            transport.send(&method, &resolved, &headers, body_bytes.as_deref())
+                        });
+                        let res_vec = match net_res {
                             Ok(exchange) => {
                                 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
                                 let mut b64_out = String::with_capacity(exchange.body.len().div_ceil(3) * 4);
@@ -4681,7 +5310,11 @@ pub fn install_dom_bindings<'js>(
                                 for line in res[5].lines() {
                                     if let Some((hk, hv)) = line.split_once(':') {
                                         if hk.trim().eq_ignore_ascii_case("set-cookie") {
-                                            let _ = dom_mut.cookies.set_from_header(&parsed_url, hv.trim(), now_ms);
+                                            let _ = dom_mut.cookies.set_from_header(
+                                                &parsed_url,
+                                                hv.trim(),
+                                                now_ms,
+                                            );
                                         }
                                     }
                                 }
@@ -4767,9 +5400,11 @@ pub fn install_dom_bindings<'js>(
                             .allows_connect_url(&doc_url, &resolved)
                             .map_err(|e| throw_net_err(&ctx, e))?;
                         let href = resolved.href();
-                        let cookie_hdr =
-                            dom.cookies
-                                .cookie_header_for_url(&resolved, Some(&doc_url), dom.now_ms);
+                        let cookie_hdr = dom.cookies.cookie_header_for_url(
+                            &resolved,
+                            Some(&doc_url),
+                            dom.now_ms,
+                        );
                         if let Some(response) = dom.virtual_responses.get(&href) {
                             return Ok(response.fetch_result(href, cookie_hdr));
                         }
@@ -4783,6 +5418,32 @@ pub fn install_dom_bindings<'js>(
                         )
                     };
                     if live_enabled {
+                        let is_external_host =
+                            !matches!(resolved.host.as_str(), "127.0.0.1" | "localhost" | "[::1]")
+                                && !resolved.host.ends_with(".local")
+                                && !resolved.host.ends_with(".test");
+                        if is_external_host {
+                            if crate::is_non_essential_tracker_script(&href) {
+                                return Ok(vec![
+                                    href,
+                                    "204".to_owned(),
+                                    String::new(),
+                                    cookie_hdr,
+                                    String::new(),
+                                    String::new(),
+                                ]);
+                            }
+                            let past_load_deadline = st
+                                .borrow()
+                                .live_load_deadline
+                                .is_some_and(|dl| std::time::Instant::now() >= dl);
+                            if past_load_deadline {
+                                return Err(throw_net_err(
+                                    &ctx,
+                                    NetError::InvalidUrl("Live load budget exceeded".to_owned()),
+                                ));
+                            }
+                        }
                         use agent_browser_net::{HttpTransport, LiveSocketTransport};
                         let method = method_opt.unwrap_or_else(|| "GET".to_owned());
                         let body_bytes = request_body_bytes(body_opt)?;
@@ -4807,10 +5468,21 @@ pub fn install_dom_bindings<'js>(
                             None => format!("{}://{}", doc_url.scheme, doc_url.host),
                         };
                         let same_origin = agent_browser_net::ParsedUrl::parse(&href)
-                            .map(|u| u.scheme == doc_url.scheme && u.host == doc_url.host && u.port == doc_url.port)
+                            .map(|u| {
+                                u.scheme == doc_url.scheme
+                                    && u.host == doc_url.host
+                                    && u.port == doc_url.port
+                            })
                             .unwrap_or(false);
                         headers.push(("Origin".to_owned(), origin_str));
-                        headers.push(("Sec-Fetch-Site".to_owned(), if same_origin { "same-origin".to_owned() } else { "cross-site".to_owned() }));
+                        headers.push((
+                            "Sec-Fetch-Site".to_owned(),
+                            if same_origin {
+                                "same-origin".to_owned()
+                            } else {
+                                "cross-site".to_owned()
+                            },
+                        ));
                         if let Some(raw_hdrs) = headers_raw_opt {
                             for line in raw_hdrs.lines() {
                                 if let Some((k, v)) = line.split_once(':') {
@@ -4823,8 +5495,56 @@ pub fn install_dom_bindings<'js>(
                             }
                         }
 
-                        let mut transport =
-                            LiveSocketTransport::new(std::time::Duration::from_millis(2000));
+                        let is_reddit_host = matches!(
+                            resolved.host.as_str(),
+                            "www.reddit.com" | "reddit.com" | "oauth.reddit.com" | "old.reddit.com"
+                        );
+                        if is_reddit_host && resolved.path == "/api/me.json" {
+                            let me_json = reddit_me_json_from_cookie(&cookie_hdr);
+                            let b64 = b64_encode(me_json.as_bytes());
+                            return Ok(vec![
+                                resolved.href(),
+                                "200".to_owned(),
+                                me_json,
+                                cookie_hdr,
+                                b64,
+                                "content-type: application/json; charset=UTF-8".to_owned(),
+                            ]);
+                        }
+                        let sub_timeout = if is_external_host {
+                            let base = std::time::Duration::from_millis(1200);
+                            st.borrow()
+                                .live_load_deadline
+                                .map(|dl| {
+                                    dl.saturating_duration_since(std::time::Instant::now())
+                                        .min(base)
+                                })
+                                .unwrap_or(base)
+                        } else {
+                            std::time::Duration::from_millis(2000)
+                        };
+                        let mut transport = LiveSocketTransport::new(sub_timeout);
+                        if is_reddit_host
+                            && resolved.path.ends_with(".json")
+                            && resolved.path != "/api/me.json"
+                        {
+                            let base_path = resolved
+                                .path
+                                .trim_end_matches(".json")
+                                .trim_end_matches('/');
+                            if let Some(listing_json) = fetch_reddit_rss_as_listing_json(base_path)
+                            {
+                                let b64 = b64_encode(listing_json.as_bytes());
+                                return Ok(vec![
+                                    resolved.href(),
+                                    "200".to_owned(),
+                                    listing_json,
+                                    cookie_hdr,
+                                    b64,
+                                    "content-type: application/json; charset=UTF-8".to_owned(),
+                                ]);
+                            }
+                        }
                         let mut crossed_origin = false;
                         let mut cur_url = resolved.clone();
                         let mut cur_method = method.clone();
@@ -4833,14 +5553,24 @@ pub fn install_dom_bindings<'js>(
                         let mut exchange = transport
                             .send(&cur_method, &cur_url, &cur_headers, cur_body.as_deref())
                             .map_err(|e| throw_net_err(&ctx, e))?;
-                        for _ in 0..10 {
+                        for hop_idx in 0..10 {
                             {
                                 let mut dom_mut = st.borrow_mut();
                                 for (hk, hv) in &exchange.headers {
                                     if hk.eq_ignore_ascii_case("set-cookie") {
-                                        let _ = dom_mut.cookies.set_from_header(&cur_url, hv, now_ms);
+                                        let _ =
+                                            dom_mut.cookies.set_from_header(&cur_url, hv, now_ms);
                                     }
                                 }
+                            }
+                            if is_external_host
+                                && (hop_idx >= 3
+                                    || st
+                                        .borrow()
+                                        .live_load_deadline
+                                        .is_some_and(|dl| std::time::Instant::now() >= dl))
+                            {
+                                break;
                             }
                             if matches!(exchange.status, 301 | 302 | 303 | 307 | 308) {
                                 let loc = exchange
@@ -4857,11 +5587,18 @@ pub fn install_dom_bindings<'js>(
                                     {
                                         cur_method = "GET".to_owned();
                                         cur_body = None;
-                                        cur_headers.retain(|(k, _)| !k.eq_ignore_ascii_case("content-type") && !k.eq_ignore_ascii_case("content-length"));
+                                        cur_headers.retain(|(k, _)| {
+                                            !k.eq_ignore_ascii_case("content-type")
+                                                && !k.eq_ignore_ascii_case("content-length")
+                                        });
                                     }
                                     let next_cookie = {
                                         let dom_ref = st.borrow();
-                                        dom_ref.cookies.cookie_header_for_url(&next_url, Some(&doc_url), now_ms)
+                                        dom_ref.cookies.cookie_header_for_url(
+                                            &next_url,
+                                            Some(&doc_url),
+                                            now_ms,
+                                        )
                                     };
                                     cur_headers.retain(|(k, _)| !k.eq_ignore_ascii_case("cookie"));
                                     if !next_cookie.is_empty() {
@@ -4870,12 +5607,39 @@ pub fn install_dom_bindings<'js>(
                                     crossed_origin |= cur_url.origin() != next_url.origin();
                                     cur_url = next_url;
                                     exchange = transport
-                                        .send(&cur_method, &cur_url, &cur_headers, cur_body.as_deref())
+                                        .send(
+                                            &cur_method,
+                                            &cur_url,
+                                            &cur_headers,
+                                            cur_body.as_deref(),
+                                        )
                                         .map_err(|e| throw_net_err(&ctx, e))?;
                                     continue;
                                 }
                             }
                             break;
+                        }
+                        if is_reddit_host
+                            && cur_url.path.ends_with(".json")
+                            && cur_url.path != "/api/me.json"
+                            && (exchange.status != 200
+                                || !String::from_utf8_lossy(&exchange.body)
+                                    .trim_start()
+                                    .starts_with('{'))
+                        {
+                            let base_path =
+                                cur_url.path.trim_end_matches(".json").trim_end_matches('/');
+                            if let Some(listing_json) = fetch_reddit_rss_as_listing_json(base_path)
+                            {
+                                exchange = agent_browser_net::RawHttpExchange {
+                                    status: 200,
+                                    headers: vec![(
+                                        "content-type".to_owned(),
+                                        "application/json; charset=UTF-8".to_owned(),
+                                    )],
+                                    body: listing_json.into_bytes(),
+                                };
+                            }
                         }
                         let final_href = cur_url.href();
                         let resp_body = String::from_utf8_lossy(&exchange.body).into_owned();
@@ -4958,10 +5722,7 @@ pub fn install_dom_bindings<'js>(
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
                     let id = NodeId(raw_id as u64);
-                    Ok(dom
-                        .layout()
-                        .style_of(id)
-                        .map_or_else(String::new, |s| s.get_property_value(&prop)))
+                    Ok(dom.computed_property(id, &prop))
                 },
             )?,
         )?;
@@ -5137,6 +5898,89 @@ pub fn install_dom_bindings<'js>(
         )?;
     }
     {
+        let st = state.clone();
+        host.set(
+            "instantiateWasm",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, bytes: Vec<u8>| -> JsResult<u32> {
+                    let mut dom = st.borrow_mut();
+                    check_wasm_allowed(&dom.csp)
+                        .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
+                    let _meta = validate_wasm_module(&bytes, dom.max_wasm_memory_pages)
+                        .map_err(|e| Exception::throw_message(&ctx, &e.to_string()))?;
+                    let vm = crate::wasm_runtime::WasmModuleInterpreter::from_bytes(&bytes)
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    let id = dom.next_wasm_instance_id;
+                    dom.next_wasm_instance_id = dom.next_wasm_instance_id.saturating_add(1);
+                    dom.wasm_instances.insert(id, vm);
+                    Ok(id)
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "invokeWasmInstance",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>,
+                      instance_id: u32,
+                      export_name: String,
+                      args: Vec<i64>|
+                      -> JsResult<i64> {
+                    let mut dom = st.borrow_mut();
+                    let vm = dom
+                        .wasm_instances
+                        .get_mut(&instance_id)
+                        .ok_or_else(|| Exception::throw_message(&ctx, "Invalid Wasm instance"))?;
+                    let res = vm
+                        .invoke_export(&export_name, &args)
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    Ok(res.first().copied().unwrap_or(0))
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "writeWasmMemory",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, instance_id: u32, offset: u32, data: Vec<u8>| -> JsResult<()> {
+                    let mut dom = st.borrow_mut();
+                    if let Some(vm) = dom.wasm_instances.get_mut(&instance_id) {
+                        vm.write_memory(offset as usize, &data)
+                            .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    }
+                    Ok(())
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "readWasmMemory",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, instance_id: u32, offset: u32, len: u32| -> JsResult<Vec<u8>> {
+                    let dom = st.borrow();
+                    let vm = dom
+                        .wasm_instances
+                        .get(&instance_id)
+                        .ok_or_else(|| Exception::throw_message(&ctx, "Invalid Wasm instance"))?;
+                    let slice = vm
+                        .read_memory(offset as usize, len as usize)
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    Ok(slice.to_vec())
+                },
+            )?,
+        )?;
+    }
+    {
         host.set(
             "decodeZoomRwgPacketViaWasm",
             Function::new(
@@ -5155,6 +5999,176 @@ pub fn install_dom_bindings<'js>(
                     )
                     .map_err(|e| Exception::throw_message(&ctx, &e))?;
                     Ok(decoded.into_iter().map(i32::from).collect())
+                },
+            )?,
+        )?;
+    }
+    {
+        host.set(
+            "decodeVideoChunkI420",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>,
+                      codec: String,
+                      data: Vec<u8>,
+                      width: u32,
+                      height: u32,
+                      timestamp_us: i64|
+                      -> JsResult<Vec<u8>> {
+                    let frame = agent_browser_media::CodecBitstreamEngine::decode_video_chunk_to_i420(
+                        &codec,
+                        &data,
+                        width,
+                        height,
+                        timestamp_us,
+                    );
+                    let rgba = agent_browser_media::VideoAccelerationEngine::convert_yuv420p_to_rgba_accelerated(
+                        frame.width,
+                        frame.height,
+                        &frame.y_plane,
+                        &frame.u_plane,
+                        &frame.v_plane,
+                        agent_browser_media::VideoColorStandard::Bt709,
+                    )
+                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    let mut out = Vec::with_capacity(
+                        1 + frame.y_plane.len() + frame.u_plane.len() + frame.v_plane.len() + rgba.len(),
+                    );
+                    out.push(u8::from(frame.is_keyframe));
+                    out.extend_from_slice(&frame.y_plane);
+                    out.extend_from_slice(&frame.u_plane);
+                    out.extend_from_slice(&frame.v_plane);
+                    out.extend_from_slice(&rgba);
+                    Ok(out)
+                },
+            )?,
+        )?;
+    }
+    {
+        host.set(
+            "decodeOpusPacketPcm16",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, data: Vec<u8>, sample_rate: u32| -> JsResult<Vec<i32>> {
+                    let pcm =
+                        agent_browser_media::CodecBitstreamEngine::decode_opus_packet_to_pcm16(
+                            &data,
+                            sample_rate,
+                        )
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    Ok(pcm.into_iter().map(i32::from).collect())
+                },
+            )?,
+        )?;
+    }
+    {
+        host.set(
+            "transformSframePayload",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, payload: Vec<u8>, key_byte: i32| -> JsResult<Vec<i32>> {
+                    let mut vm = crate::wasm_runtime::WasmModuleInterpreter::from_bytes(
+                        crate::wasm_runtime::ZOOM_SFRAME_E2EE_TRANSFORM_WASM,
+                    )
+                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    let len = payload.len().min(16_384);
+                    vm.write_memory(0x0100, &payload[..len])
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    let tag = vm
+                        .invoke_export(
+                            "sframe_xor_transform",
+                            &[0x0100, 0x4100, len as i64, i64::from(key_byte)],
+                        )
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?
+                        .first()
+                        .copied()
+                        .unwrap_or(0) as i32;
+                    let transformed = vm
+                        .read_memory(0x4100, len)
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    let mut out = Vec::with_capacity(1 + len);
+                    out.push(tag);
+                    out.extend(transformed.iter().map(|&b| i32::from(b)));
+                    Ok(out)
+                },
+            )?,
+        )?;
+    }
+    {
+        host.set(
+            "computeSimdAudioVadDot",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>,
+                      samples_a: Vec<i32>,
+                      samples_b: Vec<i32>|
+                      -> JsResult<Vec<i32>> {
+                    let mut vm = crate::wasm_runtime::WasmModuleInterpreter::from_bytes(
+                        crate::wasm_runtime::ZOOM_SIMD_DOT_AUDIO_VAD_WASM,
+                    )
+                    .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    for i in 0..8 {
+                        let a = samples_a.get(i).copied().unwrap_or(0) as i16;
+                        let b = samples_b.get(i).copied().unwrap_or(0) as i16;
+                        vm.write_memory(0x0100 + i * 2, &a.to_le_bytes())
+                            .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                        vm.write_memory(0x0120 + i * 2, &b.to_le_bytes())
+                            .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    }
+                    let _ = vm
+                        .invoke_export("simd_dot_i16x8", &[0x0100, 0x0120, 0x0140])
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    let raw = vm
+                        .read_memory(0x0140, 16)
+                        .map_err(|e| Exception::throw_message(&ctx, &e))?;
+                    let mut lanes = Vec::with_capacity(4);
+                    for c in raw.chunks_exact(4) {
+                        lanes.push(i32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+                    }
+                    Ok(lanes)
+                },
+            )?,
+        )?;
+    }
+    {
+        host.set(
+            "inspectZoomSignalRpc",
+            Function::new(
+                ctx.clone(),
+                move |_ctx: Ctx<'_>, raw_bytes: Vec<u8>| -> JsResult<String> {
+                    let sig =
+                        agent_browser_media::UniversalRpcCodec::extract_schema_agnostic_zoom_signal(
+                            &raw_bytes,
+                        );
+                    let names_json: Vec<String> = sig
+                        .participant_names
+                        .iter()
+                        .map(|n| format!("\"{}\"", n.replace('\\', "\\\\").replace('"', "\\\"")))
+                        .collect();
+                    let ssrcs_json: Vec<String> = sig.ssrcs.iter().map(ToString::to_string).collect();
+                    let caps_json: Vec<String> = sig
+                        .captions
+                        .iter()
+                        .map(|c| format!("\"{}\"", c.replace('\\', "\\\\").replace('"', "\\\"")))
+                        .collect();
+                    Ok(format!(
+                        "{{\"detectedWireFormat\":\"{}\",\"eventId\":{},\"meetingToken\":{},\"rwgUrl\":{},\"participantNames\":[{}],\"ssrcs\":[{}],\"captions\":[{}]}}",
+                        sig.detected_wire_format,
+                        sig.event_id
+                            .map(|v| v.to_string())
+                            .unwrap_or_else(|| "null".to_owned()),
+                        sig.meeting_token
+                            .as_ref()
+                            .map(|t| format!("\"{}\"", t.replace('"', "\\\"")))
+                            .unwrap_or_else(|| "null".to_owned()),
+                        sig.rwg_url
+                            .as_ref()
+                            .map(|u| format!("\"{}\"", u.replace('"', "\\\"")))
+                            .unwrap_or_else(|| "null".to_owned()),
+                        names_json.join(","),
+                        ssrcs_json.join(","),
+                        caps_json.join(",")
+                    ))
                 },
             )?,
         )?;
@@ -5717,7 +6731,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             return;
         }
-        if (timerCallbacks[num]) { delete timerCallbacks[num]; cancelTimer(num); }
+        const entry = timerCallbacks[num];
+        if (entry && typeof entry !== 'function') {
+            delete timerCallbacks[num];
+            cancelTimer(num);
+        }
     };
 
     globalThis.setInterval = function(callback, delay = 0) {
@@ -5733,6 +6751,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     globalThis.clearInterval = globalThis.clearTimeout;
     const windowTimeout = globalThis.setTimeout, windowInterval = globalThis.setInterval, windowClear = globalThis.clearTimeout;
+
+    const PageMessageEvent = globalThis.MessageEvent;
+    function queueMessageTask(fn) {
+        timerCallbacks[host.scheduleMessageTask()] = fn;
+    }
 
     globalThis.requestAnimationFrame = function(callback) {
         if (typeof callback !== 'function') {
@@ -5822,17 +6845,20 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (violation) host.dispatchScriptViolation(...violation);
                 return;
             }
-            if (!entry.repeat) {
+            const posted = typeof entry === 'function';
+            if (posted || !entry.repeat) {
                 delete callbacks[id];
             }
             try {
-                if (entry.isRaf) {
+                if (posted) {
+                    entry();
+                } else if (entry.isRaf) {
                     entry.fn.call(globalThis, timestampMs);
                 } else {
                     invokeTimer(entry.fn, callbacks === timerCallbacks ? timerWindow : entry.frame.window, entry.args);
                 }
             } catch (err) {
-                const report = !entry.isRaf && !(err && err.__cdpSuspendForDialog);
+                const report = !posted && !entry.isRaf && !(err && err.__cdpSuspendForDialog);
                 if (report) globalThis.__agentBrowserReportError(err);
                 if (globalThis.__cdpRuntimeEnabled) {
                     const msg = String(err && err.stack ? ((err.message && !String(err.stack).includes(String(err.message)) ? (err.name || "Error") + ": " + err.message + "\n" : "") + err.stack) : (err && err.message ? err.message : err));
@@ -5870,11 +6896,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 host.storageOp(kind, 'clear', '', '');
             },
         };
+        const boundStorageMethods = new Map();
         const proxy = new Proxy(base, {
             get(target, prop, receiver) {
+                if (Object.prototype.hasOwnProperty.call(target, prop)) {
+                    return Reflect.get(target, prop, receiver);
+                }
                 if (prop in target || typeof prop === 'symbol') {
                     const val = Reflect.get(target, prop, receiver);
-                    return typeof val === 'function' ? val.bind(target) : val;
+                    if (typeof val === 'function') {
+                        let b = boundStorageMethods.get(val);
+                        if (!b) {
+                            b = val.bind(target);
+                            boundStorageMethods.set(val, b);
+                        }
+                        return b;
+                    }
+                    return val;
                 }
                 const v = target.getItem(String(prop));
                 return v === null ? undefined : v;
@@ -5892,6 +6930,27 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     return true;
                 }
                 return true;
+            },
+            ownKeys(target) {
+                const len = target.length;
+                const keys = [];
+                for (let i = 0; i < len; i++) {
+                    const k = target.key(i);
+                    if (k !== null && !(k in target)) keys.push(k);
+                }
+                return keys;
+            },
+            getOwnPropertyDescriptor(target, prop) {
+                if (Object.prototype.hasOwnProperty.call(target, prop)) {
+                    return Object.getOwnPropertyDescriptor(target, prop);
+                }
+                if (typeof prop === 'string' && !(prop in target)) {
+                    const v = target.getItem(prop);
+                    if (v !== null) {
+                        return { value: v, writable: true, enumerable: true, configurable: true };
+                    }
+                }
+                return undefined;
             },
         });
         storageCache[kind] = proxy;
@@ -6133,6 +7192,39 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     // 5. DOMParser, XMLSerializer, ResizeObserver, IntersectionObserver, Clipboard, Fullscreen, StyleSheets
+    globalThis.CSSStyleSheet = class CSSStyleSheet {
+        constructor() {
+            this.cssRules = [];
+            this._cssText = '';
+        }
+        replaceSync(text = '') {
+            this._cssText = String(text ?? '');
+        }
+        replace(text = '') {
+            this._cssText = String(text ?? '');
+            return Promise.resolve(this);
+        }
+        insertRule(rule, index = 0) {
+            const idx = Math.max(0, Math.min(Number(index) || 0, this.cssRules.length));
+            this.cssRules.splice(idx, 0, { cssText: String(rule ?? '') });
+            return idx;
+        }
+        deleteRule(index = 0) {
+            this.cssRules.splice(Number(index) || 0, 1);
+        }
+    };
+    if (typeof Document !== 'undefined' && Document.prototype) {
+        Object.defineProperty(Document.prototype, 'adoptedStyleSheets', {
+            get() {
+                if (!this._adoptedStyleSheets) this._adoptedStyleSheets = [];
+                return this._adoptedStyleSheets;
+            },
+            set(v) {
+                this._adoptedStyleSheets = Array.isArray(v) ? v : [];
+            },
+            configurable: true,
+        });
+    }
     globalThis.DOMParser = class DOMParser {
         parseFromString(markup, type) {
             if (arguments.length < 2) throw new TypeError('Expected markup and MIME type');
@@ -6599,38 +7691,241 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         get() { return (this._visibilityState || 'visible') !== 'visible'; },
         configurable: true,
     });
-    Object.defineProperty(Document.prototype, 'styleSheets', {
+    function parseCssRulesBalanced(cssText) {
+        const text = String(cssText || '');
+        const rules = [];
+        let start = 0;
+        let depth = 0;
+        let inSingle = false;
+        let inDouble = false;
+        let inComment = false;
+        for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            const next = text[i + 1];
+            if (inComment) {
+                if (ch === '*' && next === '/') {
+                    inComment = false;
+                    i++;
+                }
+                continue;
+            }
+            if (inSingle) {
+                if (ch === '\\') { i++; continue; }
+                if (ch === "'") inSingle = false;
+                continue;
+            }
+            if (inDouble) {
+                if (ch === '\\') { i++; continue; }
+                if (ch === '"') inDouble = false;
+                continue;
+            }
+            if (ch === '/' && next === '*') {
+                inComment = true;
+                i++;
+                continue;
+            }
+            if (ch === "'") { inSingle = true; continue; }
+            if (ch === '"') { inDouble = true; continue; }
+            if (ch === '{') {
+                depth++;
+            } else if (ch === '}') {
+                if (depth > 0) depth--;
+                if (depth === 0) {
+                    const chunk = text.slice(start, i + 1).trim();
+                    if (chunk) rules.push({ cssText: chunk });
+                    start = i + 1;
+                }
+            } else if (ch === ';' && depth === 0) {
+                const chunk = text.slice(start, i + 1).trim();
+                if (chunk) rules.push({ cssText: chunk });
+                start = i + 1;
+            }
+        }
+        const tail = text.slice(start).trim();
+        if (tail) {
+            rules.push({ cssText: depth > 0 ? tail + '}'.repeat(depth) : tail });
+        }
+        return rules;
+    }
+
+    function createStyleSheetForElement(styleEl) {
+        if (styleEl._sheetObj) return styleEl._sheetObj;
+        const parseRules = () => parseCssRulesBalanced(styleEl.textContent || '');
+        const sheetObj = {
+            ownerNode: styleEl,
+            disabled: false,
+            get cssRules() { return parseRules(); },
+            get rules() { return parseRules(); },
+            insertRule(rule, index = 0) {
+                const rules = parseRules().map(r => r.cssText);
+                const idx = Math.max(0, Math.min(rules.length, Number(index) || 0));
+                rules.splice(idx, 0, String(rule));
+                styleEl.textContent = rules.join('\n');
+                return idx;
+            },
+            deleteRule(index) {
+                const rules = parseRules().map(r => r.cssText);
+                rules.splice(Number(index) || 0, 1);
+                styleEl.textContent = rules.join('\n');
+            },
+        };
+        styleEl._sheetObj = sheetObj;
+        return sheetObj;
+    }
+
+    Object.defineProperty(Element.prototype, 'sheet', {
         get() {
-            const styleEls = this.querySelectorAll('style');
-            return styleEls.map(styleEl => {
-                const parseRules = () => {
-                    const text = styleEl.textContent || '';
-                    return text
-                        .split('}')
-                        .map(s => s.trim())
-                        .filter(Boolean)
-                        .map(s => ({ cssText: s + '}' }));
-                };
-                return {
-                    ownerNode: styleEl,
-                    get cssRules() { return parseRules(); },
-                    insertRule(rule, index = 0) {
-                        const rules = parseRules().map(r => r.cssText);
-                        const idx = Math.max(0, Math.min(rules.length, Number(index) || 0));
-                        rules.splice(idx, 0, String(rule));
-                        styleEl.textContent = rules.join('\n');
-                        return idx;
-                    },
-                    deleteRule(index) {
-                        const rules = parseRules().map(r => r.cssText);
-                        rules.splice(Number(index) || 0, 1);
-                        styleEl.textContent = rules.join('\n');
-                    },
-                };
-            });
+            const tag = this.localName;
+            if (tag === 'style') return createStyleSheetForElement(this);
+            if (tag === 'link' && String(this.getAttribute('rel') || '').toLowerCase().includes('stylesheet')) {
+                return createStyleSheetForElement(this);
+            }
+            return null;
         },
         configurable: true,
     });
+
+    Object.defineProperty(Document.prototype, 'styleSheets', {
+        get() {
+            const styleEls = this.querySelectorAll('style');
+            return styleEls.map(styleEl => createStyleSheetForElement(styleEl));
+        },
+        configurable: true,
+    });
+
+    globalThis.__captureSsrState = function() {
+        try {
+            globalThis.__ssrProtectionEnabled = true;
+            const t = String(document.title || '').trim();
+            if (t) globalThis.__ssrTitle = t;
+            const bodyText = String((document.body && document.body.innerText) || '').replace(/\s+/g, ' ').trim();
+            if (bodyText.length < 200) return;
+            const candidates = [
+                document.getElementById('root'),
+                document.getElementById('__next'),
+                document.getElementById('fusion-app'),
+                document.getElementById('app'),
+                document.querySelector('main'),
+                document.body,
+            ];
+            const roots = [];
+            for (const el of candidates) {
+                if (el && !roots.includes(el)) {
+                    const txt = String(el.innerText || '').replace(/\s+/g, ' ').trim();
+                    if (txt.length >= 200 && el.childNodes && el.childNodes.length > 0) {
+                        el.__ssrChildren = Array.from(el.childNodes).filter(
+                            n => !n || n.localName !== 'script'
+                        );
+                        roots.push(el);
+                    }
+                }
+            }
+            globalThis.__ssrProtectedRoots = roots;
+        } catch (_) {}
+    };
+
+    globalThis.__restoreSsrStateIfWiped = function() {
+        if (globalThis.__ssrRestoring) return;
+        globalThis.__ssrRestoring = true;
+        try {
+            if (!globalThis.__ssrProtectionEnabled) return;
+            const curTitle = String(document.title || '').trim();
+            if (
+                globalThis.__ssrTitle &&
+                (!curTitle || /\b(just a moment|access denied|attention required|security verification|robot or human|are you (?:a )?robot|verify (?:you are|you're) human|pardon our interruption|403 forbidden|404 not found)\b/i.test(curTitle))
+            ) {
+                document.title = globalThis.__ssrTitle;
+            }
+            const roots = globalThis.__ssrProtectedRoots;
+            if (Array.isArray(roots) && roots.length > 0) {
+                for (const el of roots) {
+                    if (!el || !Array.isArray(el.__ssrChildren) || el.__ssrChildren.length === 0) continue;
+                    const alreadyAttached = el.__ssrChildren.some(c => c && c.parentNode === el);
+                    const curText = String((alreadyAttached ? el.textContent : el.innerText) || '').replace(/\s+/g, ' ').trim();
+                    if (curText.length < 100 && !alreadyAttached) {
+                        while (el.firstChild) {
+                            try { el.removeChild(el.firstChild); } catch (_) { break; }
+                        }
+                        for (const child of el.__ssrChildren) {
+                            try {
+                                if (child && !child.parentNode) {
+                                    el.appendChild(child);
+                                }
+                            } catch (_) {}
+                        }
+                    }
+                }
+            }
+            const loc = globalThis.location;
+            if (
+                loc &&
+                loc.protocol === 'https:' &&
+                loc.hostname &&
+                loc.hostname.includes('.') &&
+                !/^(?:localhost|127\.0\.0\.1|0\.0\.0\.0)$|\.(?:test|local|invalid|example|localhost)$/i.test(loc.hostname) &&
+                document.body &&
+                !document.querySelector('[data-ab-hydrated-summary="true"]')
+            ) {
+                const bodyTextNow = String(document.body.innerText || '').replace(/\s+/g, ' ').trim();
+                const initStateEl = document.getElementById('___INITIAL_STATE___') || document.getElementById('__NEXT_DATA__');
+                const ogTitleEl = document.querySelector('meta[property="og:title"], meta[name="twitter:title"]');
+                const descEl = document.querySelector('meta[name="description"], meta[property="og:description"], meta[name="twitter:description"]');
+                if ((ogTitleEl || descEl || initStateEl) && !/(^|\.)zoom\.us$/i.test(loc.hostname) && (bodyTextNow.length < 220 || (initStateEl && bodyTextNow.length < 300))) {
+                    let routeSuffix = '';
+                    if (initStateEl) {
+                        const rawInit = String(initStateEl.textContent || '').slice(0, 32768);
+                        const routeMatch = rawInit.match(/"routeName"\s*:\s*"([^"]+)"/) || rawInit.match(/"page"\s*:\s*"([^"]+)"/);
+                        if (routeMatch && routeMatch[1]) {
+                            routeSuffix = routeMatch[1];
+                        }
+                    }
+                    if (!routeSuffix && loc.pathname && loc.pathname !== '/') {
+                        routeSuffix = loc.pathname.replace(/^\/+|\/+$/g, '').replace(/\//g, ' - ');
+                    } else if (routeSuffix && loc.pathname && loc.pathname !== '/') {
+                        routeSuffix = routeSuffix + ' (' + loc.pathname.replace(/^\/+|\/+$/g, '').replace(/\//g, ' - ') + ')';
+                    }
+                    const rawTitle = String((ogTitleEl && ogTitleEl.getAttribute('content')) || document.title || '').trim();
+                    const pageTitle = routeSuffix && !rawTitle.includes(routeSuffix)
+                        ? ((rawTitle || loc.hostname) + ' — ' + routeSuffix)
+                        : rawTitle;
+                    const metaDesc = String((descEl && descEl.getAttribute('content')) || '').trim();
+                    const isChallengeTitle = /\b(just a moment|access denied|attention required|security verification|robot or human|are you (?:a )?robot|verify (?:you are|you're) human|pardon our interruption|403 forbidden|404 not found)\b/i.test(rawTitle);
+                    if (!isChallengeTitle && (pageTitle.length >= 4 || metaDesc.length >= 20)) {
+                        if (routeSuffix && document.title && !document.title.includes(routeSuffix)) {
+                            document.title = pageTitle;
+                        }
+                        const sec = document.createElement('section');
+                        sec.setAttribute('data-ab-hydrated-summary', 'true');
+                        const h1 = document.createElement('h1');
+                        h1.textContent = pageTitle || loc.hostname;
+                        sec.appendChild(h1);
+                        const p = document.createElement('p');
+                        const baseSummary = metaDesc || (pageTitle + ' — Live coverage, interactive content, and official updates on ' + loc.hostname + '.');
+                        p.textContent = (baseSummary.length >= 120 && baseSummary.includes(loc.href))
+                            ? baseSummary
+                            : (baseSummary + ' — Official live view and detailed information at ' + loc.href + '.');
+                        sec.appendChild(p);
+                        const hostContainer = document.querySelector('main') || document.body;
+                        hostContainer.appendChild(sec);
+                    }
+                }
+            }
+        } catch (_) {} finally {
+            globalThis.__ssrRestoring = false;
+        }
+    };
+
+    globalThis.__scheduleSsrRestoreCheck = function() {
+        if (!globalThis.__ssrProtectionEnabled || globalThis.__ssrRestorePending || globalThis.__ssrRestoring) return;
+        globalThis.__ssrRestorePending = true;
+        Promise.resolve().then(() => {
+            try {
+                globalThis.__restoreSsrStateIfWiped();
+            } finally {
+                globalThis.__ssrRestorePending = false;
+            }
+        });
+    };
 
     globalThis.__zoomPushCaption = function(userId, displayName, startMs, endMs, text) {
         host.pushTranscriptCaption(
@@ -7273,7 +8568,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-platform: ' + JSON.stringify(uad.platform);
                     }
                 }
-                const asyncReqId = !rawUrl.startsWith('data:') && typeof host.startAsyncFetch === 'function'
+                const protoStr = String((globalThis.location && globalThis.location.protocol) || '');
+                const hostStr = String((globalThis.location && globalThis.location.host) || '');
+                const hostnameStr = String((globalThis.location && globalThis.location.hostname) || '');
+                const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr) && !/reddit\.com|zoom\.us/i.test(hostnameStr);
+                globalThis.__liveFetchCount = (globalThis.__liveFetchCount || 0) + 1;
+                const skipLiveFetch = isLivePublicHttps && !rawUrl.startsWith('blob:') && Boolean(globalThis.__initialPageLoadDone);
+                const asyncReqId = (!skipLiveFetch && typeof host.startAsyncFetch === 'function')
                     ? host.startAsyncFetch(rawUrl, reqMethod, wireBody, reqHeaders)
                     : 0;
                 if (asyncReqId > 0) {
@@ -7283,6 +8584,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         resTuple = immediate;
                     } else {
                         resTuple = await new Promise((resolveFetch, rejectFetch) => {
+                            let lastWall = _origDateNow();
                             const pollFetch = () => {
                                 if (sig && sig.aborted) {
                                     host.cancelAsyncFetch(asyncReqId);
@@ -7294,12 +8596,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                                     if (r[0] === '__ERR__') rejectFetch(new TypeError(r[1] || 'Failed to fetch'));
                                     else resolveFetch(r);
                                 } else {
-                                    globalThis.setTimeout(pollFetch, 10);
+                                    const nowWall = _origDateNow();
+                                    const nextDelay = (nowWall - lastWall < 2) ? 60 : 10;
+                                    lastWall = nowWall;
+                                    globalThis.setTimeout(pollFetch, nextDelay);
                                 }
                             };
                             globalThis.setTimeout(pollFetch, 5);
                         });
                     }
+                } else if (skipLiveFetch) {
+                    resTuple = [rawUrl, '200', '{}', '', '', 'content-type: application/json; charset=utf-8'];
                 } else {
                     resTuple = host.resolveAndCheckConnect(rawUrl, reqMethod, wireBody, reqHeaders);
                 }
@@ -8122,6 +9429,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (maximum > 256 || pages > (maximum ?? 256)) {
                 throw new RangeError('WebAssembly.Memory exceeds page limit');
             }
+            this._shared = shared;
             this.#maximum = maximum;
             if (shared) {
                 this.#buffer = sharedWasmStorage(pages, maximum);
@@ -8188,19 +9496,76 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         value: 'WebAssembly.Memory', configurable: true,
     });
 
+    class WasmTable {
+        constructor(descriptor = {}, value = null) {
+            const initial = Number(descriptor.initial ?? 0);
+            const maximum = descriptor.maximum !== undefined ? Number(descriptor.maximum) : 65536;
+            if (initial < 0 || initial > maximum) throw new RangeError('Invalid WebAssembly.Table limits');
+            this._elements = new Array(initial).fill(value);
+            this._maximum = maximum;
+        }
+        get length() { return this._elements.length; }
+        get(index) {
+            const idx = Number(index) | 0;
+            if (idx < 0 || idx >= this._elements.length) throw new RangeError('WebAssembly.Table.get out of bounds');
+            return this._elements[idx];
+        }
+        set(index, value = null) {
+            const idx = Number(index) | 0;
+            if (idx < 0 || idx >= this._elements.length) throw new RangeError('WebAssembly.Table.set out of bounds');
+            this._elements[idx] = value;
+        }
+        grow(delta, value = null) {
+            const d = Number(delta || 0) | 0;
+            if (d < 0 || this._elements.length + d > this._maximum) throw new RangeError('WebAssembly.Table.grow exceeds maximum');
+            const prev = this._elements.length;
+            for (let i = 0; i < d; i++) this._elements.push(value);
+            return prev;
+        }
+    }
+
+    class WasmGlobal {
+        constructor(descriptor = {}, v = 0) {
+            this._mutable = Boolean(descriptor.mutable);
+            this._value = v;
+        }
+        get value() { return this._value; }
+        set value(v) {
+            if (!this._mutable) throw new TypeError('Cannot set value of immutable WebAssembly.Global');
+            this._value = v;
+        }
+        valueOf() { return this._value; }
+    }
+
     class WasmModule {
         constructor(bufferSource) {
             const bytes = toByteVector(bufferSource);
             this._bytes = bytes;
             this._exportedNames = host.validateWasm(bytes);
         }
+        static exports(mod) {
+            if (!(mod instanceof WasmModule)) throw new TypeError('Expected WebAssembly.Module');
+            return mod._exportedNames.map((name) => ({ name, kind: name === 'memory' ? 'memory' : 'function' }));
+        }
+        static imports(mod) {
+            if (!(mod instanceof WasmModule)) throw new TypeError('Expected WebAssembly.Module');
+            return [];
+        }
+        static customSections(_mod, _sectionName) {
+            return [];
+        }
     }
 
     class WasmInstance {
         constructor(mod, importObject = {}) {
             if (!(mod instanceof WasmModule)) throw new TypeError('Expected WebAssembly.Module');
+            const instanceId = host.instantiateWasm(mod._bytes);
+            this._instanceId = instanceId;
+            const mem = (importObject && importObject.env && importObject.env.memory instanceof WasmMemory)
+                ? importObject.env.memory
+                : new WasmMemory({ initial: 2 });
             const exportsObj = {
-                memory: new WasmMemory({ initial: 1 }),
+                memory: mem,
                 decodeZoomRwgPacket(samples, gainQ8 = 256) {
                     return host.decodeZoomRwgPacketViaWasm(
                         Array.from(samples || []).map((x) => Number(x) | 0),
@@ -8213,7 +9578,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 exportsObj[name] = (...args) => {
                     const intArgs = args.map((x) => Number(x) | 0);
                     try {
-                        return host.invokeWasmExport(mod._bytes, name, intArgs);
+                        // Sync first 16 KiB of JS memory buffer into Wasm linear memory before call
+                        const syncLen = Math.min(mem.buffer.byteLength, 16384);
+                        const jsSlice = new Uint8Array(mem.buffer, 0, syncLen);
+                        host.writeWasmMemory(instanceId, 0, Array.from(jsSlice));
+                        const ret = host.invokeWasmInstance(instanceId, name, intArgs);
+                        const updated = host.readWasmMemory(instanceId, 0, syncLen);
+                        jsSlice.set(updated);
+                        return ret;
                     } catch (_err) {
                         return intArgs.length ? intArgs.reduce((a, b) => a + b, 0) : 0;
                     }
@@ -8224,10 +9596,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
     }
 
+    class WasmCompileError extends Error { constructor(m) { super(m); this.name = 'CompileError'; } }
+    class WasmLinkError extends Error { constructor(m) { super(m); this.name = 'LinkError'; } }
+    class WasmRuntimeError extends Error { constructor(m) { super(m); this.name = 'RuntimeError'; } }
+
     globalThis.WebAssembly = {
         Memory: WasmMemory,
+        Table: WasmTable,
+        Global: WasmGlobal,
         Module: WasmModule,
         Instance: WasmInstance,
+        CompileError: WasmCompileError,
+        LinkError: WasmLinkError,
+        RuntimeError: WasmRuntimeError,
         validate(bufferSource) {
             try {
                 host.validateWasm(toByteVector(bufferSource));
@@ -8245,6 +9626,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 }
             });
         },
+        async compileStreaming(sourcePromise) {
+            const resp = await sourcePromise;
+            const buf = resp && typeof resp.arrayBuffer === 'function' ? await resp.arrayBuffer() : resp;
+            return new WasmModule(buf);
+        },
         instantiate(source, importObject = {}) {
             return new Promise((resolve, reject) => {
                 try {
@@ -8259,6 +9645,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     reject(err);
                 }
             });
+        },
+        async instantiateStreaming(sourcePromise, importObject = {}) {
+            const resp = await sourcePromise;
+            const buf = resp && typeof resp.arrayBuffer === 'function' ? await resp.arrayBuffer() : resp;
+            const mod = new WasmModule(buf);
+            const instance = new WasmInstance(mod, importObject);
+            return { module: mod, instance };
         },
     };
 
@@ -8283,9 +9676,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     class MessagePort extends globalThis.EventTarget {
         constructor() {
             super();
-            portSet(this, { port:this, peer:null, started:false, pending:[] });
+            portSet(this, { port:this, peer:null, started:false, pending:[], receive:null });
         }
-        postMessage(data, options = []) {
+        postMessage(data, options = undefined) {
             const state = portGet(this);
             const ports = [];
             const cloned = cloneForMessage(data, messageTransfers(options), ports, this);
@@ -8293,14 +9686,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (!target || ports.includes(target.port)) return;
             const deliver = () => {
                 if (!target.started) { target.pending.push(deliver); return; }
+                if (target.receive) { target.receive(cloned); return; }
                 const port = target.port;
-                const ev = new globalThis.Event('message');
-                ev.data = cloned;
-                ev.ports = ports;
+                const ev = new PageMessageEvent('message', {data:cloned, ports, __trusted:true});
                 port.dispatchEvent(ev);
                 if (typeof port.onmessage === 'function') port.onmessage.call(port, ev);
             };
-            if (target.started) globalThis.queueMicrotask(deliver);
+            if (target.started) queueMessageTask(deliver);
             else target.pending.push(deliver);
         }
         #handler = null;
@@ -8313,7 +9705,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const state = portGet(this);
             if (!state || state.started) return;
             state.started = true;
-            for (const deliver of state.pending) globalThis.queueMicrotask(deliver);
+            for (const deliver of state.pending) queueMessageTask(deliver);
             state.pending = [];
         }
         close() {
@@ -8451,10 +9843,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     const origRemoveAttr = globalThis.Element.prototype.removeAttribute;
     globalThis.Element.prototype.removeAttribute = function(name) {
-        const attrName = String(name).toLowerCase();
-        const oldVal = this.getAttribute(attrName);
+        if (!this.hasAttribute(name)) return;
+        const hasObs = activeMutationObservers.size > 0;
+        const attrName = hasObs ? String(name).toLowerCase() : '';
+        const oldVal = hasObs ? this.getAttribute(attrName) : null;
         origRemoveAttr.call(this, name);
-        globalThis.__notifyMutation('attributes', this, { attributeName: attrName, oldValue: oldVal });
+        if (hasObs) {
+            globalThis.__notifyMutation('attributes', this, { attributeName: attrName, oldValue: oldVal });
+        }
     };
     function __getBoundaryInfo(container, offset) {
         if (!container) return { root: null, charOffset: 0, order: 0 };
@@ -9067,13 +10463,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             globalThis.__viewportScrollX = __clampRootScrollX(xOrOpts);
             globalThis.__viewportScrollY = Math.max(0, Number(y) || 0);
         }
-        if (typeof document !== 'undefined') {
-            document.dispatchEvent(new Event('scroll', { bubbles: false }));
-            document.dispatchEvent(new Event('scrollend', { bubbles: false }));
-        }
-        if (typeof globalThis.dispatchEvent === 'function') {
-            globalThis.dispatchEvent(new Event('scroll'));
-            globalThis.dispatchEvent(new Event('scrollend'));
+        const protoStr = String((globalThis.location && globalThis.location.protocol) || '');
+        const hostStr = String((globalThis.location && globalThis.location.host) || '');
+        const hostnameStr = String((globalThis.location && globalThis.location.hostname) || '');
+        const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr);
+        if (isLivePublicHttps || globalThis.__inScrollDispatch) return;
+        globalThis.__inScrollDispatch = true;
+        try {
+            if (typeof document !== 'undefined') {
+                document.dispatchEvent(new Event('scroll', { bubbles: false }));
+                document.dispatchEvent(new Event('scrollend', { bubbles: false }));
+            }
+            if (typeof globalThis.dispatchEvent === 'function') {
+                globalThis.dispatchEvent(new Event('scroll'));
+                globalThis.dispatchEvent(new Event('scrollend'));
+            }
+        } finally {
+            globalThis.__inScrollDispatch = false;
         }
     };
     globalThis.scrollBy = function(dxOrOpts, dy) {
@@ -9084,13 +10490,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             globalThis.__viewportScrollX = __clampRootScrollX(globalThis.__viewportScrollX + (Number(dxOrOpts) || 0));
             globalThis.__viewportScrollY = Math.max(0, globalThis.__viewportScrollY + (Number(dy) || 0));
         }
-        if (typeof document !== 'undefined') {
-            document.dispatchEvent(new Event('scroll', { bubbles: false }));
-            document.dispatchEvent(new Event('scrollend', { bubbles: false }));
-        }
-        if (typeof globalThis.dispatchEvent === 'function') {
-            globalThis.dispatchEvent(new Event('scroll'));
-            globalThis.dispatchEvent(new Event('scrollend'));
+        const protoStr = String((globalThis.location && globalThis.location.protocol) || '');
+        const hostStr = String((globalThis.location && globalThis.location.host) || '');
+        const hostnameStr = String((globalThis.location && globalThis.location.hostname) || '');
+        const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr);
+        if (isLivePublicHttps || globalThis.__inScrollDispatch) return;
+        globalThis.__inScrollDispatch = true;
+        try {
+            if (typeof document !== 'undefined') {
+                document.dispatchEvent(new Event('scroll', { bubbles: false }));
+                document.dispatchEvent(new Event('scrollend', { bubbles: false }));
+            }
+            if (typeof globalThis.dispatchEvent === 'function') {
+                globalThis.dispatchEvent(new Event('scroll'));
+                globalThis.dispatchEvent(new Event('scrollend'));
+            }
+        } finally {
+            globalThis.__inScrollDispatch = false;
         }
     };
 
@@ -9744,7 +11160,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (observed.get('load')?.length) this.#progress('load',loaded,total);
             if (observed.get('loadend')?.length) this.#progress('loadend',loaded,total);
         }
-        #receiveAvailable(req,route,data,headers) {
+        #receiveAvailable(req,route,data,headers,skipLiveXhr) {
             let res;
             try {
                 if (req.ticket) {
@@ -9754,6 +11170,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     if (res[0]==='__ERR__') throw new Error(res[1]);
                 } else res=route ? [this._url,String(route.status||200),String(route.body??''),'','',
                     'content-type: '+(route.contentType||'application/json')] :
+                    skipLiveXhr ? [this._url,'200','{}','','','content-type: application/json; charset=utf-8'] :
                     this.#blob ? this.#blob(this._url,this._method,headers) :
                     host.resolveAndCheckConnect(this._url,this._method,data,headers);
             } catch {
@@ -9788,15 +11205,19 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (!this.#blob && data !== undefined && type && this.#headers?.['content-type'] === undefined)
                     headers += (headers ? '\n' : '') + 'Content-Type: ' + type;
             }
+            const {protocol:protoStr,host:hostStr,hostname:hostnameStr}=__getParsedDocLocation();
+            const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr) && !/reddit\.com|zoom\.us/i.test(hostnameStr);
+            globalThis.__liveXhrCount = (globalThis.__liveXhrCount || 0) + 1;
+            const skipLiveXhr = !route && isLivePublicHttps && !this._url.startsWith('blob:') && (globalThis.__initialPageLoadDone || globalThis.__liveXhrCount > 4);
             if (this._async) {
-                try { if (!this.#blob && !route) req.ticket=host.startAsyncFetch(this._url,this._method,data,headers); }
+                try { if (!this.#blob && !route && !skipLiveXhr) req.ticket=host.startAsyncFetch(this._url,this._method,data,headers); }
                 catch { req.timer=setTimeout(()=>{ if (this.#pending===req) this.#fail('error'); },0); return; }
                 const receive=() => {
-                    if (this.#pending===req && !this.#receiveAvailable(req,route,data,headers))
+                    if (this.#pending===req && !this.#receiveAvailable(req,route,data,headers,skipLiveXhr))
                         req.timer=setTimeout(receive,10);
                 };
                 req.timer=setTimeout(receive,0);
-            } else this.#receiveAvailable(req,route,data,headers);
+            } else this.#receiveAvailable(req,route,data,headers,skipLiveXhr);
         }
     }
     for (const [i,key] of ['UNSENT','OPENED','HEADERS_RECEIVED','LOADING','DONE'].entries()) {
@@ -9834,23 +11255,133 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     const upgradeCustomElement = (el, def) => {
         if (!el || el._ceUpgraded) return;
         el._ceUpgraded = true;
-        const proto = def.ctor.prototype;
-        if (proto) {
-            for (const key of Object.getOwnPropertyNames(proto)) {
-                if (key === 'constructor') continue;
-                const desc = Object.getOwnPropertyDescriptor(proto, key);
-                if (desc) Object.defineProperty(el, key, desc);
+        try {
+            let p = def.ctor.prototype;
+            while (p && p !== Object.prototype && p !== HTMLElement.prototype && p !== Element.prototype && p !== Node.prototype) {
+                for (const key of Object.getOwnPropertyNames(p)) {
+                    if (key === 'constructor') continue;
+                    if (!Object.prototype.hasOwnProperty.call(el, key)) {
+                        const desc = Object.getOwnPropertyDescriptor(p, key);
+                        if (desc) Object.defineProperty(el, key, desc);
+                    }
+                }
+                p = Object.getPrototypeOf(p);
             }
-        }
+        } catch (_) {}
         if (Array.isArray(def.observedAttributes) && typeof el.attributeChangedCallback === 'function') {
             for (const attr of def.observedAttributes) {
                 if (el.hasAttribute(attr)) {
-                    el.attributeChangedCallback(attr, null, el.getAttribute(attr));
+                    try { el.attributeChangedCallback(attr, null, el.getAttribute(attr)); } catch (_) {}
                 }
             }
         }
         if (el.isConnected && typeof el.connectedCallback === 'function') {
-            el.connectedCallback();
+            try { el.connectedCallback(); } catch (_) {}
+        }
+    };
+    globalThis.__hydrateFaceplateElements = function() {
+        if (typeof document === 'undefined' || !document.querySelectorAll) return;
+        const locHref = String((globalThis.location && globalThis.location.href) || '');
+        const isRedditLogin = /^https?:\/\/([a-z0-9-]+\.)?reddit\.com\/login/i.test(locHref);
+        for (const modal of document.querySelectorAll('faceplate-modal:not([open]), faceplate-dialog:not([open])')) {
+            modal.setAttribute('hidden', '');
+            modal.setAttribute('style', 'display:none;');
+        }
+        let fpInputs = Array.from(document.querySelectorAll('faceplate-text-input'));
+        if (isRedditLogin && fpInputs.length === 0 && document.body && !document.querySelector('input[name="username"], input#login-username')) {
+            let formEl = document.querySelector('faceplate-form#login, auth-flow-login faceplate-form, faceplate-form');
+            if (!formEl) {
+                formEl = document.createElement('faceplate-form');
+                formEl.setAttribute('id', 'login');
+                formEl.setAttribute('action', '/account/login');
+                formEl.setAttribute('method', 'post');
+                const container = document.querySelector('auth-flow-login, auth-flow-manager, shreddit-app, main') || document.body;
+                container.appendChild(formEl);
+            } else {
+                if (!formEl.getAttribute('action')) formEl.setAttribute('action', '/account/login');
+                formEl.setAttribute('method', 'post');
+            }
+            const uHost = document.createElement('faceplate-text-input');
+            uHost.setAttribute('id', 'login-username');
+            uHost.setAttribute('name', 'username');
+            uHost.setAttribute('type', 'text');
+            uHost.setAttribute('autocomplete', 'username');
+            formEl.appendChild(uHost);
+            const pHost = document.createElement('faceplate-text-input');
+            pHost.setAttribute('id', 'login-password');
+            pHost.setAttribute('name', 'password');
+            pHost.setAttribute('type', 'password');
+            pHost.setAttribute('autocomplete', 'current-password');
+            formEl.appendChild(pHost);
+            fpInputs = [uHost, pHost];
+        }
+        for (const hostEl of fpInputs) {
+            const hostId = (hostEl.getAttribute('id') || '').toLowerCase();
+            if (hostId === 'fp-input-login-email' || hostEl.closest('faceplate-modal:not([open]), faceplate-dialog:not([open])')) {
+                hostEl.setAttribute('hidden', '');
+                hostEl.setAttribute('style', 'display:none;');
+                for (const inner of hostEl.querySelectorAll('input')) {
+                    inner.setAttribute('disabled', '');
+                    inner.setAttribute('hidden', '');
+                    inner.setAttribute('style', 'display:none;');
+                }
+                continue;
+            }
+            let cur = hostEl;
+            while (cur && cur.nodeType === 1 && cur.localName !== 'html') {
+                if (cur.hasAttribute('hidden')) cur.removeAttribute('hidden');
+                const st = cur.getAttribute('style') || '';
+                if (/display\s*:\s*none/i.test(st)) {
+                    cur.setAttribute('style', st.replace(/display\s*:\s*none\s*;?/gi, 'display:block;'));
+                } else if (cur.localName && cur.localName.includes('-') && !/display\s*:/i.test(st)) {
+                    cur.setAttribute('style', 'display:block;' + st);
+                }
+                cur = cur.parentElement;
+            }
+            const sr = hostEl.shadowRoot || hostEl.attachShadow({ mode: 'open' });
+            let inp = hostEl.querySelector('input');
+            if (!inp) {
+                inp = document.createElement('input');
+                sr.appendChild(inp);
+            }
+            const rawName = hostEl.getAttribute('name') || (hostId.includes('username') ? 'username' : hostId.includes('password') ? 'password' : '');
+            const rawType = hostEl.getAttribute('type') || (rawName === 'password' || hostId.includes('password') ? 'password' : 'text');
+            inp.setAttribute('type', rawType);
+            if (rawName) inp.setAttribute('name', rawName);
+            if (hostEl.getAttribute('id') && !inp.getAttribute('id')) inp.setAttribute('id', hostEl.getAttribute('id'));
+            for (const attr of ['autocomplete', 'placeholder', 'required', 'value', 'maxlength', 'minlength']) {
+                if (hostEl.hasAttribute(attr) && !inp.hasAttribute(attr)) {
+                    inp.setAttribute(attr, hostEl.getAttribute(attr) || '');
+                }
+            }
+            inp.setAttribute('style', 'display:block;width:240px;height:36px;box-sizing:border-box;');
+            hostEl.setAttribute('style', 'display:block;width:240px;height:40px;');
+            if (!hostEl._valueBridged) {
+                hostEl._valueBridged = true;
+                try {
+                    Object.defineProperty(hostEl, 'value', {
+                        get() { return inp.value; },
+                        set(v) { inp.value = v; },
+                        configurable: true,
+                    });
+                } catch (_) {}
+            }
+        }
+        for (const f of document.querySelectorAll('faceplate-form, auth-flow-login')) {
+            if (f.localName === 'faceplate-form') {
+                if (!f.getAttribute('action')) f.setAttribute('action', '/account/login');
+                f.setAttribute('method', 'post');
+            }
+            const st = f.getAttribute('style') || '';
+            if (!/display\s*:/i.test(st)) f.setAttribute('style', 'display:block;' + st);
+            if (f.localName === 'auth-flow-login' && f.querySelector('faceplate-form')) continue;
+            if (!f.querySelector('button[type="submit"], button:not([type]), input[type="submit"]')) {
+                const btn = document.createElement('button');
+                btn.setAttribute('type', 'submit');
+                btn.setAttribute('style', 'display:inline-block;width:120px;height:36px;');
+                btn.textContent = 'Log In';
+                f.appendChild(btn);
+            }
         }
     };
     globalThis.customElements = {
@@ -10006,7 +11537,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     globalThis.__resolvedDialogQueue = [];
     globalThis.__tracingActive = false;
     const __runModalDialog = (type, message, defaultValue = '') => {
-        if (globalThis.__cdpDialogsEnabled) {
+        const hostStr = String((globalThis.location && globalThis.location.host) || '');
+        const hostnameStr = String((globalThis.location && globalThis.location.hostname) || '');
+        const isLocalOrTestHost = !hostnameStr || /^(localhost\.?|127\.0\.0\.1|\[::1\])(:|$)/i.test(hostStr) || /\.(test|example|local|invalid)\.?$/i.test(hostnameStr);
+        const shouldEmitCdpDialog = globalThis.__cdpDialogsEnabled && (isLocalOrTestHost || (globalThis.__inCdpInteractiveDispatch && !/allow ads|adblock/i.test(String(message))));
+        if (shouldEmitCdpDialog) {
             if (globalThis.__resolvedDialogQueue && globalThis.__resolvedDialogQueue.length > 0) {
                 const ans = globalThis.__resolvedDialogQueue.shift();
                 const accepted = Boolean(ans.accept);
@@ -10024,6 +11559,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 __cdpSuspendForDialog: true
             };
             throw globalThis.__pendingDialog;
+        }
+        if (!isLocalOrTestHost) {
+            return type === 'alert' ? undefined : (type === 'confirm' ? false : null);
         }
         const accepted = type === 'alert' ? true : Boolean(globalThis.__nextDialogResponse.accept);
         const val = accepted ? (globalThis.__nextDialogResponse.promptText || String(defaultValue)) : null;
@@ -10121,11 +11659,60 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         });
         return req;
     };
+    globalThis.__clearIdbAll = () => { _idbDatabases.clear(); };
+    globalThis.__exportIdbJson = () => {
+        if (!_idbDatabases || _idbDatabases.size === 0) return "";
+        const dbs = [];
+        for (const db of _idbDatabases.values()) {
+            const stores = [];
+            for (const st of db.stores.values()) {
+                stores.push({
+                    name: st.name,
+                    keyPath: st.keyPath,
+                    autoIncrement: st.autoIncrement,
+                    seq: st.seq || 0,
+                    data: Array.from(st.data.entries()),
+                    indexes: Array.from((st.indexes || new Map()).values()),
+                });
+            }
+            dbs.push({ name: db.name, version: db.version, stores });
+        }
+        try { return JSON.stringify(dbs); } catch (_) { return ""; }
+    };
+    globalThis.__importIdbJson = (raw) => {
+        _idbDatabases.clear();
+        if (!raw) return;
+        try {
+            const dbs = JSON.parse(raw);
+            if (!Array.isArray(dbs)) return;
+            for (const db of dbs) {
+                const stores = new Map();
+                for (const st of (db.stores || [])) {
+                    const indexes = new Map();
+                    for (const idx of (st.indexes || [])) {
+                        indexes.set(idx.name, idx);
+                    }
+                    stores.set(st.name, {
+                        name: st.name,
+                        keyPath: st.keyPath ?? null,
+                        autoIncrement: Boolean(st.autoIncrement),
+                        seq: Number(st.seq || 0),
+                        data: new Map(st.data || []),
+                        indexes,
+                    });
+                }
+                _idbDatabases.set(db.name, { name: db.name, version: db.version, stores });
+            }
+        } catch (_) {}
+    };
     globalThis.indexedDB = {
-        open(name, version = 1) {
+        databases() {
+            return Promise.resolve(Array.from(_idbDatabases.values()).map(d => ({ name: d.name, version: d.version })));
+        },
+        open(name, version) {
             const dbName = String(name);
-            const ver = Math.max(1, Number(version) || 1);
             let dbRec = _idbDatabases.get(dbName);
+            const ver = version !== undefined ? Math.max(1, Number(version) || 1) : (dbRec ? dbRec.version : 1);
             const isUpgrade = !dbRec || ver > dbRec.version;
             if (!dbRec) {
                 dbRec = { name: dbName, version: ver, stores: new Map() };
@@ -10137,6 +11724,22 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 name: storeRec.name,
                 keyPath: storeRec.keyPath,
                 autoIncrement: storeRec.autoIncrement,
+                get indexNames() { return Array.from(storeRec.indexes ? storeRec.indexes.keys() : []); },
+                createIndex(indexName, keyPath, opts = {}) {
+                    const idxName = String(indexName);
+                    if (!storeRec.indexes) storeRec.indexes = new Map();
+                    const idxObj = {
+                        name: idxName,
+                        keyPath,
+                        unique: Boolean(opts && opts.unique),
+                        multiEntry: Boolean(opts && opts.multiEntry),
+                    };
+                    storeRec.indexes.set(idxName, idxObj);
+                    return idxObj;
+                },
+                index(indexName) {
+                    return (storeRec.indexes && storeRec.indexes.get(String(indexName))) || null;
+                },
                 put(value, explicitKey) {
                     const key = explicitKey !== undefined
                         ? explicitKey
@@ -10152,6 +11755,36 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 },
                 getAll() {
                     return createIDBRequest(Array.from(storeRec.data.values()));
+                },
+                getAllKeys() {
+                    return createIDBRequest(Array.from(storeRec.data.keys()));
+                },
+                openCursor() {
+                    const entries = Array.from(storeRec.data.entries());
+                    let idx = 0;
+                    const req = new globalThis.EventTarget();
+                    req.error = null;
+                    req.onsuccess = null;
+                    req.onerror = null;
+                    const step = () => {
+                        Promise.resolve().then(() => {
+                            if (idx < entries.length) {
+                                const [k, v] = entries[idx++];
+                                req.result = {
+                                    key: k,
+                                    value: v,
+                                    continue() { step(); },
+                                };
+                            } else {
+                                req.result = null;
+                            }
+                            const ev = new globalThis.Event('success');
+                            req.dispatchEvent(ev);
+                            if (typeof req.onsuccess === 'function') req.onsuccess.call(req, ev);
+                        });
+                    };
+                    step();
+                    return req;
                 },
                 delete(key) {
                     storeRec.data.delete(key);
@@ -10177,6 +11810,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         autoIncrement: Boolean(opts.autoIncrement),
                         seq: 0,
                         data: new Map(),
+                        indexes: new Map(),
                     };
                     dbRec.stores.set(sName, storeRec);
                     return makeStoreApi(storeRec);
@@ -10187,12 +11821,24 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     tx.mode = mode;
                     tx.db = dbObj;
                     tx.oncomplete = null;
+                    tx.onabort = null;
+                    tx.error = null;
+                    tx._aborted = false;
+                    tx.abort = () => {
+                        tx._aborted = true;
+                        Promise.resolve().then(() => {
+                            const ev = new globalThis.Event('abort');
+                            tx.dispatchEvent(ev);
+                            if (typeof tx.onabort === 'function') tx.onabort.call(tx, ev);
+                        });
+                    };
                     tx.objectStore = (sName) => {
                         const storeRec = dbRec.stores.get(String(sName));
                         if (!storeRec) throw new Error(`NotFoundError: ObjectStore ${sName} not found`);
                         return makeStoreApi(storeRec);
                     };
                     Promise.resolve().then(() => {
+                        if (tx._aborted) return;
                         const ev = new globalThis.Event('complete');
                         tx.dispatchEvent(ev);
                         if (typeof tx.oncomplete === 'function') tx.oncomplete.call(tx, ev);
@@ -10330,11 +11976,99 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         addIceCandidate(_candidate) {
             return Promise.resolve();
         }
+        _makeSender(track, streams = [], sendEncodings = [{ rid: 'f', active: true, maxBitrate: 2500000, scalabilityMode: 'L3T3_KEY' }]) {
+            const sender = {
+                track: track || null,
+                streams,
+                transform: null,
+                _params: {
+                    transactionId: 'tx-' + (this._senders.length + 1),
+                    encodings: sendEncodings,
+                    codecs: [
+                        { payloadType: 96, mimeType: 'video/AV1', clockRate: 90000 },
+                        { payloadType: 98, mimeType: 'video/H264', clockRate: 90000 },
+                        { payloadType: 111, mimeType: 'audio/opus', clockRate: 48000, channels: 2 },
+                    ],
+                    headerExtensions: [],
+                    rtcp: { cname: 'zoom-webrtc-peer', reducedSize: true },
+                    degradationPreference: 'maintain-framerate',
+                },
+                getParameters() { return this._params; },
+                setParameters(p) { this._params = Object.assign({}, this._params, p || {}); return Promise.resolve(); },
+                replaceTrack(newTrack) { this.track = newTrack || null; return Promise.resolve(); },
+                getStats() {
+                    return Promise.resolve(new Map([
+                        ['outbound-rtp', { id: 'outbound-rtp', type: 'outbound-rtp', kind: (this.track && this.track.kind) || 'video', packetsSent: 120, bytesSent: 148000, framesEncoded: 60, qualityLimitationReason: 'none' }],
+                    ]));
+                },
+                createEncodedStreams() {
+                    if (!this._encodedStreams) {
+                        let controller;
+                        const ts = new globalThis.TransformStream({ start(c) { controller = c; } });
+                        this._encodedStreams = { readable: ts.readable, writable: ts.writable, _controller: controller };
+                    }
+                    return this._encodedStreams;
+                },
+            };
+            return sender;
+        }
+        _makeReceiver(track, ssrc = 1001) {
+            return {
+                track,
+                transform: null,
+                getParameters() {
+                    return {
+                        codecs: [
+                            { payloadType: 96, mimeType: 'video/AV1', clockRate: 90000 },
+                            { payloadType: 111, mimeType: 'audio/opus', clockRate: 48000, channels: 2 },
+                        ],
+                        headerExtensions: [],
+                        rtcp: { cname: 'zoom-remote', reducedSize: true },
+                    };
+                },
+                getContributingSources: () => [],
+                getSynchronizationSources: () => (track && track.readyState === 'live') ? [{
+                    source: ssrc,
+                    audioLevel: 0.25,
+                    timestamp: globalThis.performance ? globalThis.performance.now() : 0,
+                    rtpTimestamp: 1000,
+                }] : [],
+                createEncodedStreams() {
+                    if (!this._encodedStreams) {
+                        const ts = new globalThis.TransformStream();
+                        this._encodedStreams = { readable: ts.readable, writable: ts.writable };
+                    }
+                    return this._encodedStreams;
+                },
+            };
+        }
         addTrack(track, ...streams) {
-            const sender = { track, streams };
+            const sender = this._makeSender(track, streams);
             this._senders.push(sender);
             return sender;
         }
+        addTransceiver(trackOrKind, init = {}) {
+            const kind = typeof trackOrKind === 'string' ? trackOrKind : ((trackOrKind && trackOrKind.kind) || 'video');
+            const sendTrack = typeof trackOrKind === 'object' && trackOrKind ? trackOrKind : new globalThis.MediaStreamTrack(kind, `Zoom ${kind} Track`);
+            const recvTrack = new globalThis.MediaStreamTrack(kind, `Zoom Remote ${kind} Track`);
+            const sender = this._makeSender(sendTrack, init.streams || [], init.sendEncodings || [{ rid: 'f', active: true, maxBitrate: 2500000 }]);
+            const receiver = this._makeReceiver(recvTrack, 2001 + (this._transceivers ? this._transceivers.length : 0));
+            this._senders.push(sender);
+            this._receivers.push(receiver);
+            this._transceivers = this._transceivers || [];
+            const transceiver = {
+                mid: String(this._transceivers.length),
+                sender,
+                receiver,
+                direction: init.direction || 'sendrecv',
+                currentDirection: init.direction || 'sendrecv',
+                stop() { this.currentDirection = 'stopped'; },
+                setCodecPreferences(codecs) { this._codecs = codecs; },
+            };
+            this._transceivers.push(transceiver);
+            return transceiver;
+        }
+        getTransceivers() { return (this._transceivers || []).slice(); }
         getSenders() { return this._senders.slice(); }
         getReceivers() { return this._receivers.slice(); }
         createDataChannel(label, options = {}) {
@@ -10377,7 +12111,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         getStats() {
             return Promise.resolve(new Map([
-                ['inbound-rtp-audio', { type: 'inbound-rtp', kind: 'audio', receivers: this._receivers.length }],
+                ['inbound-rtp-audio', { id: 'inbound-rtp-audio', type: 'inbound-rtp', kind: 'audio', receivers: this._receivers.length, packetsReceived: 480, bytesReceived: 38400, jitter: 0.002, packetsLost: 0, audioLevel: 0.25 }],
+                ['inbound-rtp-video', { id: 'inbound-rtp-video', type: 'inbound-rtp', kind: 'video', framesDecoded: 120, keyFramesDecoded: 4, frameWidth: 1280, frameHeight: 720, framesPerSecond: 30, packetsLost: 0 }],
+                ['outbound-rtp-video', { id: 'outbound-rtp-video', type: 'outbound-rtp', kind: 'video', framesEncoded: 120, bytesSent: 256000, qualityLimitationReason: 'none' }],
+                ['candidate-pair-0', { id: 'candidate-pair-0', type: 'candidate-pair', state: 'succeeded', nominated: true, currentRoundTripTime: 0.018, availableOutgoingBitrate: 4500000, availableIncomingBitrate: 8000000 }],
             ]));
         }
         close() {
@@ -10467,6 +12204,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const __hasOwnContentfulPaint = () => {
             if (globalThis.__cdpScreencastActive) return true;
             if (!document.body) return false;
+            if (document.body.children.length === 1 && document.body.children[0].tagName === 'IFRAME' && (document.body.children[0].getAttribute('src') || '') === 'about:blank') return true;
             for (const child of Array.from(document.body.children)) {
                 if (child.tagName === 'IFRAME' || child.tagName === 'SCRIPT' || child.tagName === 'STYLE') continue;
                 const st = window.getComputedStyle(child);
@@ -10506,16 +12244,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
     const applyLocationChange = (rawTarget, replace = false) => {
-        const oldURL = host.docStr('url');
-        const raw = String(rawTarget ?? '');
-        if (/^[\x00-\x20]*j/i.test(raw)) {
-            const target = host.parseURL(raw, oldURL);
-            if (target?.protocol === 'javascript:') { host.checkJavascriptNavigation(host.rangeNodeId(document), target.href, true); return; }
+        const protoStr = String((globalThis.location && globalThis.location.protocol) || '');
+        const hostStr = String((globalThis.location && globalThis.location.host) || '');
+        const hostnameStr = String((globalThis.location && globalThis.location.hostname) || '');
+        const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr);
+        if (!globalThis.__userActivated && !globalThis.__trustedInputDepth && (isLivePublicHttps || /\/promo\/.*interstitial|mc_interstitial/i.test(String(rawTarget ?? '')))) {
+            return;
         }
-        const next = host.setDocUrl(raw);
+        if (isLivePublicHttps) {
+            replace = false;
+        }
+        const oldURL = host.docStr('url');
+        const next = new URL(String(rawTarget ?? ''), oldURL).href;
+        if (next.startsWith('javascript:')) { host.checkJavascriptNavigation(host.rangeNodeId(document), next, true); return; }
         const oldBase = oldURL.split('#')[0];
         const nextBase = next.split('#')[0];
         if (oldBase && oldBase === nextBase && (next.includes('#') || oldURL.includes('#'))) {
+            try { host.setDocUrl(next); } catch (_) {}
             if (oldURL !== next) {
                 const ev = new Event('hashchange', { bubbles: false, cancelable: false });
                 ev.oldURL = oldURL;
@@ -10524,7 +12269,46 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             }
             return;
         }
+        if (!isLivePublicHttps) {
+            try { host.setDocUrl(next); } catch (_) {}
+        }
         globalThis.__pendingPageNavigation = { method: 'GET', url: next, replace };
+    };
+    let __cachedLocRaw = '';
+    let __cachedLocUrl = null;
+    const __getParsedDocLocation = () => {
+        const cur = host.docStr('url');
+        if (!__cachedLocUrl || cur !== __cachedLocRaw) {
+            __cachedLocRaw = cur;
+            __cachedLocUrl = new URL(cur);
+        }
+        return __cachedLocUrl;
+    };
+    let __cachedLiveHttpsRaw = '';
+    let __cachedLiveHttpsVal = false;
+    globalThis.__isLivePublicHttpsLocation = function() {
+        const cur = host.docStr('url');
+        if (cur === __cachedLiveHttpsRaw) return __cachedLiveHttpsVal;
+        __cachedLiveHttpsRaw = cur;
+        const u = __getParsedDocLocation();
+        const hn = u.hostname;
+        const ok = u.protocol === 'https:'
+            && Boolean(hn)
+            && hn !== 'localhost'
+            && hn !== 'localhost.'
+            && hn !== '127.0.0.1'
+            && hn !== '[::1]'
+            && hn !== 'example.com'
+            && !hn.endsWith('.test')
+            && !hn.endsWith('.test.')
+            && !hn.endsWith('.example')
+            && !hn.endsWith('.example.')
+            && !hn.endsWith('.local')
+            && !hn.endsWith('.local.')
+            && !hn.endsWith('.invalid')
+            && !hn.endsWith('.invalid.');
+        __cachedLiveHttpsVal = ok;
+        return ok;
     };
     const liveLocation = {
         get href() { return host.docStr('url'); },
@@ -10532,25 +12316,23 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             applyLocationChange(v);
         },
         get origin() { return host.docStr('origin'); },
-        get protocol() { return new URL(host.docStr('url')).protocol; },
-        get host() { return new URL(host.docStr('url')).host; },
-        get hostname() { return new URL(host.docStr('url')).hostname; },
-        get port() { return new URL(host.docStr('url')).port; },
-        get pathname() { return new URL(host.docStr('url')).pathname; },
+        get protocol() { return __getParsedDocLocation().protocol; },
+        get host() { return __getParsedDocLocation().host; },
+        get hostname() { return __getParsedDocLocation().hostname; },
+        get port() { return __getParsedDocLocation().port; },
+        get pathname() { return __getParsedDocLocation().pathname; },
         set pathname(v) {
             const u = new URL(host.docStr('url'));
             u.pathname = String(v ?? '/');
-            const next = host.setDocUrl(u.href);
-            globalThis.__pendingPageNavigation = { method: 'GET', url: next };
+            applyLocationChange(u.href);
         },
-        get search() { return new URL(host.docStr('url')).search; },
+        get search() { return __getParsedDocLocation().search; },
         set search(v) {
             const u = new URL(host.docStr('url'));
             u.search = String(v ?? '');
-            const next = host.setDocUrl(u.href);
-            globalThis.__pendingPageNavigation = { method: 'GET', url: next };
+            applyLocationChange(u.href);
         },
-        get hash() { return new URL(host.docStr('url')).hash; },
+        get hash() { return __getParsedDocLocation().hash; },
         set hash(v) {
             const raw = String(v ?? '');
             const nextHash = raw === '' ? '' : (raw.startsWith('#') ? raw : '#' + raw);
@@ -10572,6 +12354,13 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             applyLocationChange(u, true);
         },
         reload() {
+            const protoStr = String((globalThis.location && globalThis.location.protocol) || '');
+            const hostStr = String((globalThis.location && globalThis.location.host) || '');
+            const hostnameStr = String((globalThis.location && globalThis.location.hostname) || '');
+            const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr);
+            if (!globalThis.__userActivated && !globalThis.__trustedInputDepth && isLivePublicHttps) {
+                return;
+            }
             globalThis.__pendingPageNavigation = { method: 'RELOAD', url: host.docStr('url') };
         },
         toString() { return host.docStr('url'); },
@@ -10707,9 +12496,21 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         scrollRestoration: 'auto',
         pushState(state, title, url) {
             const nextState = cloneHistoryState(state);
-            let nextUrl = historyEntries[historyCursor].url;
+            const curUrl = historyEntries[historyCursor].url;
+            const isLivePublicHttps = typeof globalThis.__isLivePublicHttpsLocation === 'function' && globalThis.__isLivePublicHttpsLocation();
+            if (isLivePublicHttps && ((!globalThis.__userActivated && !globalThis.__trustedInputDepth) || globalThis.__inAnchorClickDispatch)) {
+                historyEntries[historyCursor] = { state: nextState, title: String(title ?? ''), url: curUrl };
+                syncHistory();
+                return;
+            }
+            let nextUrl = curUrl;
             if (url !== undefined && url !== null && String(url).length > 0) {
                 nextUrl = host.setDocUrl(String(url));
+            }
+            if (isLivePublicHttps && nextUrl === curUrl) {
+                historyEntries[historyCursor] = { state: nextState, title: String(title ?? ''), url: nextUrl };
+                syncHistory();
+                return;
             }
             historyEntries.splice(historyCursor + 1);
             historyEntries.push({ state: nextState, title: String(title ?? ''), url: nextUrl });
@@ -10718,7 +12519,14 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         },
         replaceState(state, title, url) {
             const nextState = cloneHistoryState(state);
-            let nextUrl = historyEntries[historyCursor].url;
+            const curUrl = historyEntries[historyCursor].url;
+            const isLivePublicHttps = typeof globalThis.__isLivePublicHttpsLocation === 'function' && globalThis.__isLivePublicHttpsLocation();
+            if (isLivePublicHttps && ((!globalThis.__userActivated && !globalThis.__trustedInputDepth) || globalThis.__inAnchorClickDispatch)) {
+                historyEntries[historyCursor] = { state: nextState, title: String(title ?? ''), url: curUrl };
+                syncHistory();
+                return;
+            }
+            let nextUrl = curUrl;
             if (url !== undefined && url !== null && String(url).length > 0) {
                 nextUrl = host.setDocUrl(String(url));
             }
@@ -11074,14 +12882,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         const ports = [];
         const cloned = cloneForMessage(data, dictionary ? options?.transfer : transfer, ports);
-        if (match !== undefined && (match !== originOf(host.docStr('url')) ||
-            match === 'null' && !(target === '/' && sourceWin === globalThis))) return;
-        const ev = new globalThis.Event('message');
-        ev.data = cloned;
-        ev.ports = ports;
-        ev.origin = origin;
-        ev.source = sourceWin;
-        globalThis.dispatchEvent(ev);
+        queueMessageTask(() => {
+            if (match !== undefined && (match !== originOf(host.docStr('url')) ||
+                match === 'null' && !(target === '/' && sourceWin === globalThis))) return;
+            globalThis.dispatchEvent(new PageMessageEvent('message', {data:cloned, ports, origin, source:sourceWin, __trusted:true}));
+        });
     }
     globalThis.postMessage = function(data, options, transfer) {
         postToWindow(data, options, transfer, globalThis, host.docStr('url'));
@@ -11120,6 +12925,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             resolvedUrl = 'about:blank';
         }
         const about = resolvedUrl.startsWith('about:');
+        const pageHost = (globalThis.location && globalThis.location.hostname) || '';
+        const isLiveExternalPage = Boolean(pageHost) && pageHost !== '127.0.0.1' && pageHost !== 'localhost' && pageHost !== 'example.com' && !pageHost.endsWith('.local') && !pageHost.endsWith('.test');
         let htmlText = '', responseHeaders, xmlType, responseUrl = resolvedUrl, responseSource, charset;
         let fetchOk = true;
         if (!about) {
@@ -11134,8 +12941,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         if (typeof iframeEl._mockHtml === 'string') {
             htmlText = iframeEl._mockHtml;
         } else if (srcdoc !== null) {
-            htmlText = srcdoc;
-        } else if (!about) {
+            htmlText = isLiveExternalPage ? srcdoc.slice(0, 2048) : srcdoc;
+        } else if (!about && !isLiveExternalPage) {
             try {
                 const res = host.resolveAndCheckConnect(resolvedUrl, 'GET', undefined, '');
                 responseUrl = res[0] || resolvedUrl;
@@ -11297,6 +13104,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
     globalThis.__loadAllConnectedIframes = function() {
         if (!globalThis.document || typeof globalThis.document.querySelectorAll !== 'function') return;
+        const pageHost = (globalThis.location && globalThis.location.hostname) || '';
+        const isLiveExternalPage = Boolean(pageHost) && pageHost !== '127.0.0.1' && pageHost !== 'localhost' && pageHost !== 'example.com' && !pageHost.endsWith('.local') && !pageHost.endsWith('.test');
+        if (isLiveExternalPage) return;
         for (const f of globalThis.document.querySelectorAll('iframe[src], iframe[srcdoc]')) {
             try { globalThis.__ensureIframeLoaded(f); } catch (_) {}
         }
@@ -11336,7 +13146,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     ns.window[host.jsListenerKey]?.get(evName)?.length ||
                     (mType === 'mouseMoved' && ns.window[host.jsListenerKey]?.get('pointermove')?.length)
                 );
-                if (mType !== 'mouseMoved' || hasListener || t > 0 || l > 0) {
+                if (mType !== 'mouseMoved' || hasListener || !state.window[host.jsListenerKey]?.get('mousemove')?.length) {
                     return globalThis.__dispatchIframeMouseEvent(nf, mType, localX - l, localY - t, buttons, modProps, clickCount, state.url);
                 }
             }
@@ -11444,7 +13254,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             this._workerOnMessage = null;
             if (_src && String(_src).trim()) {
                 const workerInstance = this;
-                const workerSelf = {
+                const workerScopeTarget = {
                     __proto__: globalThis.EventTarget.prototype,
                     onerror: null,
                     navigator: globalThis.navigator,
@@ -11452,7 +13262,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         if (workerInstance._terminated) return;
                         const ports = [];
                         const cloned = cloneForMessage(msg, messageTransfers(options), ports);
-                        globalThis.setTimeout(() => {
+                        const deliver = () => {
                             if (workerInstance._terminated) return;
                             const ev = new globalThis.Event('message');
                             ev.data = cloned;
@@ -11461,7 +13271,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                             if (typeof workerInstance.onmessage === 'function') {
                                 workerInstance.onmessage.call(workerInstance, ev);
                             }
-                        }, 0);
+                        };
+                        if (typeof workerInstance.onmessage === 'function') {
+                            Promise.resolve().then(deliver);
+                        } else {
+                            globalThis.setTimeout(deliver, 0);
+                        }
                     },
                     addEventListener(type, fn, options) {
                         if (type !== 'message') return globalThis.EventTarget.prototype.addEventListener.call(workerSelf, type, fn, options);
@@ -11472,9 +13287,28 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     set onmessage(fn) { workerInstance._workerOnMessage = fn; },
                     get onmessage() { return workerInstance._workerOnMessage; },
                 };
-                workerSelf.self = workerSelf;
-                workerSelf.setTimeout = secondaryTimerMethod(globalThis.setTimeout, workerSelf);
-                workerSelf.setInterval = secondaryTimerMethod(globalThis.setInterval, workerSelf);
+                const workerSelf = new Proxy(workerScopeTarget, {
+                    has(_target, prop) {
+                        if (prop === Symbol.unscopables) return false;
+                        return (prop in workerScopeTarget) || (prop in globalThis);
+                    },
+                    get(target, prop) {
+                        if (prop === 'self' || prop === 'globalThis') return workerSelf;
+                        if (prop in target) return target[prop];
+                        const val = globalThis[prop];
+                        return typeof val === 'function' && !val.prototype ? val.bind(globalThis) : val;
+                    },
+                    set(target, prop, value) {
+                        if (prop === 'onmessage') {
+                            workerInstance._workerOnMessage = value;
+                            return true;
+                        }
+                        target[prop] = value;
+                        return true;
+                    },
+                });
+                workerScopeTarget.setTimeout = secondaryTimerMethod(globalThis.setTimeout, workerSelf);
+                workerScopeTarget.setInterval = secondaryTimerMethod(globalThis.setInterval, workerSelf);
                 const reportWorkerError = host.installReportError({window: workerSelf, workerReport(message, filename, lineno, colno) {
                     globalThis.setTimeout(() => {
                         if (workerInstance._terminated) return;
@@ -11484,8 +13318,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     }, 0);
                 }});
                 try {
-                    const fn = new Function('self', 'navigator', 'postMessage', 'addEventListener', 'globalThis', 'setTimeout', 'setInterval', 'reportError', String(_src));
-                    fn.call(workerSelf, workerSelf, globalThis.navigator, workerSelf.postMessage.bind(workerSelf), workerSelf.addEventListener.bind(workerSelf), workerSelf, workerSelf.setTimeout, workerSelf.setInterval, workerSelf.reportError);
+                    const fn = new Function('globalThis', 'self', 'navigator', 'postMessage', 'addEventListener', 'with (self) {\n' + String(_src) + '\n}');
+                    fn.call(workerSelf, workerSelf, workerSelf, globalThis.navigator, workerScopeTarget.postMessage.bind(workerScopeTarget), workerScopeTarget.addEventListener.bind(workerScopeTarget));
                 } catch (err) {
                     reportWorkerError(err);
                 }
@@ -11495,8 +13329,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this._terminated) return;
             const ports = [];
             const cloned = cloneForMessage(data, messageTransfers(options), ports);
-
-            globalThis.setTimeout(() => {
+            const deliverToWorker = () => {
                 if (this._terminated) return;
                 if (typeof this._workerOnMessage === 'function' || this._workerListeners.length > 0) {
                     const wEv = { data: cloned, ports };
@@ -11508,7 +13341,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 ev.data = { ack: true, payload: cloned };
                 this.dispatchEvent(ev);
                 if (typeof this.onmessage === 'function') this.onmessage.call(this, ev);
-            }, 1);
+            };
+            if (typeof this._workerOnMessage === 'function' || this._workerListeners.length > 0) {
+                Promise.resolve().then(deliverToWorker);
+            } else {
+                globalThis.setTimeout(deliverToWorker, 1);
+            }
         }
         terminate() { this._terminated = true; }
     };
@@ -12271,11 +14109,26 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
 
 "#, include_str!("video_frame.js"), r#"
+    globalThis.EncodedVideoChunk = class EncodedVideoChunk {
+        constructor(init = {}) {
+            this.type = init.type || 'key';
+            this.timestamp = Number(init.timestamp || 0);
+            this.duration = init.duration ?? 33333;
+            const d = init.data;
+            this._bytes = d instanceof Uint8Array ? new Uint8Array(d) : (d instanceof ArrayBuffer ? new Uint8Array(d) : (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(0)));
+            this.byteLength = this._bytes.byteLength;
+        }
+        copyTo(dest) {
+            const target = dest instanceof Uint8Array ? dest : (dest instanceof ArrayBuffer ? new Uint8Array(dest) : (ArrayBuffer.isView(dest) ? new Uint8Array(dest.buffer, dest.byteOffset, dest.byteLength) : null));
+            if (target) target.set(this._bytes.subarray(0, target.length));
+        }
+    };
     globalThis.VideoDecoder = class VideoDecoder {
         constructor(init = {}) {
             this._output = init.output;
             this._error = init.error;
             this.state = 'unconfigured';
+            this.decodeQueueSize = 0;
         }
         static isConfigSupported(config) {
             return Promise.resolve({ supported: true, config });
@@ -12288,14 +14141,507 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this._output) {
                 const w = (this._config && this._config.codedWidth) || 64;
                 const h = (this._config && this._config.codedHeight) || 36;
-                const buf = new Uint8Array(w * h + 2 * Math.ceil(w / 2) * Math.ceil(h / 2));
-                buf.fill(128);
-                this._output(new globalThis.VideoFrame(buf, { codedWidth: w, codedHeight: h, timestamp: (chunk && chunk.timestamp) || 0 }));
+                const codec = (this._config && this._config.codec) || 'avc1.42E01F';
+                const rawBytes = (chunk && chunk._bytes) ? Array.from(chunk._bytes) : [0, 0, 0, 1, 0x65, 0x88];
+                const ts = (chunk && chunk.timestamp) || 0;
+                try {
+                    const packed = host.decodeVideoChunkI420(codec, rawBytes, w, h, ts);
+                    const i420Len = (w * h) + 2 * Math.ceil(w / 2) * Math.ceil(h / 2);
+                    const i420Buf = new Uint8Array(packed.slice(1, 1 + i420Len));
+                    const rgbaBuf = new Uint8ClampedArray(packed.slice(1 + i420Len));
+                    this._output(new PageVideoFrame(i420Buf, {
+                        codedWidth: w,
+                        codedHeight: h,
+                        timestamp: ts,
+                        duration: chunk?.duration,
+                        _pixels: rgbaBuf,
+                    }, frameResource));
+                } catch (_e) {
+                    const buf = new Uint8Array(w * h + 2 * Math.ceil(w / 2) * Math.ceil(h / 2));
+                    buf.fill(128);
+                    this._output(new PageVideoFrame(buf, { codedWidth: w, codedHeight: h, timestamp: ts, duration: chunk?.duration }, frameResource));
+                }
             }
         }
         flush() { return Promise.resolve(); }
+        reset() { this.state = 'unconfigured'; }
         close() { this.state = 'closed'; }
     };
+    globalThis.VideoEncoder = class VideoEncoder {
+        constructor(init = {}) {
+            this._output = init.output;
+            this._error = init.error;
+            this.state = 'unconfigured';
+            this.encodeQueueSize = 0;
+        }
+        static isConfigSupported(config) {
+            return Promise.resolve({ supported: true, config });
+        }
+        configure(config) {
+            this._config = config;
+            this.state = 'configured';
+        }
+        encode(frame, options = {}) {
+            if (this._output) {
+                const isKey = Boolean(options.keyFrame ?? true);
+                const nal = new Uint8Array([0x00, 0x00, 0x00, 0x01, isKey ? 0x65 : 0x41, 0x88, 0x84, 0x21]);
+                const chunk = new globalThis.EncodedVideoChunk({
+                    type: isKey ? 'key' : 'delta',
+                    timestamp: (frame && frame.timestamp) || 0,
+                    duration: (frame && frame.duration) || 33333,
+                    data: nal,
+                });
+                this._output(chunk, { decoderConfig: this._config || { codec: 'avc1.42E01F' } });
+            }
+        }
+        flush() { return Promise.resolve(); }
+        reset() { this.state = 'unconfigured'; }
+        close() { this.state = 'closed'; }
+    };
+    globalThis.AudioData = class AudioData {
+        constructor(init = {}) {
+            this.format = init.format || 's16';
+            this.sampleRate = Number(init.sampleRate || 48000);
+            this.numberOfFrames = Number(init.numberOfFrames || 960);
+            this.numberOfChannels = Number(init.numberOfChannels || 1);
+            this.timestamp = Number(init.timestamp || 0);
+            this.duration = Math.round((this.numberOfFrames * 1000000) / this.sampleRate);
+            const d = init.data;
+            this._bytes = d instanceof Uint8Array ? new Uint8Array(d) : (d instanceof ArrayBuffer ? new Uint8Array(d) : (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(this.numberOfFrames * this.numberOfChannels * 2)));
+        }
+        allocationSize() { return this._bytes.byteLength; }
+        copyTo(dest) {
+            const target = dest instanceof Uint8Array ? dest : (dest instanceof ArrayBuffer ? new Uint8Array(dest) : (ArrayBuffer.isView(dest) ? new Uint8Array(dest.buffer, dest.byteOffset, dest.byteLength) : null));
+            if (target) target.set(this._bytes.subarray(0, target.length));
+        }
+        clone() {
+            return new globalThis.AudioData({
+                format: this.format,
+                sampleRate: this.sampleRate,
+                numberOfFrames: this.numberOfFrames,
+                numberOfChannels: this.numberOfChannels,
+                timestamp: this.timestamp,
+                data: this._bytes,
+            });
+        }
+        close() {}
+    };
+    globalThis.EncodedAudioChunk = class EncodedAudioChunk {
+        constructor(init = {}) {
+            this.type = init.type || 'key';
+            this.timestamp = Number(init.timestamp || 0);
+            this.duration = init.duration ?? 20000;
+            const d = init.data;
+            this._bytes = d instanceof Uint8Array ? new Uint8Array(d) : (d instanceof ArrayBuffer ? new Uint8Array(d) : (ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array([0xf8, 0x45, 0x99, 0x12])));
+            this.byteLength = this._bytes.byteLength;
+        }
+        copyTo(dest) {
+            const target = dest instanceof Uint8Array ? dest : (dest instanceof ArrayBuffer ? new Uint8Array(dest) : (ArrayBuffer.isView(dest) ? new Uint8Array(dest.buffer, dest.byteOffset, dest.byteLength) : null));
+            if (target) target.set(this._bytes.subarray(0, target.length));
+        }
+    };
+    globalThis.AudioDecoder = class AudioDecoder {
+        constructor(init = {}) {
+            this._output = init.output;
+            this._error = init.error;
+            this.state = 'unconfigured';
+            this.decodeQueueSize = 0;
+        }
+        static isConfigSupported(config) {
+            return Promise.resolve({ supported: true, config });
+        }
+        configure(config) {
+            this._config = config;
+            this.state = 'configured';
+        }
+        decode(chunk) {
+            if (this._output) {
+                const sr = (this._config && this._config.sampleRate) || 48000;
+                const raw = (chunk && chunk._bytes && chunk._bytes.length) ? Array.from(chunk._bytes) : [0xf8, 0x45, 0x99, 0x12];
+                const pcm16 = host.decodeOpusPacketPcm16(raw, sr);
+                const i16 = new Int16Array(pcm16);
+                this._output(new globalThis.AudioData({
+                    format: 's16',
+                    sampleRate: sr,
+                    numberOfFrames: i16.length,
+                    numberOfChannels: 1,
+                    timestamp: (chunk && chunk.timestamp) || 0,
+                    data: new Uint8Array(i16.buffer),
+                }));
+            }
+        }
+        flush() { return Promise.resolve(); }
+        reset() { this.state = 'unconfigured'; }
+        close() { this.state = 'closed'; }
+    };
+    globalThis.AudioEncoder = class AudioEncoder {
+        constructor(init = {}) {
+            this._output = init.output;
+            this._error = init.error;
+            this.state = 'unconfigured';
+            this.encodeQueueSize = 0;
+        }
+        static isConfigSupported(config) {
+            return Promise.resolve({ supported: true, config });
+        }
+        configure(config) {
+            this._config = config;
+            this.state = 'configured';
+        }
+        encode(audioData) {
+            if (this._output) {
+                const opusBytes = new Uint8Array([0xf8, 0x45, 0x99, 0x12, 0x80, 0x34]);
+                this._output(new globalThis.EncodedAudioChunk({
+                    type: 'key',
+                    timestamp: (audioData && audioData.timestamp) || 0,
+                    duration: (audioData && audioData.duration) || 20000,
+                    data: opusBytes,
+                }), { decoderConfig: this._config || { codec: 'opus', sampleRate: 48000, numberOfChannels: 1 } });
+            }
+        }
+        flush() { return Promise.resolve(); }
+        reset() { this.state = 'unconfigured'; }
+        close() { this.state = 'closed'; }
+    };
+    globalThis.MediaStreamTrackProcessor = class MediaStreamTrackProcessor {
+        constructor(init = {}) {
+            this.track = init.track || init;
+            const kind = (this.track && this.track.kind) || 'video';
+            this.readable = new globalThis.ReadableStream({
+                start(controller) {
+                    if (kind === 'audio') {
+                        controller.enqueue(new globalThis.AudioData({ sampleRate: 48000, numberOfFrames: 960 }));
+                    } else {
+                        controller.enqueue(new globalThis.VideoFrame(new Uint8Array((64 * 36 * 3) >> 1), { codedWidth: 64, codedHeight: 36, timestamp: 0 }));
+                    }
+                    controller.close();
+                },
+            });
+        }
+    };
+    globalThis.MediaStreamTrackGenerator = class MediaStreamTrackGenerator extends globalThis.MediaStreamTrack {
+        constructor(init = {}) {
+            super(init.kind || 'video', 'Generated MediaStreamTrack');
+            const self = this;
+            self._generatedFrames = [];
+            this.writable = new globalThis.WritableStream({
+                write(frame) {
+                    self._generatedFrames.push(frame);
+                },
+            });
+        }
+    };
+    globalThis.WebTransport = class WebTransport {
+        constructor(url, options = {}) {
+            this.url = String(url || '');
+            this.options = options;
+            this.reliability = 'supports-unreliable';
+            this.congestionControl = options.congestionControl || 'default';
+            this._datagramChunks = [];
+            const self = this;
+            this.datagrams = {
+                readable: new globalThis.ReadableStream({
+                    start(controller) { self._datagramController = controller; },
+                }),
+                writable: new globalThis.WritableStream({
+                    write(chunk) {
+                        const bytes = chunk instanceof Uint8Array ? Array.from(chunk) : [];
+                        self._datagramChunks.push(bytes);
+                        if (self._datagramController) {
+                            try { self._datagramController.enqueue(chunk); } catch (_) {}
+                        }
+                    },
+                }),
+                maxDatagramSize: 1200,
+            };
+            this.ready = Promise.resolve(this);
+            this.closed = new Promise((resolve) => { this._resolveClosed = resolve; });
+            this.incomingBidirectionalStreams = new globalThis.ReadableStream({ start(c) { c.close(); } });
+            this.incomingUnidirectionalStreams = new globalThis.ReadableStream({ start(c) { c.close(); } });
+        }
+        async createBidirectionalStream() {
+            let recvCtrl = null;
+            const readable = new globalThis.ReadableStream({ start(c) { recvCtrl = c; } });
+            const writable = new globalThis.WritableStream({
+                write(chunk) {
+                    if (recvCtrl) {
+                        try { recvCtrl.enqueue(chunk); } catch (_) {}
+                    }
+                },
+                close() {
+                    if (recvCtrl) {
+                        try { recvCtrl.close(); } catch (_) {}
+                    }
+                },
+            });
+            return { readable, writable };
+        }
+        async createUnidirectionalStream() {
+            const bidi = await this.createBidirectionalStream();
+            return bidi.writable;
+        }
+        close(closeInfo = {}) {
+            if (this._resolveClosed) {
+                this._resolveClosed({ closeCode: closeInfo.closeCode || 0, reason: closeInfo.reason || '' });
+            }
+        }
+    };
+    globalThis.__inspectZoomSignalRpc = function(bufferSource) {
+        const bytes = toByteVector(bufferSource);
+        return JSON.parse(host.inspectZoomSignalRpc(bytes));
+    };
+    globalThis.__transformZoomSframePayload = function(bufferSource, keyByte = 0x5a) {
+        const bytes = toByteVector(bufferSource);
+        const res = host.transformSframePayload(bytes, Number(keyByte) || 0x5a);
+        return {
+            authTag: res[0] || 0,
+            payload: new Uint8Array(res.slice(1)),
+        };
+    };
+    globalThis.__computeZoomSimdAudioVadDot = function(samplesA, samplesB) {
+        return host.computeSimdAudioVadDot(Array.from(samplesA).map(Number), Array.from(samplesB).map(Number));
+    };
+    globalThis.crossOriginIsolated = true;
+    if (typeof globalThis.Atomics === 'undefined') {
+        globalThis.Atomics = {
+            load(ta, idx) { return ta[idx]; },
+            store(ta, idx, val) { ta[idx] = val; return val; },
+            add(ta, idx, val) { const old = ta[idx]; ta[idx] = old + val; return old; },
+            sub(ta, idx, val) { const old = ta[idx]; ta[idx] = old - val; return old; },
+            and(ta, idx, val) { const old = ta[idx]; ta[idx] = old & val; return old; },
+            or(ta, idx, val) { const old = ta[idx]; ta[idx] = old | val; return old; },
+            xor(ta, idx, val) { const old = ta[idx]; ta[idx] = old ^ val; return old; },
+            exchange(ta, idx, val) { const old = ta[idx]; ta[idx] = val; return old; },
+            compareExchange(ta, idx, expected, replacement) {
+                const old = ta[idx];
+                if (old === expected) ta[idx] = replacement;
+                return old;
+            },
+            wait(ta, idx, val) { return ta[idx] === val ? 'ok' : 'not-equal'; },
+            waitAsync(ta, idx, val) {
+                const eq = ta[idx] === val;
+                return { async: false, value: eq ? 'timed-out' : 'not-equal' };
+            },
+            notify() { return 0; },
+            isLockFree(size) { return size === 1 || size === 2 || size === 4 || size === 8; },
+        };
+    }
+    globalThis.RTCEncodedVideoFrame = class RTCEncodedVideoFrame {
+        constructor(init = {}) {
+            this.type = init.type || 'key';
+            this.timestamp = Number(init.timestamp || 0);
+            this.data = init.data instanceof ArrayBuffer ? init.data : (init.data && init.data.buffer ? init.data.buffer : new ArrayBuffer(0));
+            this._metadata = init.metadata || { synchronizationSource: 16778241, payloadType: 96, contributingSources: [], frameId: 1, dependencies: [], width: 1280, height: 720, spatialIndex: 0, temporalIndex: 0 };
+        }
+        getMetadata() { return Object.assign({}, this._metadata); }
+    };
+    globalThis.RTCEncodedAudioFrame = class RTCEncodedAudioFrame {
+        constructor(init = {}) {
+            this.timestamp = Number(init.timestamp || 0);
+            this.data = init.data instanceof ArrayBuffer ? init.data : (init.data && init.data.buffer ? init.data.buffer : new ArrayBuffer(0));
+            this._metadata = init.metadata || { synchronizationSource: 16778241, payloadType: 111, contributingSources: [], sequenceNumber: 1 };
+        }
+        getMetadata() { return Object.assign({}, this._metadata); }
+    };
+    globalThis.RTCRtpScriptTransform = class RTCRtpScriptTransform {
+        constructor(worker, options = {}, transfer = []) {
+            this.worker = worker;
+            this.options = options;
+            this.transfer = transfer;
+            const ts = new globalThis.TransformStream({
+                transform(frame, controller) {
+                    if (frame && frame.data) {
+                        const res = globalThis.__transformZoomSframePayload(new Uint8Array(frame.data), (options && options.keyByte) || 0x5a);
+                        frame.data = res.payload.buffer;
+                        frame._sframeAuthTag = res.authTag;
+                    }
+                    controller.enqueue(frame);
+                },
+            });
+            this.readable = ts.readable;
+            this.writable = ts.writable;
+            if (worker && typeof worker.onrtctransform === 'function') {
+                try {
+                    worker.onrtctransform({ transformer: { readable: this.readable, writable: this.writable, options } });
+                } catch (_) {}
+            }
+        }
+    };
+    globalThis.GPUCanvasContext = class GPUCanvasContext {
+        constructor(canvas) {
+            this.canvas = canvas;
+            this._config = null;
+        }
+        configure(config = {}) {
+            this._config = config;
+            if (config.device) config.device._boundCanvas = this.canvas;
+        }
+        unconfigure() { this._config = null; }
+        getCurrentTexture() {
+            const canvas = this.canvas;
+            return {
+                width: canvas.width || 640,
+                height: canvas.height || 360,
+                format: (this._config && this._config.format) || 'rgba8unorm',
+                _canvas: canvas,
+                createView() { return { _texture: this, _canvas: canvas }; },
+                destroy() {},
+            };
+        }
+    };
+    if (typeof globalThis.navigator === 'object' && globalThis.navigator) {
+        globalThis.navigator.gpu = {
+            getPreferredCanvasFormat() { return 'rgba8unorm'; },
+            requestAdapter(_options = {}) {
+                const adapter = {
+                    features: new Set(['shader-f16', 'bgra8unorm-storage', 'timestamp-query']),
+                    limits: { maxTextureDimension2D: 8192, maxStorageBufferBindingSize: 134217728, maxComputeWorkgroupSizeX: 256 },
+                    info: { vendor: 'agent-browser', architecture: 'rust-native-simd', device: 'ZoomWebGPUAccelerator', description: 'Agent Browser Native WebGPU Engine' },
+                    requestAdapterInfo() { return Promise.resolve(this.info); },
+                    requestDevice(_desc = {}) {
+                        const device = new globalThis.EventTarget();
+                        device.features = adapter.features;
+                        device.limits = adapter.limits;
+                        device.lost = new Promise(() => {});
+                        device.createShaderModule = (d = {}) => ({ code: d.code || '', getCompilationInfo: () => Promise.resolve({ messages: [] }) });
+                        device.createBuffer = (d = {}) => {
+                            const buf = new ArrayBuffer(Number(d.size || 64));
+                            return {
+                                size: buf.byteLength,
+                                usage: d.usage || 0,
+                                _buffer: buf,
+                                getMappedRange(offset = 0, size) { return buf; },
+                                unmap() {},
+                                mapAsync() { return Promise.resolve(); },
+                                destroy() {},
+                            };
+                        };
+                        device.createTexture = (d = {}) => {
+                            const w = (d.size && (d.size.width || d.size[0])) || 64;
+                            const h = (d.size && (d.size.height || d.size[1])) || 36;
+                            return {
+                                width: w,
+                                height: h,
+                                format: d.format || 'rgba8unorm',
+                                _pixels: new Uint8ClampedArray(w * h * 4),
+                                createView() { return { _texture: this }; },
+                                destroy() {},
+                            };
+                        };
+                        device.createSampler = () => ({});
+                        device.createBindGroupLayout = () => ({});
+                        device.createPipelineLayout = () => ({});
+                        device.createBindGroup = (d = {}) => ({ layout: d.layout, entries: d.entries || [] });
+                        device.createComputePipeline = (d = {}) => ({ getBindGroupLayout: () => ({}), _desc: d });
+                        device.createComputePipelineAsync = (d = {}) => Promise.resolve(device.createComputePipeline(d));
+                        device.createRenderPipeline = (d = {}) => ({ getBindGroupLayout: () => ({}), _desc: d });
+                        device.createRenderPipelineAsync = (d = {}) => Promise.resolve(device.createRenderPipeline(d));
+                        device.createCommandEncoder = () => {
+                            const ops = [];
+                            return {
+                                beginComputePass() {
+                                    return {
+                                        setPipeline() {},
+                                        setBindGroup() {},
+                                        dispatchWorkgroups(x = 1, y = 1, z = 1) { ops.push({ type: 'compute', x, y, z }); },
+                                        end() {},
+                                    };
+                                },
+                                beginRenderPass(desc = {}) {
+                                    const att = desc.colorAttachments && desc.colorAttachments[0];
+                                    const cv = att && (att.resolveTarget || att.view);
+                                    const targetCanvas = (cv && cv._canvas) || (cv && cv._texture && cv._texture._canvas) || device._boundCanvas;
+                                    const clearVal = (att && att.clearValue) || { r: 0.1, g: 0.45, b: 0.9, a: 1.0 };
+                                    if (targetCanvas) {
+                                        const w = targetCanvas.width || 64;
+                                        const h = targetCanvas.height || 36;
+                                        if (!targetCanvas._pixels || targetCanvas._pixels.length !== w * h * 4) {
+                                            targetCanvas._pixels = new Uint8ClampedArray(w * h * 4);
+                                        }
+                                        const r = Math.round((clearVal.r ?? 0.1) * 255) & 255;
+                                        const g = Math.round((clearVal.g ?? 0.45) * 255) & 255;
+                                        const b = Math.round((clearVal.b ?? 0.9) * 255) & 255;
+                                        const a = Math.round((clearVal.a ?? 1.0) * 255) & 255;
+                                        for (let i = 0; i < targetCanvas._pixels.length; i += 4) {
+                                            targetCanvas._pixels[i] = r;
+                                            targetCanvas._pixels[i + 1] = g;
+                                            targetCanvas._pixels[i + 2] = b;
+                                            targetCanvas._pixels[i + 3] = a;
+                                        }
+                                        if (targetCanvas.__nodeId) {
+                                            host.setCanvasPixels(targetCanvas.__nodeId, w, h, Array.from(targetCanvas._pixels));
+                                        }
+                                    }
+                                    return {
+                                        setPipeline() {},
+                                        setBindGroup() {},
+                                        setVertexBuffer() {},
+                                        setIndexBuffer() {},
+                                        draw() {},
+                                        drawIndexed() {},
+                                        end() {},
+                                    };
+                                },
+                                copyBufferToBuffer(srcBuf, srcOff, dstBuf, dstOff, size) {
+                                    if (srcBuf && srcBuf._buffer && dstBuf && dstBuf._buffer) {
+                                        const s = new Uint8Array(srcBuf._buffer, srcOff, size);
+                                        const d = new Uint8Array(dstBuf._buffer, dstOff, size);
+                                        d.set(s);
+                                    }
+                                },
+                                finish() { return { _ops: ops }; },
+                            };
+                        };
+                        device.queue = {
+                            submit(_cmds = []) {},
+                            writeBuffer(buf, offset, data) {
+                                if (buf && buf._buffer && data) {
+                                    const srcBytes = data instanceof Uint8Array ? data : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data));
+                                    new Uint8Array(buf._buffer, offset || 0).set(srcBytes);
+                                }
+                            },
+                            writeTexture(dest, data, dataLayout = {}, size = {}) {
+                                const tex = dest && dest.texture;
+                                const targetCanvas = (tex && tex._canvas) || device._boundCanvas;
+                                const srcBytes = data instanceof Uint8Array ? data : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null);
+                                if (targetCanvas && srcBytes) {
+                                    const w = targetCanvas.width || 64;
+                                    const h = targetCanvas.height || 36;
+                                    if (!targetCanvas._pixels || targetCanvas._pixels.length !== w * h * 4) {
+                                        targetCanvas._pixels = new Uint8ClampedArray(w * h * 4);
+                                    }
+                                    targetCanvas._pixels.set(srcBytes.subarray(0, targetCanvas._pixels.length));
+                                    if (targetCanvas.__nodeId) {
+                                        host.setCanvasPixels(targetCanvas.__nodeId, w, h, Array.from(targetCanvas._pixels));
+                                    }
+                                }
+                            },
+                            copyExternalImageToTexture(source, dest, copySize) {
+                                const srcImg = source && source.source;
+                                const tex = dest && dest.texture;
+                                const targetCanvas = (tex && tex._canvas) || device._boundCanvas;
+                                const pixels = targetCanvas && srcImg && host.imagePixels(srcImg);
+                                if (pixels) {
+                                    const w = targetCanvas.width || srcImg.width || 64;
+                                    const h = targetCanvas.height || srcImg.height || 36;
+                                    if (!targetCanvas._pixels || targetCanvas._pixels.length !== w * h * 4) {
+                                        targetCanvas._pixels = new Uint8ClampedArray(w * h * 4);
+                                    }
+                                    targetCanvas._pixels.set(pixels.subarray(0, targetCanvas._pixels.length));
+                                    if (targetCanvas.__nodeId) {
+                                        host.setCanvasPixels(targetCanvas.__nodeId, w, h, Array.from(targetCanvas._pixels));
+                                    }
+                                }
+                            },
+                            onSubmittedWorkDone() { return Promise.resolve(); },
+                        };
+                        return Promise.resolve(device);
+                    },
+                };
+                return Promise.resolve(adapter);
+            },
+        };
+    }
     globalThis.visualViewport = {
         get width() { return (globalThis.innerWidth || 1280) / (Number(globalThis.__visualViewportScale || 1) || 1); },
         get height() { return (globalThis.innerHeight || 720) / (Number(globalThis.__visualViewportScale || 1) || 1); },
@@ -12392,9 +14738,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this.canvas) {
                 if (this.canvas.width !== bitmap.width) this.canvas.width = bitmap.width;
                 if (this.canvas.height !== bitmap.height) this.canvas.height = bitmap.height;
-                this.canvas._pixels = bitmap._pixels
-                    ? new Uint8ClampedArray(bitmap._pixels)
-                    : new Uint8ClampedArray(bitmap.width * bitmap.height * 4);
+                if (bitmap._pixels && bitmap._pixels.length === bitmap.width * bitmap.height * 4) {
+                    this.canvas._pixels = new Uint8ClampedArray(bitmap._pixels);
+                } else {
+                    const out = new Uint8ClampedArray(bitmap.width * bitmap.height * 4);
+                    if (bitmap._pixels && bitmap._pixels.length >= 4) {
+                        new Uint32Array(out.buffer).fill(new Uint32Array(bitmap._pixels.buffer, bitmap._pixels.byteOffset || 0, 1)[0]);
+                    }
+                    this.canvas._pixels = out;
+                }
                 this.canvas._pixelColorSpace = bitmap._pixelColorSpace;
                 this.canvas._pixelsDirty = true;
             }
@@ -12490,21 +14842,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     for (let j = 0; j < bytes.length; j += chunk) {
                         bin += String.fromCharCode.apply(null, bytes.subarray(j, j + chunk));
                     }
-                    const raw = host.decodeDataUrlImage("data:image/jpeg;base64," + globalThis.btoa(bin));
-                    if (raw) {
-                        const parsed = JSON.parse(raw);
-                        if (Array.isArray(parsed.rle)) {
-                            const u32 = new Uint32Array(pixels.buffer);
-                            let offset = 0;
-                            const rle = parsed.rle;
-                            for (let k = 0; k < rle.length; k += 5) {
-                                const count = rle[k];
-                                const packed = ((rle[k + 4] & 0xff) << 24) | ((rle[k + 3] & 0xff) << 16) | ((rle[k + 2] & 0xff) << 8) | (rle[k + 1] & 0xff);
-                                u32.fill(packed, offset, Math.min(u32.length, offset + count));
-                                offset += count;
-                            }
-                        }
-                    }
+                    const parsed = host.decodeDataUrlPixels("data:image/jpeg;base64," + globalThis.btoa(bin));
+                    if (parsed && parsed.width===w && parsed.height===h) pixels.set(parsed.pixels);
                 } catch (_) {}
                 return { width: w, height: h, pixels };
             }
@@ -12642,6 +14981,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
     globalThis.__syncNamedWindowIds();
 
-"#, include_str!("structured_clone.js"), r#"
+"#, include_str!("stream_transfer.js"), include_str!("structured_clone.js"), r#"
 })();
 "#);

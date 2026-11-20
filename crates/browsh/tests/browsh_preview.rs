@@ -45,7 +45,7 @@ fn renders_browsh_half_block_graphics_and_dom_text_overlay() {
     assert!(ansi.contains("[Join @e2]"));
 
     let plain = frame.render(BrowshColorMode::Plain);
-    assert!(plain.contains("[Browsh] Zoom Pre-Join"));
+    assert!(plain.contains("[Preview] Zoom Pre-Join"));
     assert!(plain.contains("Join Meeting"));
     assert!(plain.contains("[Alice_ @e1]"));
     assert!(plain.contains("[Join @e2]"));

@@ -25,5 +25,6 @@ agent-browser-media = { path = "crates/media" }
 agent-browser-page-runtime = { path = "crates/page-runtime" }
 rquickjs = { version = "=0.14.0", default-features = false, features = ["std", "loader"] }
 
+# Native structured-clone slots and Wasm buffer ownership.
 [patch.crates-io]
 rquickjs-sys = { path = "vendor/rquickjs-sys" }

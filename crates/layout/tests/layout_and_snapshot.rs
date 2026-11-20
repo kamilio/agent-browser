@@ -2648,3 +2648,184 @@ fn generated_control_list_style_type_resolves_open_state() {
         "disclosure-closed"
     );
 }
+
+#[test]
+fn svg_defs_and_zero_opacity_menus_do_not_intercept_hit_testing_or_inner_text() {
+    use agent_browser_layout::extract_visible_text_from_node;
+
+    let tree = parse_html_document(
+        r#"<!doctype html>
+        <html>
+        <head>
+            <style>
+                body { margin: 0; }
+                header svg { width: 318px; height: 73px; display: block; }
+                #side-menu { position: fixed; top: 0; left: 0; width: 300px; height: 600px; opacity: 0; pointer-events: none; }
+                #article-link { display: block; width: 300px; height: 40px; margin-top: 20px; }
+            </style>
+        </head>
+        <body>
+            <header>
+                <svg width="318" height="73" viewBox="0 0 318 73">
+                    <defs>
+                        <image id="svg-def-img" width="4096" height="853" />
+                    </defs>
+                    <rect id="svg-oversized-rect" x="0" y="0" width="4096" height="853" />
+                </svg>
+            </header>
+            <ul id="side-menu">
+                <li><span><a id="menu-link" href="/section">Hidden Section Link</a></span></li>
+            </ul>
+            <main>
+                <a id="article-link" href="/story">Featured Story Headline</a>
+            </main>
+        </body>
+        </html>"#,
+        "https://www.billboard.com/",
+        None,
+    )
+    .unwrap();
+    let layout = LayoutTree::compute(&tree, 1280.0, 900.0);
+    let def_img = DocumentQueries::get_element_by_id(&tree, tree.root(), "svg-def-img")
+        .unwrap()
+        .unwrap();
+    let menu_link = DocumentQueries::get_element_by_id(&tree, tree.root(), "menu-link")
+        .unwrap()
+        .unwrap();
+    let article_link = DocumentQueries::get_element_by_id(&tree, tree.root(), "article-link")
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(layout.rect_of(def_img).width, 0.0);
+    assert_eq!(layout.rect_of(def_img).height, 0.0);
+    assert_eq!(layout.rect_of(menu_link).width, 0.0);
+    assert_eq!(
+        extract_visible_text_from_node(&tree, &layout, menu_link),
+        ""
+    );
+
+    let article_rect = layout.rect_of(article_link);
+    let (cx, cy) = article_rect.center();
+    assert_eq!(layout.element_from_point(cx, cy), Some(article_link));
+}
+
+#[test]
+fn twelve_column_grid_cards_and_percentage_max_width_do_not_overlap() {
+    let tree = parse_html_document(
+        r#"<!doctype html>
+        <html>
+        <head>
+            <style>
+                body { margin: 0; }
+                .card {
+                    display: grid;
+                    grid-template-columns: repeat(12, 1fr);
+                    column-gap: 16px;
+                    width: 800px;
+                }
+                img { max-width: 100%; }
+            </style>
+        </head>
+        <body>
+            <div class="card">
+                <div id="media"><img id="hero-img" width="1600" height="900" /></div>
+                <div id="title-wrap"><h3><a id="headline-link" href="/story">Headline Link Text</a></h3></div>
+                <div id="desc-wrap"><p>Long description content that should stay in its own column.</p></div>
+                <div id="info-wrap"><span>By Author</span></div>
+            </div>
+        </body>
+        </html>"#,
+        "https://www.vanityfair.com/",
+        None,
+    )
+    .unwrap();
+    let layout = LayoutTree::compute(&tree, 800.0, 600.0);
+    let hero_img = DocumentQueries::get_element_by_id(&tree, tree.root(), "hero-img")
+        .unwrap()
+        .unwrap();
+    let title_wrap = DocumentQueries::get_element_by_id(&tree, tree.root(), "title-wrap")
+        .unwrap()
+        .unwrap();
+    let desc_wrap = DocumentQueries::get_element_by_id(&tree, tree.root(), "desc-wrap")
+        .unwrap()
+        .unwrap();
+    let headline_link = DocumentQueries::get_element_by_id(&tree, tree.root(), "headline-link")
+        .unwrap()
+        .unwrap();
+
+    let img_rect = layout.rect_of(hero_img);
+    assert!(
+        img_rect.width <= 200.0,
+        "img width should respect max-width: 100%, got {}",
+        img_rect.width
+    );
+    assert!(
+        img_rect.height < 120.0,
+        "img height should scale proportionally, got {}",
+        img_rect.height
+    );
+
+    let title_rect = layout.rect_of(title_wrap);
+    let desc_rect = layout.rect_of(desc_wrap);
+    assert!(
+        title_rect.right() <= desc_rect.x,
+        "title column {:?} must not overlap description column {:?}",
+        title_rect,
+        desc_rect
+    );
+
+    let link_rect = layout.rect_of(headline_link);
+    let (cx, cy) = link_rect.center();
+    assert_eq!(layout.element_from_point(cx, cy), Some(headline_link));
+}
+
+#[test]
+fn relative_left_percentage_and_negative_vw_margin_keep_full_bleed_hero_onscreen() {
+    let html = r#"<!doctype html>
+    <html>
+      <head>
+        <style>
+          body { margin: 0; }
+          .hero {
+            position: relative;
+            left: 50%;
+            width: 100vw;
+            margin-left: -50vw;
+            height: 200px;
+          }
+          #cta {
+            display: inline-block;
+            width: 160px;
+            height: 40px;
+          }
+        </style>
+      </head>
+      <body>
+        <div class="hero" id="hero">
+          <a id="cta" href="/people-search">People Search</a>
+        </div>
+      </body>
+    </html>"#;
+    let tree = parse_html_document(html, "https://example.com", None).unwrap();
+    let layout = LayoutTree::compute(&tree, 1280.0, 720.0);
+    let hero = DocumentQueries::get_element_by_id(&tree, tree.root(), "hero")
+        .unwrap()
+        .unwrap();
+    let cta = DocumentQueries::get_element_by_id(&tree, tree.root(), "cta")
+        .unwrap()
+        .unwrap();
+    let hero_rect = layout.rect_of(hero);
+    assert!(
+        (hero_rect.x - 0.0).abs() < 1.0,
+        "full-bleed hero should start at x=0, got {:?}",
+        hero_rect
+    );
+    let cta_rect = layout.rect_of(cta);
+    let (cx, cy) = cta_rect.center();
+    assert!(
+        cx >= 0.0 && cx < 1280.0,
+        "cta center should be onscreen, got {:?}",
+        cta_rect
+    );
+    assert_eq!(layout.element_from_point(cx, cy), Some(cta));
+}

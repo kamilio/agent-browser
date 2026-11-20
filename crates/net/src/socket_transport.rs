@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -30,7 +30,7 @@ struct LoopbackServerEntry {
 pub type WebSocketWireHandler =
     Arc<dyn Fn(&IncomingHttpRequest, &[u8]) -> Vec<u8> + Send + Sync + 'static>;
 
-static NEXT_LOOPBACK_PORT: AtomicU16 = AtomicU16::new(49_152);
+static NEXT_LOOPBACK_PORT: AtomicU16 = AtomicU16::new(10_000);
 static LOOPBACK_REGISTRY: LazyLock<Mutex<BTreeMap<u16, LoopbackServerEntry>>> =
     LazyLock::new(|| Mutex::new(BTreeMap::new()));
 
@@ -445,8 +445,8 @@ impl LiveSocketTransport {
         })?;
 
         let href_str = url.href();
-        let is_long_poll_frame = href_str.contains("/frame?after=")
-            && !href_str.contains("/frame?after=&");
+        let is_long_poll_frame =
+            href_str.contains("/frame?after=") && !href_str.contains("/frame?after=&");
         let read_timeout = if is_long_poll_frame {
             Duration::from_millis(15)
         } else {
@@ -567,18 +567,29 @@ impl LiveSocketTransport {
             .map(|r| r.body.as_slice())
             .unwrap_or(&[]);
 
-        let max_time_secs = self.timeout.as_secs().clamp(2, 10).to_string();
+        if self.timeout < Duration::from_millis(25) {
+            return Err(NetError::InvalidUrl(format!(
+                "HTTPS request deadline exceeded for {}",
+                url.href()
+            )));
+        }
+        let max_secs_f = self.timeout.as_secs_f64().clamp(0.25, 1.8);
+        let conn_secs_f = (max_secs_f * 0.6).clamp(0.20, 1.0);
+        let max_time_secs = format!("{max_secs_f:.2}");
+        let connect_timeout_secs = format!("{conn_secs_f:.2}");
         let mut curl_cmd = Command::new("curl");
         if let Some(resolved_sa) = resolve_host_addr(&url.host, port) {
-            curl_cmd.args(["--resolve", &format!("{}:{}:{}", url.host, port, resolved_sa.ip())]);
+            curl_cmd.args([
+                "--resolve",
+                &format!("{}:{}:{}", url.host, port, resolved_sa.ip()),
+            ]);
         }
         curl_cmd.args([
             "-sS",
             "-i",
-            "--http1.1",
             "--compressed",
             "--connect-timeout",
-            "2",
+            &connect_timeout_secs,
             "--max-time",
             &max_time_secs,
             "-X",
@@ -588,7 +599,7 @@ impl LiveSocketTransport {
         if method == "HEAD" {
             curl_cmd.arg("--head");
         }
-        let stealth_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36";
+        let stealth_ua = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36";
         let mut has_accept = false;
         let mut has_accept_lang = false;
         let mut has_sec_fetch_dest = false;
@@ -734,8 +745,7 @@ impl LiveSocketTransport {
             }
             if let Ok(curl_out) = child.wait_with_output()
                 && !curl_out.stdout.is_empty()
-                && let Ok(parsed) =
-                    Self::parse_raw_http_response_with_mode(&curl_out.stdout, true)
+                && let Ok(parsed) = Self::parse_raw_http_response_with_mode(&curl_out.stdout, true)
             {
                 return Ok(parsed);
             }
@@ -1143,8 +1153,9 @@ impl LiveTcpWebSocket {
         }
 
         let addr_str = format!("{}:{port}", parsed.host);
-        let addr = resolve_host_addr(&parsed.host, port)
-            .ok_or_else(|| NetError::InvalidUrl(format!("WebSocket resolve failed for {addr_str}")))?;
+        let addr = resolve_host_addr(&parsed.host, port).ok_or_else(|| {
+            NetError::InvalidUrl(format!("WebSocket resolve failed for {addr_str}"))
+        })?;
 
         let mut stream = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
             .map_err(|err| NetError::InvalidUrl(format!("WebSocket connect failed: {err}")))?;
@@ -1231,9 +1242,9 @@ impl LiveTcpWebSocket {
             }
             WebSocketBackend::Tls { stdin, .. } => {
                 if let Ok(mut guard) = stdin.lock() {
-                    guard
-                        .write_all(&frame)
-                        .map_err(|err| NetError::InvalidUrl(format!("WSS send_text error: {err}")))?;
+                    guard.write_all(&frame).map_err(|err| {
+                        NetError::InvalidUrl(format!("WSS send_text error: {err}"))
+                    })?;
                     let _ = guard.flush();
                 }
             }
@@ -1273,9 +1284,9 @@ impl LiveTcpWebSocket {
             }
             WebSocketBackend::Tls { stdin, .. } => {
                 if let Ok(mut guard) = stdin.lock() {
-                    guard
-                        .write_all(&frame)
-                        .map_err(|err| NetError::InvalidUrl(format!("WSS send_binary error: {err}")))?;
+                    guard.write_all(&frame).map_err(|err| {
+                        NetError::InvalidUrl(format!("WSS send_binary error: {err}"))
+                    })?;
                     let _ = guard.flush();
                 }
             }
@@ -1600,22 +1611,28 @@ impl LiveHttpServer {
                 })
             }
             Err(_) => {
-                let port = if preferred_port != 0 {
+                let mut reg = LOOPBACK_REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
+                let port = if preferred_port != 0 && !reg.contains_key(&preferred_port) {
                     preferred_port
                 } else {
-                    NEXT_LOOPBACK_PORT.fetch_add(1, Ordering::Relaxed)
+                    loop {
+                        let raw = NEXT_LOOPBACK_PORT.fetch_add(1, Ordering::Relaxed);
+                        let candidate = 10_000 + (raw % 20_000);
+                        if !reg.contains_key(&candidate) {
+                            break candidate;
+                        }
+                    }
                 };
                 let local_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port);
-                if let Ok(mut reg) = LOOPBACK_REGISTRY.lock() {
-                    reg.insert(
-                        port,
-                        LoopbackServerEntry {
-                            http_handler,
-                            ws_handler: ws_wire_handler,
-                            request_count: Arc::clone(&request_count),
-                        },
-                    );
-                }
+                reg.insert(
+                    port,
+                    LoopbackServerEntry {
+                        http_handler,
+                        ws_handler: ws_wire_handler,
+                        request_count: Arc::clone(&request_count),
+                    },
+                );
+                drop(reg);
                 Ok(Self {
                     local_addr,
                     shutdown,
@@ -1644,12 +1661,14 @@ impl LiveHttpServer {
     }
 
     pub fn shutdown(&mut self) {
-        self.shutdown.store(true, Ordering::Relaxed);
-        if let Ok(mut reg) = LOOPBACK_REGISTRY.lock() {
-            reg.remove(&self.local_addr.port());
+        if self.shutdown.swap(true, Ordering::SeqCst) {
+            return;
         }
         if let Some(handle) = self.join_handle.take() {
             let _ = handle.join();
+        }
+        if let Ok(mut reg) = LOOPBACK_REGISTRY.lock() {
+            reg.remove(&self.local_addr.port());
         }
     }
 }
@@ -1721,7 +1740,11 @@ fn http_response_is_complete(raw: &[u8], head_request: bool) -> bool {
         .windows(4)
         .position(|w| w == b"\r\n\r\n")
         .map(|p| (p, 4usize))
-        .or_else(|| raw.windows(2).position(|w| w == b"\n\n").map(|p| (p, 2usize)))
+        .or_else(|| {
+            raw.windows(2)
+                .position(|w| w == b"\n\n")
+                .map(|p| (p, 2usize))
+        })
     else {
         return false;
     };
@@ -1770,8 +1793,6 @@ fn http_response_is_complete(raw: &[u8], head_request: bool) -> bool {
     false
 }
 
-
-
 #[test]
 fn head_and_not_modified_finish_after_the_final_headers() {
     let hints = b"HTTP/1.1 103 Early Hints\r\n\r\n";
@@ -1791,13 +1812,11 @@ fn resolve_host_addr(host: &str, port: u16) -> Option<std::net::SocketAddr> {
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, ToSocketAddrs, UdpSocket};
     use std::sync::{Mutex, OnceLock};
 
+    if host.eq_ignore_ascii_case("localhost") {
+        return Some(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port));
+    }
     if let Ok(ip) = host.parse::<IpAddr>() {
         return Some(SocketAddr::new(ip, port));
-    }
-    if let Ok(mut iter) = (host, port).to_socket_addrs()
-        && let Some(addr) = iter.next()
-    {
-        return Some(addr);
     }
 
     static DNS_CACHE: OnceLock<Mutex<HashMap<String, IpAddr>>> = OnceLock::new();
@@ -1808,9 +1827,35 @@ fn resolve_host_addr(host: &str, port: u16) -> Option<std::net::SocketAddr> {
     {
         return Some(SocketAddr::new(ip, port));
     }
+    let host_owned = host.to_owned();
+    let (dns_tx, dns_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        if let Ok(iter) = (host_owned.as_str(), port).to_socket_addrs() {
+            let addrs: Vec<SocketAddr> = iter.collect();
+            let chosen = addrs
+                .iter()
+                .copied()
+                .find(|a| a.is_ipv4())
+                .or_else(|| addrs.first().copied());
+            let _ = dns_tx.send(chosen);
+        } else {
+            let _ = dns_tx.send(None);
+        }
+    });
+    if let Ok(Some(addr)) = dns_rx.recv_timeout(Duration::from_millis(750)) {
+        if let Ok(mut guard) = cache.lock() {
+            if guard.len() >= 4096 {
+                guard.clear();
+            }
+            guard.insert(key, addr.ip());
+        }
+        return Some(addr);
+    }
 
     let mut pkt = Vec::with_capacity(64);
-    pkt.extend_from_slice(&[0xAB, 0xCD, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
+    pkt.extend_from_slice(&[
+        0xAB, 0xCD, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ]);
     for label in key.split('.') {
         if label.is_empty() || label.len() > 63 {
             return None;
@@ -1834,15 +1879,19 @@ fn resolve_host_addr(host: &str, port: u16) -> Option<std::net::SocketAddr> {
         p
     }
 
-    for ns in ["10.100.0.2:53", "1.1.1.1:53", "8.8.8.8:53"] {
-        let Ok(sock) = UdpSocket::bind("0.0.0.0:0") else { continue };
-        let _ = sock.set_read_timeout(Some(Duration::from_millis(600)));
-        let _ = sock.set_write_timeout(Some(Duration::from_millis(600)));
+    for ns in ["10.100.0.2:53", "1.1.1.1:53"] {
+        let Ok(sock) = UdpSocket::bind("0.0.0.0:0") else {
+            continue;
+        };
+        let _ = sock.set_read_timeout(Some(Duration::from_millis(350)));
+        let _ = sock.set_write_timeout(Some(Duration::from_millis(350)));
         if sock.send_to(&pkt, ns).is_err() {
             continue;
         }
         let mut resp = [0u8; 1024];
-        let Ok((n, _)) = sock.recv_from(&mut resp) else { continue };
+        let Ok((n, _)) = sock.recv_from(&mut resp) else {
+            continue;
+        };
         let buf = &resp[..n];
         if buf.len() < 12 {
             continue;
@@ -1863,7 +1912,12 @@ fn resolve_host_addr(host: &str, port: u16) -> Option<std::net::SocketAddr> {
             let rdlen = u16::from_be_bytes([buf[pos + 8], buf[pos + 9]]) as usize;
             pos += 10;
             if rtype == 1 && rclass == 1 && rdlen == 4 && pos + 4 <= buf.len() {
-                let ip = IpAddr::V4(Ipv4Addr::new(buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]));
+                let ip = IpAddr::V4(Ipv4Addr::new(
+                    buf[pos],
+                    buf[pos + 1],
+                    buf[pos + 2],
+                    buf[pos + 3],
+                ));
                 if let Ok(mut guard) = cache.lock() {
                     guard.insert(key, ip);
                 }

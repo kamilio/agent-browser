@@ -95,9 +95,29 @@ pub struct ControlState {
     pub selected: Option<bool>,
     pub dirty_value: bool,
     pub user_edited_value: bool,
+    // None is a caret at the end of the dirty value. Avoid scanning UTF-8 on every .value write.
+    pub selection: Option<(u32, u32, u8)>,
     pub dirty_checked: bool,
     pub dirty_selected: bool,
     pub custom_validity: Option<String>,
+}
+
+impl ControlState {
+    pub fn selection(&self) -> (u32, u32, u8) {
+        self.selection.unwrap_or_else(|| {
+            let end = if self.dirty_value {
+                utf16_code_units(self.value.as_deref().unwrap_or("")) as u32
+            } else {
+                0
+            };
+            (end, end, 0)
+        })
+    }
+
+    fn clamp_selection(&mut self, len: u32) {
+        let (start, end, direction) = self.selection();
+        self.selection = Some((start.min(len), end.min(len), direction));
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -194,6 +214,7 @@ impl DocumentNode {
     }
 
     fn resanitize_input_value(&mut self, use_current: bool) {
+        self.control.selection = Some(self.control.selection());
         let ty = self.input_attribute("type");
         if let Some(default) = ty.and_then(reflected_input_default) {
             self.control.value = Some(self.input_attribute("value").unwrap_or(default).to_owned());
@@ -207,6 +228,10 @@ impl DocumentNode {
             self.input_attribute("value")
         };
         self.control.value = Some(self.sanitize_input_value(ty, raw.unwrap_or("")));
+        if self.control.selection().1 > 0 {
+            let len = utf16_code_units(self.control.value.as_deref().unwrap()) as u32;
+            self.control.clamp_selection(len);
+        }
     }
 
     pub fn attribute_namespace(&self, index: usize) -> Option<&str> {
@@ -325,10 +350,10 @@ pub struct DocumentLimits {
 impl Default for DocumentLimits {
     fn default() -> Self {
         Self {
-            max_nodes: 100_000,
-            max_depth: 256,
-            max_text_code_units: 16_000_000,
-            max_changes: 100_000,
+            max_nodes: 750_000,
+            max_depth: 1024,
+            max_text_code_units: 32_000_000,
+            max_changes: 750_000,
         }
     }
 }
@@ -1409,6 +1434,25 @@ impl DocumentTree {
             && !node
                 .input_attribute("type")
                 .is_some_and(|ty| ty.eq_ignore_ascii_case("file"));
+        if let Some(index) = index
+            && (lookup != AttributeMatch::ReplaceNode || node.attributes[index].0 == name)
+            && node.attributes[index].1 == value
+            && self.attribute_unpaired_units(element, index) == units
+        {
+            let needs_control_sync = is_html
+                && ((sync_default_value && node.control.value.as_deref() != Some(value))
+                    || (input
+                        && stored_name == "checked"
+                        && !node.control.dirty_checked
+                        && node.control.checked != Some(true))
+                    || (option
+                        && stored_name == "selected"
+                        && !node.control.dirty_selected
+                        && node.control.selected != Some(true)));
+            if !needs_control_sync {
+                return Ok(());
+            }
+        }
         let old_units = index.map_or(0, |index| {
             let (key, value) = &node.attributes[index];
             utf16_code_units(key)
@@ -1806,6 +1850,12 @@ impl DocumentTree {
                 "Node does not contain character data".to_owned(),
             ));
         }
+        if node.data == data {
+            if self.unpaired_data.remove(&node_id).is_some() {
+                self.revision += 1;
+            }
+            return Ok(());
+        }
         let old_units = utf16_code_units(&node.data);
         let new_units = utf16_code_units(data);
         if self.text_code_units + new_units > self.limits.max_text_code_units + old_units {
@@ -1813,9 +1863,13 @@ impl DocumentTree {
                 "DOM text code unit limit exceeded".to_owned(),
             ));
         }
+        let parent = node.parent;
         self.text_code_units = self.text_code_units + new_units - old_units;
         self.unpaired_data.remove(&node_id);
         data.clone_into(&mut node.data);
+        if let Some(id) = parent {
+            self.clamp_textarea_selection(id)?;
+        }
         self.revision += 1;
         Ok(())
     }
@@ -2028,6 +2082,7 @@ impl DocumentTree {
                 && let Some(old_parent_node) = self.nodes.get_mut(&old_parent)
             {
                 old_parent_node.children.retain(|&c| c != inc_id);
+                self.clamp_textarea_selection(old_parent)?;
             }
             let parent_node = self.nodes.get_mut(&parent_id).unwrap();
             if let Some(before) = reference {
@@ -2072,6 +2127,7 @@ impl DocumentTree {
                 siblings.remove(index);
                 next = siblings.get(index).copied();
             }
+            self.clamp_textarea_selection(parent_id)?;
         }
         if let Some(child_node) = self.nodes.get_mut(&child_id) {
             child_node.parent = None;
@@ -2136,6 +2192,7 @@ impl DocumentTree {
                 self.copy_attribute_values(el, &node, saved.as_deref().unwrap_or_default())?;
                 self.nodes.get_mut(&el).unwrap().control = ControlState {
                     custom_validity: None,
+                    selection: Some((0, 0, 0)),
                     ..node.control.clone()
                 };
                 el
@@ -2601,7 +2658,9 @@ impl DocumentTree {
                 "select" => {
                     let mut all_options = Vec::new();
                     for &child in &node.children {
-                        if let Ok(cnode) = self.get(child) && cnode.is_html_element() {
+                        if let Ok(cnode) = self.get(child)
+                            && cnode.is_html_element()
+                        {
                             if cnode.tag_name == "option" {
                                 all_options.push(child);
                             } else if cnode.tag_name == "optgroup" {
@@ -2632,12 +2691,40 @@ impl DocumentTree {
         Ok(String::new())
     }
 
+    fn clamp_textarea_selection(&mut self, id: NodeId) -> Result<(), DomError> {
+        let node = self.get(id)?;
+        if node.tag_name == "textarea"
+            && !node.control.dirty_value
+            && node.control.selection().1 > 0
+        {
+            let len = utf16_code_units(&self.control_value(id)?) as u32;
+            self.get_mut(id)?.control.clamp_selection(len);
+        }
+        Ok(())
+    }
+
+    pub fn set_control_selection(
+        &mut self,
+        id: NodeId,
+        start: u32,
+        end: u32,
+        direction: u8,
+    ) -> Result<bool, DomError> {
+        let control = &mut self.get_mut(id)?.control;
+        let next = (start, end, direction);
+        let changed = control.selection() != next;
+        control.selection = Some(next);
+        Ok(changed)
+    }
+
     pub fn reset_input_value(&mut self, id: NodeId) -> Result<(), DomError> {
         let node = self.get_mut(id)?;
+        node.control.selection = Some(node.control.selection());
         node.control.dirty_value = false;
         node.control.user_edited_value = false;
         if node.tag_name == "textarea" {
             node.control.value = None;
+            self.clamp_textarea_selection(id)?;
             self.revision += 1;
             return Ok(());
         }
@@ -2655,30 +2742,46 @@ impl DocumentTree {
         self.change_control_value(id, value, false)
     }
 
-    pub fn change_control_value(
+    pub fn change_control_value<'a>(
         &mut self,
         id: NodeId,
-        value: &str,
+        value: impl Into<std::borrow::Cow<'a, str>>,
         user_edit: bool,
     ) -> Result<(), DomError> {
-        let node_mut = self.get_mut(id)?;
-        node_mut.control.value = Some(
-            if node_mut.tag_name == "input" && node_mut.is_html_element() {
-                let ty = node_mut
-                    .input_attribute("type")
-                    .filter(|s| !s.eq_ignore_ascii_case("text"));
-                if ty.and_then(reflected_input_default).is_some() {
-                    return self.set_attribute_ns(id, None, "value", value);
-                }
-                node_mut.sanitize_input_value(ty, value)
-            } else if node_mut.tag_name == "textarea" && value.contains('\r') {
-                value.replace("\r\n", "\n").replace('\r', "\n")
+        let value = value.into();
+        let mut node = self.get_mut(id)?;
+        let next = if node.tag_name == "input" && node.is_html_element() {
+            let ty = node
+                .input_attribute("type")
+                .filter(|s| !s.eq_ignore_ascii_case("text"));
+            if ty.and_then(reflected_input_default).is_some() {
+                return self.set_attribute_ns(id, None, "value", &value);
+            }
+            if ty.is_none() && !value.contains(['\r', '\n']) {
+                value.into_owned()
             } else {
-                value.to_owned()
-            },
-        );
-        node_mut.control.user_edited_value = user_edit;
-        node_mut.control.dirty_value = true;
+                node.sanitize_input_value(ty, &value)
+            }
+        } else if node.tag_name == "textarea" && value.contains('\r') {
+            value.replace("\r\n", "\n").replace('\r', "\n")
+        } else {
+            value.into_owned()
+        };
+        if !node.control.dirty_value || node.control.selection.is_some() {
+            let unchanged = match node.control.value.as_deref() {
+                Some(old) => old == next,
+                None if node.tag_name == "textarea" && !node.children.is_empty() => {
+                    let same = self.control_value(id)? == next;
+                    node = self.get_mut(id)?;
+                    same
+                }
+                None => node.input_attribute("value").unwrap_or("") == next,
+            };
+            node.control.selection = unchanged.then(|| node.control.selection());
+        }
+        node.control.value = Some(next);
+        node.control.user_edited_value = user_edit;
+        node.control.dirty_value = true;
         self.revision += 1;
         Ok(())
     }
@@ -2889,7 +2992,9 @@ impl DocumentTree {
         }
         let is_option = node.tag_name == "option";
         while let Some(parent_id) = self.nodes.get(&id).and_then(|n| n.parent) {
-            if let Some(parent) = self.nodes.get(&parent_id) && parent.is_html_element() {
+            if let Some(parent) = self.nodes.get(&parent_id)
+                && parent.is_html_element()
+            {
                 if is_option
                     && matches!(parent.tag_name.as_str(), "optgroup" | "select")
                     && parent.has_attribute("disabled")

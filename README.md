@@ -110,6 +110,16 @@ blocked diagnostic writes, worker transport and the bundled Rust/JS handoff.
 The old 40 ms audio buffer is a fault-injection control which must reproduce gaps.
 Live websites, SafeJS, sockets and TTY/PTY checks are separate acceptance gates.
 
+To check codec initialization with already cached Zoom assets, including roster
+updates arriving before WASM finishes loading:
+
+```bash
+ZOOM_CODEC_ASSETS="$HOME/.cache/agent-browser/zoom-media" bun test scripts/zoom-audio-startup.test.mjs
+```
+
+This test runs the actual codec with network access disabled. It is skipped when
+`ZOOM_CODEC_ASSETS` is unset; the normal media gate still tests update ordering.
+
 ## Reference corpus profiling
 
 `scripts/corpus-profile.mjs` measures public candidate pages with an independent
@@ -171,6 +181,12 @@ for bundled scripts and low-frequency signaling state. Live PCM, video state and
 playout statistics use anonymous stdin/stdout pipes with bounded buffers; they
 do not read, append, or poll media files. Normal shutdown and the publisher's parent watch
 remove it. Zoom's public codec assets are cached in `~/.cache/agent-browser/zoom-media`.
+
+Microphone signaling starts muted and stays muted while audio initializes.
+Each audio codec receives participant/key updates only after its own session
+starts, using the latest roster at that point. Meeting admission can precede
+audio readiness; seeing the bot in the room does not establish that capture has
+started.
 
 The WebSocket transport answers server keepalive pings with masked pongs before
 returning control to callers. Unexpected Zoom signaling or media-publisher loss

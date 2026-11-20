@@ -323,7 +323,7 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
                 + (i32::from(top_rgba[1]) - i32::from(bot_rgba[1])).abs()
                 + (i32::from(top_rgba[2]) - i32::from(bot_rgba[2])).abs();
             if let Some(cell) = frame.cell_mut(c, chrome_top + r) {
-                if diff >= 180 {
+                if diff >= 12 {
                     cell.ch = '▀';
                 } else {
                     cell.ch = ' ';
@@ -346,8 +346,10 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
 
     let mut control_labels_lower = std::collections::BTreeSet::<String>::new();
     for ax in &flat_ax_nodes {
-        if matches!(ax.role.as_str(), "textbox" | "searchbox" | "combobox" | "button" | "checkbox" | "link")
-            && (ax.ref_id.is_some() || node_to_ref.contains_key(&ax.node_id))
+        if matches!(
+            ax.role.as_str(),
+            "textbox" | "searchbox" | "combobox" | "button" | "checkbox" | "link"
+        ) && (ax.ref_id.is_some() || node_to_ref.contains_key(&ax.node_id))
         {
             let nm = collapse_ws(&ax.name).to_ascii_lowercase();
             if !nm.is_empty() {
@@ -396,7 +398,11 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
                 x: 8.0,
                 h: 24.0,
                 order: 1,
-                text: snapshot.title.chars().take(cols.saturating_sub(2)).collect(),
+                text: snapshot
+                    .title
+                    .chars()
+                    .take(cols.saturating_sub(2))
+                    .collect(),
                 fg: [17, 24, 39],
                 bg: None,
                 bold: true,
@@ -421,7 +427,14 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
 
     // Select items by priority tier so primary controls + headings always fit within body_rows,
     // then sort selected items in natural top-to-bottom, left-to-right order.
-    all_items.sort_by_key(|it| (it.tier, (it.y / 6.0).round() as i32, (it.x / 4.0).round() as i32, it.order));
+    all_items.sort_by_key(|it| {
+        (
+            it.tier,
+            (it.y / 6.0).round() as i32,
+            (it.x / 4.0).round() as i32,
+            it.order,
+        )
+    });
     let mut selected_items = Vec::<BrowshVisualItem>::new();
     let max_budget = body_rows.max(1);
     for item in all_items {
@@ -431,7 +444,13 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
         selected_items.push(item);
     }
 
-    selected_items.sort_by_key(|it| ((it.y / 6.0).round() as i32, (it.x / 4.0).round() as i32, it.order));
+    selected_items.sort_by_key(|it| {
+        (
+            (it.y / 6.0).round() as i32,
+            (it.x / 4.0).round() as i32,
+            it.order,
+        )
+    });
 
     let mut cur_row = 0usize;
     let mut cur_line_y: Option<f32> = None;
@@ -442,7 +461,8 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
             break;
         }
         let width = item.text.chars().count().min(cols.saturating_sub(1)).max(1);
-        let desired_col = ((item.x * scale_x).round().max(0.0) as usize).min(cols.saturating_sub(width));
+        let desired_col =
+            ((item.x * scale_x).round().max(0.0) as usize).min(cols.saturating_sub(width));
         let same_visual_line = cur_line_y.is_some_and(|ly| (item.y - ly).abs() <= 8.0);
         let (col, rel_row) = if same_visual_line
             && cur_row < body_rows
@@ -476,7 +496,7 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
         frame.write_text(col, term_row, &item.text, item.fg, item.bg, item.bold);
     }
 
-    // 4. Render top and bottom Browsh chrome bars if enabled
+    // 4. Render top and bottom terminal preview chrome bars if enabled
     if config.show_chrome {
         for c in 0..cols {
             if let Some(cell) = frame.cell_mut(c, 0) {
@@ -498,7 +518,7 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
             &snapshot.title
         };
         let header = format!(
-            " [Browsh] {} | {} ",
+            " [Preview] {} | {} ",
             title_str,
             if snapshot.url.is_empty() {
                 "about:blank"
@@ -517,7 +537,7 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
         );
 
         let footer = format!(
-            " Refs: {} | {}x{} | Half-Block TrueColor ",
+            " Refs: {} | {}x{} | ▀ Half-Block TrueColor ",
             frame.hotspots.len(),
             cols,
             rows
@@ -548,6 +568,7 @@ fn flatten_ax_nodes<'a>(
     }
 }
 
+#[allow(dead_code)]
 struct BrowshVisualItem {
     tier: u8,
     y: f32,
@@ -561,6 +582,7 @@ struct BrowshVisualItem {
     hotspot: Option<BrowshHotspot>,
 }
 
+#[allow(dead_code)]
 fn allocate_row_and_col(
     desired_col: usize,
     desired_row: usize,
@@ -618,7 +640,8 @@ fn collect_inline_paragraph_text(
     match &node.kind {
         NodeKind::Text | NodeKind::CData => {
             if node.data.starts_with(|c: char| c.is_ascii_uppercase())
-                && buf.ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | ':'))
+                && buf
+                    .ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | ':'))
             {
                 buf.push(' ');
             }
@@ -629,7 +652,22 @@ fn collect_inline_paragraph_text(
             let tag = node.tag_name.to_ascii_lowercase();
             if matches!(
                 tag.as_str(),
-                "button" | "input" | "select" | "textarea" | "div" | "p" | "ul" | "ol" | "table" | "form" | "section" | "article" | "header" | "footer" | "nav" | "main"
+                "button"
+                    | "input"
+                    | "select"
+                    | "textarea"
+                    | "div"
+                    | "p"
+                    | "ul"
+                    | "ol"
+                    | "table"
+                    | "form"
+                    | "section"
+                    | "article"
+                    | "header"
+                    | "footer"
+                    | "nav"
+                    | "main"
             ) {
                 return false;
             }
@@ -697,7 +735,14 @@ fn collect_dom_text_items(
                 let ptag = parent_node.tag_name.to_ascii_lowercase();
                 if matches!(
                     ptag.as_str(),
-                    "script" | "style" | "template" | "noscript" | "head" | "title" | "button" | "option"
+                    "script"
+                        | "style"
+                        | "template"
+                        | "noscript"
+                        | "head"
+                        | "title"
+                        | "button"
+                        | "option"
                 ) {
                     return;
                 }
@@ -779,7 +824,10 @@ fn collect_dom_text_items(
                         }
                     }
                     let clean = collapse_ws(&combined);
-                    if is_pure_inline && !clean.is_empty() && !control_labels_lower.contains(&clean.to_ascii_lowercase()) {
+                    if is_pure_inline
+                        && !clean.is_empty()
+                        && !control_labels_lower.contains(&clean.to_ascii_lowercase())
+                    {
                         for lid in inline_links {
                             rendered_inline_links.insert(lid);
                         }
@@ -873,7 +921,10 @@ fn collect_interactive_control_items(
                 } else if let Some(v) = tree
                     .get(ax.node_id)
                     .ok()
-                    .and_then(|n| n.get_attribute("value").or_else(|| n.get_attribute("title")))
+                    .and_then(|n| {
+                        n.get_attribute("value")
+                            .or_else(|| n.get_attribute("title"))
+                    })
                     .filter(|v| !v.trim().is_empty())
                 {
                     collapse_ws(v.trim())
@@ -913,7 +964,13 @@ fn collect_interactive_control_items(
                 } else {
                     [37, 99, 235]
                 };
-                (format!("[{label}{badge}]"), [255, 255, 255], Some(bg), true, 0u8)
+                (
+                    format!("[{label}{badge}]"),
+                    [255, 255, 255],
+                    Some(bg),
+                    true,
+                    0u8,
+                )
             }
             "textbox" | "searchbox" | "combobox" => {
                 let raw_check = ax.value.as_deref().unwrap_or("").trim();
@@ -936,7 +993,10 @@ fn collect_interactive_control_items(
                 let attr_name = tree
                     .get(ax.node_id)
                     .ok()
-                    .and_then(|n| n.get_attribute("placeholder").or_else(|| n.get_attribute("name")))
+                    .and_then(|n| {
+                        n.get_attribute("placeholder")
+                            .or_else(|| n.get_attribute("name"))
+                    })
                     .unwrap_or("");
                 let val_or_ph: String = if !masked_val.is_empty() {
                     collapse_ws(&masked_val)
@@ -960,7 +1020,13 @@ fn collect_interactive_control_items(
             "checkbox" => {
                 let mark = if ax.checked == Some(true) { "x" } else { " " };
                 let lbl: String = collapse_ws(&ax.name).chars().take(18).collect();
-                (format!("[{mark}] {lbl}{badge}"), [17, 24, 39], None, false, 0u8)
+                (
+                    format!("[{mark}] {lbl}{badge}"),
+                    [17, 24, 39],
+                    None,
+                    false,
+                    0u8,
+                )
             }
             "link" => {
                 let raw_lbl = if !ax.name.trim().is_empty() {
@@ -968,7 +1034,10 @@ fn collect_interactive_control_items(
                 } else if let Some(t) = tree
                     .get(ax.node_id)
                     .ok()
-                    .and_then(|n| n.get_attribute("title").or_else(|| n.get_attribute("aria-label")))
+                    .and_then(|n| {
+                        n.get_attribute("title")
+                            .or_else(|| n.get_attribute("aria-label"))
+                    })
                     .filter(|v| !v.trim().is_empty())
                 {
                     collapse_ws(t.trim())
@@ -996,7 +1065,13 @@ fn collect_interactive_control_items(
                         1u8,
                     )
                 } else if show_refs {
-                    (ref_id.clone(), [16, 185, 129], Some([17, 24, 39]), true, 1u8)
+                    (
+                        ref_id.clone(),
+                        [16, 185, 129],
+                        Some([17, 24, 39]),
+                        true,
+                        1u8,
+                    )
                 } else {
                     continue;
                 }

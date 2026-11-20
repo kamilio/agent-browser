@@ -846,6 +846,8 @@ JS_EXTERN void JS_ClearUncatchableError(JSContext *ctx, JSValueConst val);
 //  JS_Throw(ctx, exc);
 JS_EXTERN void JS_ResetUncatchableError(JSContext *ctx);
 JS_EXTERN JSValue JS_NewError(JSContext *ctx);
+JS_EXTERN JSValue JS_CloneErrorStack(JSContext *ctx, JSValueConst source, JSValueConst prototype);
+JS_EXTERN JSValue JS_GetArrayBufferViewCloneLength(JSContext *ctx, JSValueConst obj);
 JS_EXTERN JSValue JS_PRINTF_FORMAT_ATTR(2, 3) JS_NewInternalError(JSContext *ctx, JS_PRINTF_FORMAT const char *fmt, ...);
 JS_EXTERN JSValue JS_PRINTF_FORMAT_ATTR(2, 3) JS_NewPlainError(JSContext *ctx, JS_PRINTF_FORMAT const char *fmt, ...);
 JS_EXTERN JSValue JS_PRINTF_FORMAT_ATTR(2, 3) JS_NewRangeError(JSContext *ctx, JS_PRINTF_FORMAT const char *fmt, ...);
@@ -1086,7 +1088,6 @@ JS_EXTERN JSValue JS_NewArrayBuffer(JSContext *ctx, uint8_t *buf, size_t len,
                                     size_t max_len,
                                     JSReallocArrayBufferDataFunc *realloc_func,
                                     void *opaque, bool is_shared);
-JS_EXTERN JSValue JS_GetArrayBufferViewCloneLength(JSContext *ctx, JSValueConst obj);
 JS_EXTERN JSValue JS_NewSharedWasmStorage(JSContext *ctx, uint32_t initial, uint32_t capacity);
 JS_EXTERN JSValue JS_NewSharedWasmView(JSContext *ctx, JSValueConst owner, uint32_t len);
 JS_EXTERN JSValue JS_NewWasmMemoryBuffer(JSContext *ctx, uint32_t len, JSValueConst previous);

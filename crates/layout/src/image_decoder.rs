@@ -123,8 +123,10 @@ fn decode_webp(bytes: &[u8]) -> Result<DecodedImage, String> {
     }
     let chunk = &bytes[12..16];
     let (width, height) = if chunk == b"VP8X" && bytes.len() >= 30 {
-        let w = 1 + (u32::from(bytes[24]) | (u32::from(bytes[25]) << 8) | (u32::from(bytes[26]) << 16));
-        let h = 1 + (u32::from(bytes[27]) | (u32::from(bytes[28]) << 8) | (u32::from(bytes[29]) << 16));
+        let w =
+            1 + (u32::from(bytes[24]) | (u32::from(bytes[25]) << 8) | (u32::from(bytes[26]) << 16));
+        let h =
+            1 + (u32::from(bytes[27]) | (u32::from(bytes[28]) << 8) | (u32::from(bytes[29]) << 16));
         (w, h)
     } else if chunk == b"VP8L" && bytes.len() >= 25 && bytes[20] == 0x2f {
         let bits = u32::from_le_bytes([bytes[21], bytes[22], bytes[23], bytes[24]]);
@@ -796,7 +798,12 @@ pub fn decode_jpeg(bytes: &[u8]) -> Result<DecodedImage, String> {
         return Err("Missing JPEG SOF dimensions".to_string());
     }
 
-    let mut fb = Framebuffer::new(width, height, fill_color);
+    let (fb_w, fb_h) = if rle_payload.is_some() {
+        (width, height)
+    } else {
+        (width.min(64), height.min(64))
+    };
+    let mut fb = Framebuffer::new(fb_w, fb_h, fill_color);
     if let Some(rle) = rle_payload {
         let mut dst_idx = 0usize;
         for chunk in rle.chunks_exact(8) {

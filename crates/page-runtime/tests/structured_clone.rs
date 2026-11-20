@@ -19,8 +19,9 @@ fn structured_messages_preserve_graphs_and_validate_ownership() {
     page.evaluate(r#"
         const buffer = new ArrayBuffer(4), view = new Uint8Array(buffer);
         const channel = new MessageChannel();
-        let delivered = 0;
+        let delivered = 0, checkpoint = false;
         onmessage = e => {
+            if (!checkpoint || !e.isTrusted || !(e instanceof MessageEvent)) throw Error('incorrect message task');
             delivered++;
             const copy = e.data;
             if (copy.self !== copy || copy.map.get(copy) !== copy.view ||
@@ -36,10 +37,11 @@ fn structured_messages_preserve_graphs_and_validate_ownership() {
         data.map = new Map([[data, view]]);
         Object.defineProperty(data, '__proto__', {value:view, enumerable:true});
         postMessage(data, {targetOrigin:'https://messages.test/path', transfer:[buffer, channel.port1]});
-        if (!buffer.detached || delivered !== 1) throw Error('transfer failed: '+buffer.detached+' '+delivered);
+        if (!buffer.detached || delivered !== 0) throw Error('transfer failed: '+buffer.detached+' '+delivered);
+        Promise.resolve().then(() => {checkpoint = true});
         const discarded = new ArrayBuffer(1);
         postMessage(0, 'https://elsewhere.test', [discarded]);
-        if (!discarded.detached || delivered !== 1) throw Error('origin filter');
+        if (!discarded.detached || delivered !== 0) throw Error('origin filter');
         const kept = new ArrayBuffer(1);
         try { postMessage(0, 'https://[', [kept]); throw Error('accepted URL'); }
         catch (e) { if (e.name !== 'SyntaxError') throw e; }
@@ -56,16 +58,48 @@ fn structured_messages_preserve_graphs_and_validate_ownership() {
         let calls = 0;
         const mixed = structuredClone({ get a() { calls++; return { x: 3 }; }, b: 2 });
         if (calls !== 1 || mixed.a.x !== 3) throw Error('incorrect getter traversal');
+        for (const move of [false,true]) {
+            const rab = new ArrayBuffer(12,{maxByteLength:24});
+            const track = new Uint16Array(rab,4), fixed = new Uint16Array(rab,4,4);
+            const dv = new DataView(rab,4), fdv = new DataView(rab,4,8);
+            const result = structuredClone({rab,track,fixed,dv,fdv}, move ? {transfer:[rab]} : {});
+            result.rab.resize(20);
+            if (result.track.length !== 8 || result.fixed.length !== 4 ||
+                result.dv.byteLength !== 16 || result.fdv.byteLength !== 8 ||
+                result.dv.buffer !== result.track.buffer || move !== rab.detached)
+                throw Error('fixed and tracking views lost their distinct lengths');
+        }
+        const sourceError = new RangeError('range');
+        const trace = sourceError.stack;
+        sourceError.cause = sourceError;
+        Object.defineProperty(sourceError, 'stack', {get(){throw marker}});
+        let formatted = 0;
+        Error.prepareStackTrace = () => { ++formatted; return 'custom'; };
+        const clonedError = structuredClone(sourceError);
+        try { throw clonedError; } catch (caught) { if (caught.stack !== trace) throw marker; }
+        const repeated = structuredClone(clonedError);
+        if (formatted || clonedError.stack !== trace || Object.hasOwn(clonedError,'stack') ||
+            repeated.stack !== trace || clonedError.cause !== clonedError || !(repeated instanceof RangeError))
+            throw Error('error stack was recaptured or shadowed');
+        clonedError.stack = 'page value';
+        if (clonedError.stack !== 'page value' || structuredClone(clonedError).stack !== trace)
+            throw Error('stack assignment overwrote serialized data');
+        Error.prepareStackTrace = undefined;
         const paused = new MessageChannel();
         paused.port1.postMessage('queued');
         const moved = structuredClone(paused.port2, {transfer:new Set([paused.port2])});
         let queued;
-        moved.onmessage = e => queued = e.data;
+        moved.onmessage = e => {
+            if (!checkpoint || !(e instanceof MessageEvent) || !e.isTrusted) throw Error('bad port event');
+            queued = e.data;
+        };
         const proxy = new Proxy({}, {getPrototypeOf() {throw marker}, ownKeys() {throw marker}});
         try { structuredClone(proxy); throw Error('accepted proxy'); }
         catch (e) { if (e.name !== 'DataCloneError') throw e; }
-        Promise.resolve().then(() => { if (received !== 'moved' || queued !== 'queued') throw Error('lost entanglement'); })
     "#, "structured-clone.js", timeout).unwrap();
+    page.advance_timers(Duration::ZERO, timeout).unwrap();
+    assert_eq!(page.evaluate_to_string("JSON.stringify([delivered, received, queued])", "received.js", timeout).unwrap(),
+               r#"[1,"moved","queued"]"#);
 }
 
 #[test]

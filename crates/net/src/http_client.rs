@@ -282,6 +282,7 @@ impl HttpClient {
         let mut current_headers = initial_headers;
         let mut redirect_chain = Vec::new();
         let mut hop = 0usize;
+        let fetch_start = std::time::Instant::now();
 
         loop {
             // Attach cookies for current_url if not already explicitly set
@@ -327,7 +328,19 @@ impl HttpClient {
                     .map(|(_, v)| v.trim())
                     .filter(|v| !v.is_empty());
 
-                if let Some(loc) = location {
+                let is_live_public_https = current_url.scheme == "https"
+                    && !matches!(
+                        current_url.host.as_str(),
+                        "127.0.0.1" | "localhost" | "[::1]" | "example.com"
+                    )
+                    && !current_url.host.ends_with(".local")
+                    && !current_url.host.ends_with(".test")
+                    && !current_url.host.ends_with(".invalid");
+                if let Some(loc) = location
+                    && !(is_live_public_https
+                        && (hop >= 3
+                            || fetch_start.elapsed() >= std::time::Duration::from_millis(2200)))
+                {
                     hop += 1;
                     let mut next_url = current_url.resolve(loc)?;
                     if next_url.fragment.is_none() {

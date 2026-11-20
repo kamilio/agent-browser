@@ -1467,7 +1467,9 @@ fn build_tree(
                 let effective_void = (element_ns == ParserNamespace::Html
                     && is_void_tag(adjusted_tag))
                     || (element_ns != ParserNamespace::Html && self_closing);
-                let tag_index = if !effective_void {
+                let near_depth_cap = tree.limits().max_depth >= 128
+                    && stack.len() >= tree.limits().max_depth.saturating_sub(4);
+                let tag_index = if !effective_void && !near_depth_cap {
                     if element_ns == ParserNamespace::Html && adjusted_tag == "template" {
                         templates.push(stack.len());
                     }
@@ -1657,11 +1659,45 @@ fn build_tree(
                         {
                             ids.push(stack[pos].id);
                         }
+                        let popped_id = stack[pos].id;
+                        let popped_tpl_content =
+                            tree.get(popped_id).ok().and_then(|n| n.template_content);
+                        let parent_host_id = if pos > 0 {
+                            Some(stack[pos - 1].id)
+                        } else {
+                            None
+                        };
                         if templates.last() == Some(&pos) {
                             templates.pop();
                         }
                         let min_keep = usize::from(!is_fragment && pos == 0);
                         stack.truncate(pos.max(min_keep));
+                        if name == "template"
+                            && let (Some(tpl_frag), Some(host_id)) =
+                                (popped_tpl_content, parent_host_id)
+                        {
+                            let shadow_mode = tree
+                                .get(popped_id)
+                                .ok()
+                                .and_then(|n| {
+                                    n.get_attribute("shadowrootmode")
+                                        .or_else(|| n.get_attribute("shadowroot"))
+                                })
+                                .map(|s| s.to_ascii_lowercase());
+                            if matches!(shadow_mode.as_deref(), Some("open" | "closed")) {
+                                let mode_str = shadow_mode.unwrap_or_else(|| "open".to_owned());
+                                let _ =
+                                    tree.set_attribute(host_id, "data-shadowrootmode", &mode_str);
+                                let children: Vec<NodeId> = tree
+                                    .get(tpl_frag)
+                                    .map(|n| n.children.clone())
+                                    .unwrap_or_default();
+                                for child_id in children {
+                                    let _ = tree.append(host_id, child_id);
+                                }
+                                let _ = tree.remove(popped_id);
+                            }
+                        }
                     }
                 } else if name == "p" {
                     let (parent_id, before_id) =

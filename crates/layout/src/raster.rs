@@ -279,17 +279,21 @@ impl Framebuffer {
         let mut i = 0usize;
         let n = raw_scanlines.len();
         while i < n {
-            if i >= 4 && i + 258 <= n && raw_scanlines[i..i + 258] == raw_scanlines[i - 4..i + 254] {
+            if i >= 4 && i + 258 <= n && raw_scanlines[i..i + 258] == raw_scanlines[i - 4..i + 254]
+            {
                 push_huff_msb(0xC5, 8, &mut zlib); // sym 285 = len 258
-                push_huff_msb(3, 5, &mut zlib);    // dist sym 3 = dist 4
+                push_huff_msb(3, 5, &mut zlib); // dist sym 3 = dist 4
                 i += 258;
-            } else if i >= 4 && i + 10 <= n && raw_scanlines[i..i + 10] == raw_scanlines[i - 4..i + 6] {
-                push_huff_msb(8, 7, &mut zlib);    // sym 264 = len 10
-                push_huff_msb(3, 5, &mut zlib);    // dist sym 3 = dist 4
+            } else if i >= 4
+                && i + 10 <= n
+                && raw_scanlines[i..i + 10] == raw_scanlines[i - 4..i + 6]
+            {
+                push_huff_msb(8, 7, &mut zlib); // sym 264 = len 10
+                push_huff_msb(3, 5, &mut zlib); // dist sym 3 = dist 4
                 i += 10;
             } else if i >= 4 && i + 4 <= n && raw_scanlines[i..i + 4] == raw_scanlines[i - 4..i] {
-                push_huff_msb(2, 7, &mut zlib);    // sym 258 = len 4
-                push_huff_msb(3, 5, &mut zlib);    // dist sym 3 = dist 4
+                push_huff_msb(2, 7, &mut zlib); // sym 258 = len 4
+                push_huff_msb(3, 5, &mut zlib); // dist sym 3 = dist 4
                 i += 4;
             } else {
                 let lit = u32::from(raw_scanlines[i]);
@@ -389,7 +393,8 @@ pub fn render_page_to_framebuffer(tree: &DocumentTree, layout: &LayoutTree) -> F
     let h = (layout.viewport_height.max(1.0) as u32).min(2048);
     let mut canvas_bg = [255, 255, 255, 255];
     for tag in ["html", "body"] {
-        if let Ok(ids) = agent_browser_dom::DocumentQueries::get_elements_by_tag_name(tree, tree.root(), tag)
+        if let Ok(ids) =
+            agent_browser_dom::DocumentQueries::get_elements_by_tag_name(tree, tree.root(), tag)
             && let Some(&id) = ids.first()
             && let Some(style) = layout.style_of(id)
         {
@@ -462,13 +467,23 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                         let dst_w = (decoded.width as f32).min((rect.width - offset_x).max(0.0));
                         let dst_h = (decoded.height as f32).min((rect.height - offset_y).max(0.0));
                         if dst_w > 0.0 && dst_h > 0.0 {
+                            let src_w = if decoded.width > 0 {
+                                dst_w * (decoded.framebuffer.width as f32 / decoded.width as f32)
+                            } else {
+                                dst_w
+                            };
+                            let src_h = if decoded.height > 0 {
+                                dst_h * (decoded.framebuffer.height as f32 / decoded.height as f32)
+                            } else {
+                                dst_h
+                            };
                             fb.blit_scaled(
                                 &decoded.framebuffer,
                                 Rect {
                                     x: 0.0,
                                     y: 0.0,
-                                    width: dst_w,
-                                    height: dst_h,
+                                    width: src_w,
+                                    height: src_h,
                                 },
                                 Rect {
                                     x: rect.x + offset_x,
@@ -564,8 +579,8 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                     Rect {
                         x: 0.0,
                         y: 0.0,
-                        width: decoded.width as f32,
-                        height: decoded.height as f32,
+                        width: decoded.framebuffer.width as f32,
+                        height: decoded.framebuffer.height as f32,
                     },
                     rect,
                 );
@@ -677,8 +692,8 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                                 Rect {
                                     x: 0.0,
                                     y: 0.0,
-                                    width: decoded.width as f32,
-                                    height: decoded.height as f32,
+                                    width: decoded.framebuffer.width as f32,
+                                    height: decoded.framebuffer.height as f32,
                                 },
                                 Rect {
                                     x: rect.x + dx,

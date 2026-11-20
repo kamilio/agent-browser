@@ -359,6 +359,7 @@ fn is_subtree_hidden(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId) 
                         | "u-hidden"
                         | "is-hidden"
                         | "invisible"
+                        | "rich-snippet-hidden"
                         | "modal"
                         | "navbar-sidebar"
                         | "navbar-sidebar__backdrop"
@@ -374,6 +375,23 @@ fn is_subtree_hidden(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId) 
                         | "cookie-modal"
                 )
             })
+        {
+            return true;
+        }
+    }
+    if let Some(parent_id) = node.parent
+        && let Ok(parent_node) = tree.get(parent_id)
+    {
+        let is_rustdoc_decl_toggle = parent_node
+            .get_attribute("class")
+            .is_some_and(|c| c.split_whitespace().any(|t| t == "type-contents-toggle"));
+        let is_summary =
+            node.kind == NodeKind::Element && node.tag_name.eq_ignore_ascii_case("summary");
+        if parent_node.kind == NodeKind::Element
+            && parent_node.tag_name.eq_ignore_ascii_case("details")
+            && parent_node.get_attribute("open").is_none()
+            && !is_rustdoc_decl_toggle
+            && !is_summary
         {
             return true;
         }
@@ -569,12 +587,13 @@ fn is_interactive(tree: &DocumentTree, node_id: NodeId, tag: &str, role: &str) -
         }) {
             return false;
         }
-        if let Ok(raw_txt) = tree.text_content(node_id)
-        {
-            let clean = raw_txt
-                .replace(['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'], "");
+        if let Ok(raw_txt) = tree.text_content(node_id) {
+            let clean = raw_txt.replace(
+                ['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'],
+                "",
+            );
             let t = clean.trim();
-            if matches!(t, "¶" | "🔗" | "§" | "#")
+            if matches!(t, "¶" | "🔗" | "§" | "#" | "Jump to heading" | "Permalink")
                 || (t.is_empty()
                     && n.get_attribute("aria-label").is_none()
                     && n.get_attribute("title").is_none()
@@ -714,6 +733,13 @@ pub fn extract_visible_text_from_node(
     layout: &LayoutTree,
     node_id: NodeId,
 ) -> String {
+    let mut anc = tree.get(node_id).ok().and_then(|n| n.parent);
+    while let Some(aid) = anc {
+        if is_subtree_hidden(tree, layout, aid) {
+            return String::new();
+        }
+        anc = tree.get(aid).ok().and_then(|n| n.parent);
+    }
     let mut out = String::new();
     collect_visible_text(tree, layout, node_id, &mut out);
     let collapsed = collapse_multiline_whitespace(&out);
@@ -915,9 +941,12 @@ fn collect_preformatted_text(
                 || (tag == "span"
                     && node.get_attribute("class").is_some_and(|c| {
                         c.split_whitespace().any(|t| {
-                            matches!(t, "line" | "token-line" | "code-line" | "ec-line")
+                            matches!(t, "line" | "token-line" | "code-line" | "ec-line" | "where")
                         })
                     }));
+            if is_code_line && !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
             let children = node.children.clone();
             for child in children {
                 collect_preformatted_text(tree, layout, child, out);
@@ -937,7 +966,7 @@ fn collect_preformatted_text(
 
 fn dedup_repeating_children(
     tree: &DocumentTree,
-    layout: &LayoutTree,
+    _layout: &LayoutTree,
     children: &[NodeId],
 ) -> Vec<NodeId> {
     let elem_children: Vec<NodeId> = children
@@ -956,7 +985,9 @@ fn dedup_repeating_children(
                 let mut s = String::new();
                 if let Ok(n) = tree.get(cid) {
                     for &gc in &n.children {
-                        if let Ok(gn) = tree.get(gc) && gn.kind.is_text() {
+                        if let Ok(gn) = tree.get(gc)
+                            && gn.kind.is_text()
+                        {
                             s.push_str(gn.data.trim());
                         }
                     }
@@ -1008,7 +1039,19 @@ fn collect_visible_text(
                 .map(|st| TextTransform::parse(&st.get_property_value("text-transform")))
                 .unwrap_or(TextTransform::None);
             let transformed = apply_text_transform(&node.data, transform);
-            if transformed.starts_with(|c: char| c.is_ascii_uppercase())
+            let parent_has_wbr =
+                node.parent
+                    .and_then(|pid| tree.get(pid).ok())
+                    .is_some_and(|pnode| {
+                        pnode.children.iter().any(|&scid| {
+                            tree.get(scid).is_ok_and(|sn| {
+                                sn.kind == NodeKind::Element
+                                    && sn.tag_name.eq_ignore_ascii_case("wbr")
+                            })
+                        })
+                    });
+            if !parent_has_wbr
+                && transformed.starts_with(|c: char| c.is_ascii_uppercase())
                 && out.ends_with(|c: char| {
                     c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | ':' | '/')
                 })
@@ -1042,12 +1085,22 @@ fn collect_visible_text(
                     .parent
                     .and_then(|pid| tree.get(pid).ok())
                     .map(|pnode| {
-                        pnode
+                        !pnode.children.iter().any(|&scid| {
+                            tree.get(scid)
+                                .map(|sn| {
+                                    sn.kind == NodeKind::Element
+                                        && sn.tag_name.eq_ignore_ascii_case("wbr")
+                                })
+                                .unwrap_or(false)
+                        }) && pnode
                             .children
                             .iter()
                             .filter(|&&scid| {
                                 tree.get(scid)
-                                    .map(|sn| sn.kind == NodeKind::Element && sn.tag_name.eq_ignore_ascii_case("span"))
+                                    .map(|sn| {
+                                        sn.kind == NodeKind::Element
+                                            && sn.tag_name.eq_ignore_ascii_case("span")
+                                    })
                                     .unwrap_or(false)
                             })
                             .count()
@@ -1061,7 +1114,8 @@ fn collect_visible_text(
                             .map(|cn| cn.kind.is_text() && cn.data.trim().contains(' '))
                             .unwrap_or(false)
                     }));
-            let is_card_span = is_multiword_sibling_span
+            let is_card_span = tag == "text"
+                || is_multiword_sibling_span
                 || (tag == "span"
                     && node.get_attribute("class").is_some_and(|cls| {
                         let c = cls.to_ascii_lowercase();
@@ -1435,15 +1489,20 @@ fn render_markdown_node(
                 let mut rows = Vec::new();
                 collect_table_rows(tree, layout, node_id, "body", &mut caption, &mut rows);
                 let has_th = rows.iter().any(|r| r.cells.iter().any(|c| c.is_header));
-                let has_huge_cell = rows.iter().any(|r| r.cells.iter().any(|c| c.text.len() > 240));
-                let has_nested_table_or_form = DocumentQueries::get_elements_by_tag_name(tree, node_id, "table")
-                    .map(|v| !v.is_empty())
-                    .unwrap_or(false)
-                    || DocumentQueries::get_elements_by_tag_name(tree, node_id, "form")
+                let has_huge_cell = rows
+                    .iter()
+                    .any(|r| r.cells.iter().any(|c| c.text.len() > 240));
+                let has_nested_table_or_form =
+                    DocumentQueries::get_elements_by_tag_name(tree, node_id, "table")
                         .map(|v| !v.is_empty())
-                        .unwrap_or(false);
+                        .unwrap_or(false)
+                        || DocumentQueries::get_elements_by_tag_name(tree, node_id, "form")
+                            .map(|v| !v.is_empty())
+                            .unwrap_or(false);
                 let has_empty_cell_or_border0 = node.get_attribute("border") == Some("0")
-                    || rows.iter().any(|r| r.cells.iter().any(|c| c.text.trim().is_empty()));
+                    || rows
+                        .iter()
+                        .any(|r| r.cells.iter().any(|c| c.text.trim().is_empty()));
                 let is_layout_table = matches!(explicit_role.as_str(), "presentation" | "none")
                     || !has_th
                     || has_huge_cell
@@ -1479,11 +1538,31 @@ fn render_markdown_node(
                     let raw_txt = extract_visible_text_from_node(tree, layout, node_id);
                     let collapsed_txt = collapse_whitespace(&raw_txt);
                     let mut txt = collapsed_txt
+                        .trim_start_matches(['#', '¶', '🔗', '§'])
                         .trim_end_matches(['¶', '🔗', '§'])
+                        .trim_end_matches("Copy item path")
+                        .trim_end_matches("Jump to heading")
+                        .trim_end_matches("Permalink")
                         .trim()
                         .to_owned();
                     if txt.ends_with('#') && !txt.ends_with("C#") && !txt.ends_with("F#") {
                         txt = txt.trim_end_matches('#').trim().to_owned();
+                    }
+                    let words: Vec<&str> = txt.split_whitespace().collect();
+                    if words.len() >= 6 {
+                        if words.len().is_multiple_of(3) {
+                            let third = words.len() / 3;
+                            if words[..third] == words[third..2 * third]
+                                && words[..third] == words[2 * third..]
+                            {
+                                txt = words[..third].join(" ");
+                            }
+                        } else if words.len().is_multiple_of(2) {
+                            let half = words.len() / 2;
+                            if words[..half] == words[half..] {
+                                txt = words[..half].join(" ");
+                            }
+                        }
                     }
                     if !txt.is_empty() {
                         ensure_blank_line(out);
@@ -1522,7 +1601,9 @@ fn render_markdown_node(
                             out.push_str(&format!("- {clean_txt}{ref_badge}\n"));
                         }
                     } else if !clean_txt.is_empty() && !href.is_empty() {
-                        if !out.is_empty() && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘']) {
+                        if !out.is_empty()
+                            && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘'])
+                        {
                             out.push(' ');
                         }
                         out.push_str(&format!("[{clean_txt}]({href}){ref_badge}"));
@@ -1532,7 +1613,22 @@ fn render_markdown_node(
                     }
                 }
                 "button" => {
-                    let label = compute_accessible_name(tree, layout, node_id, "button");
+                    let label = collapse_whitespace(&compute_accessible_name(
+                        tree, layout, node_id, "button",
+                    ));
+                    let is_decorative_codepoint_tile = {
+                        let mut parts = label.split_whitespace();
+                        let p1 = parts.next().unwrap_or("");
+                        let p2 = parts.next().unwrap_or("");
+                        parts.next().is_none()
+                            && p1.chars().count() <= 2
+                            && p2.starts_with("U+")
+                            && p2.len() >= 6
+                            && p2[2..].chars().all(|c| c.is_ascii_hexdigit())
+                    };
+                    if is_decorative_codepoint_tile {
+                        return;
+                    }
                     if options.include_interactive_refs {
                         let ref_str = node_to_ref
                             .get(&node_id)
@@ -1633,7 +1729,9 @@ fn render_markdown_node(
                 "strong" | "b" => {
                     let txt = extract_visible_text_from_node(tree, layout, node_id);
                     if !txt.is_empty() {
-                        if !out.is_empty() && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘']) {
+                        if !out.is_empty()
+                            && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘'])
+                        {
                             out.push(' ');
                         }
                         out.push_str(&format!("**{txt}**"));
@@ -1642,7 +1740,9 @@ fn render_markdown_node(
                 "em" | "i" => {
                     let txt = extract_visible_text_from_node(tree, layout, node_id);
                     if !txt.is_empty() {
-                        if !out.is_empty() && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘']) {
+                        if !out.is_empty()
+                            && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘'])
+                        {
                             out.push(' ');
                         }
                         out.push_str(&format!("*{txt}*"));
@@ -1691,7 +1791,9 @@ fn render_markdown_node(
                 "code" => {
                     let txt = extract_visible_text_from_node(tree, layout, node_id);
                     if !txt.is_empty() {
-                        if !out.is_empty() && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘']) {
+                        if !out.is_empty()
+                            && !out.ends_with(['\n', ' ', '(', '[', '{', '"', '“', '‘'])
+                        {
                             out.push(' ');
                         }
                         out.push('`');
@@ -1706,7 +1808,10 @@ fn render_markdown_node(
                         .iter()
                         .filter(|&&cid| {
                             tree.get(cid)
-                                .map(|n| n.kind == NodeKind::Element && n.tag_name.eq_ignore_ascii_case("span"))
+                                .map(|n| {
+                                    n.kind == NodeKind::Element
+                                        && n.tag_name.eq_ignore_ascii_case("span")
+                                })
                                 .unwrap_or(false)
                         })
                         .count();
@@ -1715,7 +1820,10 @@ fn render_markdown_node(
                             && span_count >= 3
                             && tree
                                 .get(child)
-                                .map(|n| n.kind == NodeKind::Element && n.tag_name.eq_ignore_ascii_case("span"))
+                                .map(|n| {
+                                    n.kind == NodeKind::Element
+                                        && n.tag_name.eq_ignore_ascii_case("span")
+                                })
                                 .unwrap_or(false)
                             && !out.ends_with(['\n', ' '])
                         {
@@ -1735,30 +1843,58 @@ fn render_markdown_node(
                     }
                 }
                 _ => {
+                    let is_chip_or_multiword_span = tag == "span"
+                        && (node.get_attribute("class").is_some_and(|cls| {
+                            let c = cls.to_ascii_lowercase();
+                            c.contains("chip")
+                                || c.contains("badge")
+                                || c.contains("label")
+                                || c.contains("tag")
+                        }) || node.children.iter().any(|&cid| {
+                            tree.get(cid)
+                                .map(|cn| cn.kind.is_text() && cn.data.trim().contains(' '))
+                                .unwrap_or(false)
+                        }));
+                    if tag == "text" && !out.is_empty() && !out.ends_with(['\n', ' ']) {
+                        out.push(' ');
+                    }
                     if tag == "span"
                         && !out.is_empty()
                         && !out.ends_with(['\n', ' '])
-                        && node.children.iter().any(|&cid| {
-                            tree.get(cid)
-                                .map(|cn| cn.kind.is_text() && cn.data.trim().chars().count() >= 2)
-                                .unwrap_or(false)
-                        })
-                        && node
-                            .parent
-                            .and_then(|pid| tree.get(pid).ok())
-                            .map(|pnode| {
-                                pnode
-                                    .children
-                                    .iter()
-                                    .filter(|&&scid| {
-                                        tree.get(scid)
-                                            .map(|sn| sn.kind == NodeKind::Element && sn.tag_name.eq_ignore_ascii_case("span"))
-                                            .unwrap_or(false)
+                        && (is_chip_or_multiword_span
+                            || (node.children.iter().any(|&cid| {
+                                tree.get(cid)
+                                    .map(|cn| {
+                                        cn.kind.is_text()
+                                            && cn.data.trim().chars().count() >= 2
                                     })
-                                    .count()
-                                    >= 3
-                            })
-                            .unwrap_or(false)
+                                    .unwrap_or(false)
+                            }) && node
+                                .parent
+                                .and_then(|pid| tree.get(pid).ok())
+                                .map(|pnode| {
+                                    !pnode.children.iter().any(|&scid| {
+                                        tree.get(scid)
+                                            .map(|sn| {
+                                                sn.kind == NodeKind::Element
+                                                    && sn.tag_name.eq_ignore_ascii_case("wbr")
+                                            })
+                                            .unwrap_or(false)
+                                    }) && pnode
+                                        .children
+                                        .iter()
+                                        .filter(|&&scid| {
+                                            tree.get(scid)
+                                                .map(|sn| {
+                                                    sn.kind == NodeKind::Element
+                                                        && sn.tag_name.eq_ignore_ascii_case("span")
+                                                })
+                                                .unwrap_or(false)
+                                        })
+                                        .count()
+                                        >= 3
+                                })
+                                .unwrap_or(false)))
                     {
                         out.push(' ');
                     }
@@ -1858,15 +1994,21 @@ fn find_enclosing_form(tree: &DocumentTree, start: NodeId) -> Option<NodeId> {
     if let Ok(start_node) = tree.get(start)
         && let Some(form_attr) = start_node.get_attribute("form")
         && !form_attr.trim().is_empty()
-        && let Ok(Some(target_form)) =
-            agent_browser_dom::DocumentQueries::get_element_by_id(tree, tree.root(), form_attr.trim())
+        && let Ok(Some(target_form)) = agent_browser_dom::DocumentQueries::get_element_by_id(
+            tree,
+            tree.root(),
+            form_attr.trim(),
+        )
     {
         return Some(target_form);
     }
     let mut cur = Some(start);
     while let Some(id) = cur {
         let node = tree.get(id).ok()?;
-        if node.kind == NodeKind::Element && node.tag_name.eq_ignore_ascii_case("form") {
+        if node.kind == NodeKind::Element
+            && (node.tag_name.eq_ignore_ascii_case("form")
+                || node.tag_name.eq_ignore_ascii_case("faceplate-form"))
+        {
             return Some(id);
         }
         cur = node.parent;
@@ -1997,7 +2139,13 @@ fn ensure_blank_line(out: &mut String) {
 
 fn collapse_whitespace(s: &str) -> String {
     s.chars()
-        .filter(|c| !matches!(c, '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}' | '\u{E000}'..='\u{F8FF}'))
+        .filter(|c| {
+            !matches!(
+                c,
+                '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}' | '\u{E000}'
+                    ..='\u{F8FF}'
+            )
+        })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -2005,7 +2153,10 @@ fn collapse_whitespace(s: &str) -> String {
 }
 
 fn collapse_multiline_whitespace(s: &str) -> String {
-    let s_clean = s.replace(['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'], "");
+    let s_clean = s.replace(
+        ['\u{200B}', '\u{200C}', '\u{200D}', '\u{2060}', '\u{FEFF}'],
+        "",
+    );
     let mut out = Vec::new();
     let mut in_code_fence = false;
     let mut prev_code_blank = false;

@@ -336,8 +336,12 @@ fn automations_notetaker_page_scripts_execute_natively() {
 		stop,
 	};
 })()"#;
-    page.evaluate(track_audio_script, "track-audio-page.js", Duration::from_secs(5))
-        .expect("evaluate track-audio-page.js");
+    page.evaluate(
+        track_audio_script,
+        "track-audio-page.js",
+        Duration::from_secs(5),
+    )
+    .expect("evaluate track-audio-page.js");
 
     // 2. Execute exact `speech-capture-peer.js` from automations/packages/zoom-notetaker/src/speech-capture-peer.js
     let speech_peer_script = r#"globalThis.__NotetakerSpeechCapturePeer = class {
@@ -398,8 +402,12 @@ fn automations_notetaker_page_scripts_execute_natively() {
 		for (const track of this.remoteStream?.getTracks() ?? []) track.stop();
 	}
 };"#;
-    page.evaluate(speech_peer_script, "speech-capture-peer.js", Duration::from_secs(5))
-        .expect("evaluate speech-capture-peer.js");
+    page.evaluate(
+        speech_peer_script,
+        "speech-capture-peer.js",
+        Duration::from_secs(5),
+    )
+    .expect("evaluate speech-capture-peer.js");
 
     // 3. Execute exact `capture-title.js` and `google-meet-chat-page.js`
     let capture_title_script = r#"globalThis.__notetakerPinCaptureTitle = (title) => {
@@ -430,8 +438,12 @@ fn automations_notetaker_page_scripts_execute_natively() {
 	pin();
 	globalThis.__notetakerPinCaptureTitle = undefined;
 };"#;
-    page.evaluate(capture_title_script, "capture-title.js", Duration::from_secs(5))
-        .expect("evaluate capture-title.js");
+    page.evaluate(
+        capture_title_script,
+        "capture-title.js",
+        Duration::from_secs(5),
+    )
+    .expect("evaluate capture-title.js");
 
     let meet_chat_script = r#"(() => {
 	const documentId = crypto.randomUUID();
@@ -481,8 +493,12 @@ fn automations_notetaker_page_scripts_execute_natively() {
 		stop() { clearInterval(poll); },
 	};
 })();"#;
-    page.evaluate(meet_chat_script, "google-meet-chat-page.js", Duration::from_secs(5))
-        .expect("evaluate google-meet-chat-page.js");
+    page.evaluate(
+        meet_chat_script,
+        "google-meet-chat-page.js",
+        Duration::from_secs(5),
+    )
+    .expect("evaluate google-meet-chat-page.js");
 
     page.evaluate(
         r#"(() => {
@@ -766,7 +782,11 @@ fn react_18_reconciliation_controlled_forms_and_webpack_chunk_loading_conformanc
     page.advance_timers(Duration::ZERO, Duration::from_secs(5))
         .expect("run the external script task");
     let out = page
-        .evaluate_to_string("window.__reactChunkOut", "read-react-chunk.js", Duration::from_secs(5))
+        .evaluate_to_string(
+            "window.__reactChunkOut",
+            "read-react-chunk.js",
+            Duration::from_secs(5),
+        )
         .expect("read react chunk");
 
     assert_eq!(
@@ -832,7 +852,11 @@ fn clipboard_item_webauthn_passkeys_and_dialog_details_conformance() {
     )
     .expect("eval clipboard webauthn dialog");
     let out = page
-        .evaluate_to_string("window.__clipWebauthnOut", "read-clip-webauthn.js", Duration::from_secs(5))
+        .evaluate_to_string(
+            "window.__clipWebauthnOut",
+            "read-clip-webauthn.js",
+            Duration::from_secs(5),
+        )
         .expect("read clip webauthn");
 
     assert_eq!(
@@ -1042,10 +1066,18 @@ fn zoom_speakers_virtual_camera_and_speech_capture_peer_conformance() {
     )
     .expect("read virtual-camera-page.js");
 
-    page.evaluate(&speakers_js, "meeting-speakers-page.js", Duration::from_secs(5))
-        .expect("eval meeting-speakers-page.js");
-    page.evaluate(&speech_peer_js, "speech-capture-peer.js", Duration::from_secs(5))
-        .expect("eval speech-capture-peer.js");
+    page.evaluate(
+        &speakers_js,
+        "meeting-speakers-page.js",
+        Duration::from_secs(5),
+    )
+    .expect("eval meeting-speakers-page.js");
+    page.evaluate(
+        &speech_peer_js,
+        "speech-capture-peer.js",
+        Duration::from_secs(5),
+    )
+    .expect("eval speech-capture-peer.js");
     page.evaluate(
         &format!("({virtual_cam_js})({{ enabled: true, source: '', showRecordingStatus: true }})"),
         "virtual-camera-page.js",
@@ -1436,10 +1468,18 @@ fn zoom_meeting_page_and_meeting_chat_page_full_lifecycle_conformance() {
         Duration::from_secs(5),
     )
     .expect("set display name");
-    page.evaluate(&speech_peer_js, "speech-capture-peer.js", Duration::from_secs(5))
-        .expect("eval speech-capture-peer.js");
-    page.evaluate(&meeting_chat_js, "meeting-chat-page.js", Duration::from_secs(5))
-        .expect("eval meeting-chat-page.js");
+    page.evaluate(
+        &speech_peer_js,
+        "speech-capture-peer.js",
+        Duration::from_secs(5),
+    )
+    .expect("eval speech-capture-peer.js");
+    page.evaluate(
+        &meeting_chat_js,
+        "meeting-chat-page.js",
+        Duration::from_secs(5),
+    )
+    .expect("eval meeting-chat-page.js");
     page.evaluate(&meeting_page_js, "meeting-page.js", Duration::from_secs(5))
         .expect("eval meeting-page.js");
 
@@ -1512,7 +1552,6 @@ fn zoom_meeting_page_and_meeting_chat_page_full_lifecycle_conformance() {
     );
 }
 
-
 // ============================================================================
 // SUITE 13: Capture Channels WebAudio Graph & Textarea Selection Conformance
 // (`capture-channels.browser.test.ts`, `capture-page.js`, `meeting-page.js`)
@@ -1526,7 +1565,8 @@ fn conformance_suite_13_capture_channels_and_textarea_selection_conformance() {
       </body>
     </html>"#;
 
-    let mut page = PageRuntime::from_html(test_limits(), html, "https://zoom.us/wc/123/join", None).expect("page init");
+    let mut page = PageRuntime::from_html(test_limits(), html, "https://zoom.us/wc/123/join", None)
+        .expect("page init");
 
     let capture_page_js = std::fs::read_to_string(
         "/home/kjopek/automations/packages/zoom-notetaker/src/capture-page.js",
@@ -1537,8 +1577,12 @@ fn conformance_suite_13_capture_channels_and_textarea_selection_conformance() {
     )
     .expect("read speech-capture-peer.js");
 
-    page.evaluate(&speech_peer_js, "speech-capture-peer.js", Duration::from_secs(5))
-        .expect("eval speech-capture-peer.js");
+    page.evaluate(
+        &speech_peer_js,
+        "speech-capture-peer.js",
+        Duration::from_secs(5),
+    )
+    .expect("eval speech-capture-peer.js");
     page.evaluate(&capture_page_js, "capture-page.js", Duration::from_secs(5))
         .expect("eval capture-page.js");
 
@@ -1593,7 +1637,11 @@ fn conformance_suite_13_capture_channels_and_textarea_selection_conformance() {
         .expect("deliver worklet port messages");
 
     let out = page
-        .evaluate_to_string("window.__suite13Out", "read-suite-13.js", Duration::from_secs(5))
+        .evaluate_to_string(
+            "window.__suite13Out",
+            "read-suite-13.js",
+            Duration::from_secs(5),
+        )
         .expect("read suite 13");
 
     assert_eq!(
@@ -1601,7 +1649,6 @@ fn conformance_suite_13_capture_channels_and_textarea_selection_conformance() {
         r#"{"defaultMaxLen":-1,"defaultMinLen":-1,"selAfterSelect":[0,13],"selAfterReplace":[19,19,"replacement message"],"mergerInputs":2,"splitterOutputs":2,"hasPausedControl":true,"hasPausedHeartbeat":true,"hasEnded":true}"#
     );
 }
-
 
 #[test]
 fn conformance_suite_14_soundboard_virtual_camera_and_per_track_audio_conformance() {
@@ -1738,7 +1785,11 @@ fn conformance_suite_14_soundboard_virtual_camera_and_per_track_audio_conformanc
     .expect("run suite 14");
 
     let out = page
-        .evaluate_to_string("window.__suite14Out", "read-suite-14.js", Duration::from_secs(5))
+        .evaluate_to_string(
+            "window.__suite14Out",
+            "read-suite-14.js",
+            Duration::from_secs(5),
+        )
         .expect("read suite 14");
 
     assert_eq!(
@@ -1746,7 +1797,6 @@ fn conformance_suite_14_soundboard_virtual_camera_and_per_track_audio_conformanc
         r#"{"initiallyHidden":true,"visibleAfterUnhide":true,"hiddenAgain":true,"badgePixel":[255,82,99],"redSample":[255,0,0],"silentZero":true,"activeNonZero":true,"afterZero":true,"countFirst":2,"countSecond":3}"#
     );
 }
-
 
 #[test]
 fn conformance_suite_15_google_meet_rtp_ssrc_datachannel_and_speech_freq_conformance() {
@@ -1810,7 +1860,11 @@ fn conformance_suite_15_google_meet_rtp_ssrc_datachannel_and_speech_freq_conform
     .expect("run suite 15");
 
     let out = page
-        .evaluate_to_string("window.__suite15Out", "read-suite-15.js", Duration::from_secs(5))
+        .evaluate_to_string(
+            "window.__suite15Out",
+            "read-suite-15.js",
+            Duration::from_secs(5),
+        )
         .expect("read suite 15");
 
     assert_eq!(
@@ -1858,13 +1912,9 @@ fn suite_16_bitmap_renderer_client_rects_dialog_focus_and_css_is_media_layout() 
 </body>
 </html>"##;
 
-    let mut page = PageRuntime::from_html(
-        test_limits(),
-        html,
-        "https://viewer.example/browser",
-        None,
-    )
-    .expect("load suite 16 html");
+    let mut page =
+        PageRuntime::from_html(test_limits(), html, "https://viewer.example/browser", None)
+            .expect("load suite 16 html");
 
     page.evaluate(
         r##"(async () => { try {
@@ -1963,7 +2013,11 @@ fn suite_16_bitmap_renderer_client_rects_dialog_focus_and_css_is_media_layout() 
     .expect("run suite 16");
 
     let out = page
-        .evaluate_to_string("window.__suite16Out", "read-suite-16.js", Duration::from_secs(5))
+        .evaluate_to_string(
+            "window.__suite16Out",
+            "read-suite-16.js",
+            Duration::from_secs(5),
+        )
         .expect("read suite 16");
 
     assert_eq!(
@@ -1998,7 +2052,8 @@ fn suite_17_focus_events_abort_signal_request_submit_and_native_select_conforman
   <a id="dl-link" href="https://example.test/file.txt">Save</a>
 </body>
 </html>"#;
-    let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/", None).expect("init page");
+    let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/", None)
+        .expect("init page");
     let out = page
         .evaluate_to_string(
             r#"(() => {
@@ -2089,7 +2144,8 @@ fn suite_18_scroll_dimensions_offset_parent_and_user_activation() {
   </div>
 </body>
 </html>"#;
-    let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/scroll", None).expect("init page");
+    let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/scroll", None)
+        .expect("init page");
     let out = page
         .evaluate_to_string(
             r#"(() => {
@@ -2136,7 +2192,8 @@ fn suite_19_touch_emulation_media_queries_event_listeners_and_visibility() {
   <button id="mobile-keyboard">KB</button>
 </body>
 </html>"#;
-    let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/touch", None).expect("init page");
+    let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/touch", None)
+        .expect("init page");
     let out = page
         .evaluate_to_string(
             r#"(() => {
@@ -2196,7 +2253,8 @@ fn suite_20_data_transfer_items_drag_event_and_file_input_conformance() {
   <div id="dropzone">Drop here</div>
 </body>
 </html>"#;
-    let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/upload", None).expect("init page");
+    let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/upload", None)
+        .expect("init page");
     let out = page
         .evaluate_to_string(
             r##"(() => {
@@ -2251,7 +2309,11 @@ fn suite_20_data_transfer_items_drag_event_and_file_input_conformance() {
         r#"{"uploadedNames":["cookies.txt"],"fakePath":"C:\\fakepath\\cookies.txt","types":["text/plain","Files"],"droppedFiles":1,"droppedNote":"cookie-bundle","clearedLen":0}"#
     );
     let cookie_text = page
-        .evaluate_to_string("document.getElementById('cookie-text').value", "check-cookie-text.js", Duration::from_secs(5))
+        .evaluate_to_string(
+            "document.getElementById('cookie-text').value",
+            "check-cookie-text.js",
+            Duration::from_secs(5),
+        )
         .expect("read cookie-text");
     assert_eq!(cookie_text, "# Netscape HTTP Cookie File\nsession=ok");
 }
@@ -2259,7 +2321,9 @@ fn suite_20_data_transfer_items_drag_event_and_file_input_conformance() {
 #[test]
 fn suite_21_terminal_search_selection_normalize_and_uint8array_from_base64_conformance() {
     let html = r#"<!doctype html><html><body></body></html>"#;
-    let mut page = PageRuntime::from_html(test_limits(), html, "https://example.test/terminal", None).expect("init page");
+    let mut page =
+        PageRuntime::from_html(test_limits(), html, "https://example.test/terminal", None)
+            .expect("init page");
     let out = page
         .evaluate_to_string(
             r##"(() => {
@@ -2599,15 +2663,21 @@ fn suite_22_media_playback_wav_range_hashchange_form_submit_and_webp_conformance
             Duration::from_secs(5),
         )
         .expect("eval suite 22");
-    page.advance_timers(Duration::from_millis(50), Duration::from_secs(2)).unwrap();
-    let out = page.evaluate_to_string("window.__suite22 || ''", "read_s22.js", Duration::from_secs(2)).unwrap();
+    page.advance_timers(Duration::from_millis(50), Duration::from_secs(2))
+        .unwrap();
+    let out = page
+        .evaluate_to_string(
+            "window.__suite22 || ''",
+            "read_s22.js",
+            Duration::from_secs(2),
+        )
+        .unwrap();
 
     assert_eq!(
         out,
         r#"{"summaryOk":true,"hashOk":true,"actionResolved":true,"navPending":true,"stopCleared":true,"initialPaused":true,"afterPlay":true,"afterSeek":true,"afterError":true,"animNone":true,"webpOk":true}"#
     );
 }
-
 
 #[test]
 fn suite_23_dialogs_dom_storage_and_history_navigation_conformance() {
@@ -2626,7 +2696,8 @@ fn suite_23_dialogs_dom_storage_and_history_navigation_conformance() {
         "https://app.example.com/dialogs",
         None,
         Duration::from_secs(5),
-    ).unwrap();
+    )
+    .unwrap();
 
     let eval_res = rt.evaluate_to_string(
         r#"
@@ -2681,16 +2752,30 @@ fn suite_23_dialogs_dom_storage_and_history_navigation_conformance() {
         Duration::from_secs(5),
     ).unwrap();
 
-    assert!(eval_res.contains(r#"\"suspended\":true"#) || eval_res.contains(r#""suspended":true"#), "got: {eval_res}");
-    assert!(eval_res.contains(r#"\"pendingType\":\"prompt\""#) || eval_res.contains(r#""pendingType":"prompt""#), "got: {eval_res}");
-    assert!(eval_res.contains(r#"\"pendingDefault\":\"Ada\""#) || eval_res.contains(r#""pendingDefault":"Ada""#), "got: {eval_res}");
-    assert!(eval_res.contains(r#"\"promptRes\":\"Hello, Alan Turing\""#) || eval_res.contains(r#""promptRes":"Hello, Alan Turing""#), "got: {eval_res}");
+    assert!(
+        eval_res.contains(r#"\"suspended\":true"#) || eval_res.contains(r#""suspended":true"#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#"\"pendingType\":\"prompt\""#)
+            || eval_res.contains(r#""pendingType":"prompt""#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#"\"pendingDefault\":\"Ada\""#)
+            || eval_res.contains(r#""pendingDefault":"Ada""#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#"\"promptRes\":\"Hello, Alan Turing\""#)
+            || eval_res.contains(r#""promptRes":"Hello, Alan Turing""#),
+        "got: {eval_res}"
+    );
 
     let (local_items, session_items) = rt.export_web_storage().unwrap();
     assert_eq!(local_items.get("theme").map(String::as_str), Some("dark"));
     assert_eq!(session_items.get("tab_id").map(String::as_str), Some("42"));
 }
-
 
 #[test]
 fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
@@ -2718,12 +2803,13 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
         "http://127.0.0.1:9999/?owner=first",
         None,
         Duration::from_secs(5),
-    ).unwrap();
+    )
+    .unwrap();
 
-    let eval_res = rt.evaluate_to_string(
+    rt.evaluate(
         r#"
         (() => {
-            const receivedMessages = [];
+            globalThis.receivedMessages = [];
             const clickedPaths = [];
             window.addEventListener('message', (ev) => {
                 receivedMessages.push({ origin: ev.origin, data: ev.data });
@@ -2805,22 +2891,41 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
             );
             globalThis.__trustedInputDepth = 0;
 
-            const screenCursor = getComputedStyle(document.getElementById('screen')).cursor;
-            return JSON.stringify({
-                receivedMessages,
-                screenCursor
-            });
+            if (receivedMessages.length) throw Error('message delivered during input');
         })()
         "#,
         "suite_24.js",
         Duration::from_secs(5),
     ).unwrap();
 
-    assert!(eval_res.contains(r#"http://localhost:9999"#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""x":60"#) && eval_res.contains(r#""y":70"#) && eval_res.contains(r#""modifiers":15"#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""clickedPath":"/child""#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""clickedPath":"/nested""#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""screenCursor":"auto""#), "got: {eval_res}");
+    rt.advance_timers(Duration::ZERO, Duration::from_secs(5)).unwrap();
+    let eval_res = rt.evaluate_to_string(
+        "JSON.stringify({receivedMessages, screenCursor:getComputedStyle(document.getElementById('screen')).cursor})",
+        "messages.js", Duration::from_secs(5)
+    ).unwrap();
+
+    assert!(
+        eval_res.contains(r#"http://localhost:9999"#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#""x":60"#)
+            && eval_res.contains(r#""y":70"#)
+            && eval_res.contains(r#""modifiers":15"#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#""clickedPath":"/child""#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#""clickedPath":"/nested""#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#""screenCursor":"auto""#),
+        "got: {eval_res}"
+    );
 }
 
 #[test]
@@ -2854,7 +2959,8 @@ fn suite_25_identity_client_hints_worker_blob_and_screencast_conformance() {
         "suite_25_init.js",
         Duration::from_secs(5),
     ).unwrap();
-    page.advance_timers(Duration::from_millis(10), Duration::from_secs(5)).unwrap();
+    page.advance_timers(Duration::from_millis(10), Duration::from_secs(5))
+        .unwrap();
 
     let eval_res = page.evaluate_to_string(
         r#"
@@ -2888,19 +2994,41 @@ fn suite_25_identity_client_hints_worker_blob_and_screencast_conformance() {
     assert!(!eval_res.contains(r#"HeadlessChrome"#), "got: {eval_res}");
     assert!(eval_res.contains(r#""webdriver":false"#), "got: {eval_res}");
     assert!(eval_res.contains(r#"[native code]"#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""platform":"Linux""#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""iframeWebdriver":false"#), "got: {eval_res}");
+    assert!(
+        eval_res.contains(r#""platform":"Linux""#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#""iframeWebdriver":false"#),
+        "got: {eval_res}"
+    );
     assert!(eval_res.contains(r#""hasGl":true"#), "got: {eval_res}");
     assert!(eval_res.contains(r#""hasGl2":true"#), "got: {eval_res}");
     assert!(eval_res.contains(r#""fcpCount":1"#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""workerUA":"Mozilla/5.0"#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""permStates":["denied","denied"]"#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""gumErr":"NotAllowedError""#), "got: {eval_res}");
+    assert!(
+        eval_res.contains(r#""workerUA":"Mozilla/5.0"#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#""permStates":["denied","denied"]"#),
+        "got: {eval_res}"
+    );
+    assert!(
+        eval_res.contains(r#""gumErr":"NotAllowedError""#),
+        "got: {eval_res}"
+    );
 }
 
 #[test]
 fn suite_26_request_response_audioworklet_processor_and_live_slicing_conformance() {
-    let mut page = PageRuntime::load_html(test_limits(), "<!doctype html><html><body></body></html>", "https://example.com/", None, Duration::from_secs(5)).unwrap();
+    let mut page = PageRuntime::load_html(
+        test_limits(),
+        "<!doctype html><html><body></body></html>",
+        "https://example.com/",
+        None,
+        Duration::from_secs(5),
+    )
+    .unwrap();
     let _ = page.evaluate(
         r#"
         (async () => {
@@ -2954,8 +3082,17 @@ fn suite_26_request_response_audioworklet_processor_and_live_slicing_conformance
         "suite_26.js",
         Duration::from_secs(5),
     ).unwrap();
-    let res = page.evaluate_to_string("globalThis.__suite26Res", "check_26.js", Duration::from_secs(5)).unwrap();
-    assert!(res.contains(r#""reqUrl":"https://example.com/api/test""#), "got: {res}");
+    let res = page
+        .evaluate_to_string(
+            "globalThis.__suite26Res",
+            "check_26.js",
+            Duration::from_secs(5),
+        )
+        .unwrap();
+    assert!(
+        res.contains(r#""reqUrl":"https://example.com/api/test""#),
+        "got: {res}"
+    );
     assert!(res.contains(r#""reqMethod":"POST""#), "got: {res}");
     assert!(res.contains(r#""reqHdr":"val""#), "got: {res}");
     assert!(res.contains(r#""reqHello":"world""#), "got: {res}");
@@ -2967,7 +3104,6 @@ fn suite_26_request_response_audioworklet_processor_and_live_slicing_conformance
     assert!(res.contains(r#""liveTotalBytes":32000"#), "got: {res}");
     assert!(res.contains(r#""archiveChunk":32000"#), "got: {res}");
 }
-
 
 #[test]
 fn suite_27_shadow_root_and_iframe_active_element_select_and_wheel_conformance() {
@@ -3010,7 +3146,6 @@ fn suite_27_shadow_root_and_iframe_active_element_select_and_wheel_conformance()
         .unwrap();
     assert_eq!(res, "shadow-input|host|child-input|true|true");
 }
-
 
 #[test]
 fn suite_28_webauthn_credentials_container_rsa_signature_and_proxy_conformance() {
@@ -3073,7 +3208,11 @@ fn suite_28_webauthn_credentials_container_rsa_signature_and_proxy_conformance()
         )
         .unwrap();
     let res = page
-        .evaluate_to_string("globalThis.__suite28Out", "check_28.js", Duration::from_secs(5))
+        .evaluate_to_string(
+            "globalThis.__suite28Out",
+            "check_28.js",
+            Duration::from_secs(5),
+        )
         .unwrap();
     assert_eq!(res, "true|true|true|true|true|true");
 }

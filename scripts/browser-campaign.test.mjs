@@ -98,6 +98,11 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 							"</p>",
 						{ headers: { "content-type": "text/html" } },
 					);
+				if (new URL(request.url).pathname === "/complex-ssr")
+					return new Response(
+						`<!doctype html><title>Complex SSR & Overlay Fixture</title><style id="sc">:scope { --brand-bg: #eef; } @media (min-width: 600px) { :scope { --brand-bg: #dde; } .card { width: 320px; } } body.has-menu-drawer { opacity: 0; background: var(--brand-bg); margin: 0; } header.fade { position: fixed; top: 0; left: 0; width: 300px; height: 80px; opacity: 0; } nav a { display: inline-block; padding: 12px 16px; }</style><body class="has-menu-drawer"><header class="fade">Hidden Header</header><header><svg width="318" height="73" viewBox="0 0 318 73"><defs><image id="b" width="4096" height="853"/></defs><rect width="4096" height="853" fill="#234"/></svg></header><ul id="side-menu" style="position:fixed;top:0;left:0;width:300px;height:600px;opacity:0;pointer-events:none"><li><span><a href="/wrong">Hidden Side Menu Link</a></span></li></ul><div style="max-height:0;overflow:hidden"><input type="search" name="q" aria-label="Collapsed search"><a href="/wrong">Collapsed Link Text</a></div><div style="height:40px;overflow:hidden"><div style="height:60px">Visible row</div><article><a href="/wrong">Overflow Clipped Article Link</a></article></div><div style="opacity:0"><input type="search" name="q" aria-label="Zero opacity search"></div><nav><div><a href="/second">Read the second page</a></div></nav><div id="__next"><article style="height:1400px"><h1>Complex SSR & Overlay Fixture</h1><p>${"Server rendered complex article content with Swiper and styled-components. ".repeat(10)}</p></article></div><script>const sheet = document.getElementById('sc').sheet; sheet.insertRule('@media (min-width: 900px) { .hero { height: 60px; } }', sheet.cssRules.length); document.title = ''; document.getElementById('__next').innerHTML = '';</script></body>`,
+						{ headers: { "content-type": "text/html" } },
+					);
 				const second = new URL(request.url).pathname === "/second";
 				const delayedRoute = new URL(request.url).pathname === "/delayed";
 				return new Response(
@@ -147,6 +152,14 @@ test.skipIf(process.env.AUTOMATIONS_VIEWER_TEST !== "1")(
 			expect(failure?.message).toContain("Website challenge or error");
 			expect(failure?.observedPage?.title).toBe("Bloomberg - Are you a robot?");
 			expect(failure?.completedChecks).toEqual([]);
+			const complex = await exercisePage(
+				browser,
+				{ url: new URL("/complex-ssr", server.url).href },
+				{ dwellMs: 0 },
+			);
+			expect(complex.title).toBe("Complex SSR & Overlay Fixture");
+			expect(complex.checks).toContain("link-click");
+			expect(complex.checks).toContain("history-back");
 		} finally {
 			try {
 				await browser?.close();

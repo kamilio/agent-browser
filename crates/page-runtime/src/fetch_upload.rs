@@ -43,6 +43,16 @@ pub(super) fn install<'js>(
                 doc.csp
                     .allows_connect_url(&origin_url, &target)
                     .map_err(|e| throw_net_err(&ctx, e))?;
+                let host = target.host.as_str();
+                if !matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+                    && !host.ends_with(".test")
+                    && !host.ends_with(".local")
+                    && doc
+                        .live_load_deadline
+                        .is_some_and(|dl| std::time::Instant::now() >= dl)
+                {
+                    return Err(Exception::throw_type(&ctx, "Live load budget exceeded"));
+                }
                 if doc.virtual_responses.contains_key(&target.href())
                     || crate::is_non_essential_tracker_script(&target.href())
                 {

@@ -2470,7 +2470,7 @@ dialog{border:1px solid var(--line);border-radius:12px;padding:20px;max-width:48
 </div>
 <div class="view-modes">
   <button type="button" data-view="screen" class="primary">Interactive Graphical Viewport</button>
-  <button type="button" data-view="browsh">Browsh Terminal Preview</button>
+  <button type="button" data-view="browsh">Terminal Preview</button>
   <button type="button" data-view="aria">Accessibility (ARIA YAML)</button>
   <button type="button" data-view="markdown">Markdown Reader</button>
   <button type="button" data-view="network">Network / HAR</button>

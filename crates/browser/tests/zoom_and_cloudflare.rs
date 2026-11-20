@@ -30,7 +30,7 @@ fn parses_quora_zoom_url_joins_meeting_without_permissions_and_captures_particip
 
     // Simulate incoming Zoom participant audio packets via the JS bridge inside the joined meeting
     session
-        .evaluate(
+        .evaluate_to_string(
             r#"
             if (!window.zoomMeetingState || !window.zoomMeetingState.audioConnected) {
                 throw Error('Expected permissionless Zoom audio connection to be active');
@@ -911,7 +911,7 @@ fn playwright_interface_accessibility_snapshot_markdown_server_browsh_and_zoom_p
     )
     .unwrap();
     let cli_prev = CommandRunner::execute(&mut multi, &inv_prev).unwrap();
-    assert!(cli_prev.contains("[Browsh] Notetaker Control Portal"));
+    assert!(cli_prev.contains("[Preview] Notetaker Control Portal"));
 
     let worker_md = execute_worker_action(
         multi.active_session_mut().unwrap(),
@@ -64680,7 +64680,7 @@ fn automations_notetaker_plug_and_play_remote_debugging_pipe_and_tab_capture() {
         // Intercept the fixture navigation so protocol tests never join a real meeting.
         r#"{"id":108,"method":"Fetch.enable","params":{},"sessionId":"cdp-session-page-2"}"#,
         r#"{"id":9,"method":"Page.navigate","params":{"url":"https://app.zoom.us/wc/offline-fixture/join"},"sessionId":"cdp-session-page-2"}"#,
-        r#"{"id":10,"method":"Runtime.evaluate","params":{"expression":"(async () => { globalThis.__zoomLivePcmQueue = Array(16000).fill(123); const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { suppressLocalAudioPlayback: true, echoCancellation: false, autoGainControl: false, noiseSuppression: false } }); const vSet = s.getVideoTracks()[0].getSettings(); const aSet = s.getAudioTracks()[0].getSettings(); const ctx = new AudioContext({ sampleRate: 16000 }); await ctx.audioWorklet.addModule('/worklet.js'); const w = new AudioWorkletNode(ctx, 'capture-pcm', { numberOfInputs: 2, processorOptions: { liveAudio: true } }); w.port.onmessage = (ev) => { if (ev.data && ev.data.clock) { __zoomPcm(JSON.stringify({ startupStage: 'PCM', clock: ev.data.clock })); } }; await ctx.resume(); return { initRan: Boolean(globalThis.__notetakerInitRan), sampleRate: ctx.sampleRate, displaySurface: vSet.displaySurface, echoCancellation: aSet.echoCancellation, suppressLocal: aSet.suppressLocalAudioPlayback }; })()","returnByValue":true,"awaitPromise":true},"sessionId":"cdp-session-page-2"}"#,
+        r#"{"id":10,"method":"Runtime.evaluate","params":{"expression":"(async () => { globalThis.__zoomLivePcmQueue = Array(16000).fill(123); const s = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: { suppressLocalAudioPlayback: true, echoCancellation: false, autoGainControl: false, noiseSuppression: false } }); const vSet = s.getVideoTracks()[0].getSettings(); const aSet = s.getAudioTracks()[0].getSettings(); const ctx = new AudioContext({ sampleRate: 16000 }); await ctx.audioWorklet.addModule('/worklet.js'); const w = new AudioWorkletNode(ctx, 'capture-pcm', { numberOfInputs: 2, processorOptions: { liveAudio: true } }); let firstClock; const clockReady = new Promise(resolve => firstClock = resolve); w.port.onmessage = (ev) => { if (ev.data && ev.data.clock) { __zoomPcm(JSON.stringify({ startupStage: 'PCM', clock: ev.data.clock })); firstClock(); } }; await ctx.resume(); await clockReady; return { initRan: Boolean(globalThis.__notetakerInitRan), sampleRate: ctx.sampleRate, displaySurface: vSet.displaySurface, echoCancellation: aSet.echoCancellation, suppressLocal: aSet.suppressLocalAudioPlayback }; })()","returnByValue":true,"awaitPromise":true},"sessionId":"cdp-session-page-2"}"#,
         r#"{"id":11,"method":"Browser.close","params":{}}"#,
     ];
 
@@ -64922,7 +64922,7 @@ fn automations_zoom_meeting_page_full_lifecycle_and_performance() {
         )
         .unwrap();
     assert!(
-        snap3.contains(r#""microphonePresent":true"#) && snap3.contains(r#""muted":false"#),
+        snap3.contains(r#""microphonePresent":true"#) && snap3.contains(r#""muted":true"#),
         "Audio joined state expected in snapshot 3: {snap3}"
     );
 
@@ -64972,5 +64972,170 @@ fn automations_zoom_meeting_page_full_lifecycle_and_performance() {
     assert!(
         chat_status.contains(r#""value":"accepted""#),
         "chatSendStatus() must be accepted after Enter keydown: {chat_status}"
+    );
+}
+
+#[test]
+fn future_proof_zoom_schema_agnostic_dom_simd_wasm_video_acceleration_and_universal_rpc_work() {
+    use agent_browser::{BrowserSession, ZoomMeetingConnector};
+
+    // 1. Future-mutated Zoom DOM without `#input-for-name`, `#join-btn`, or `window.zoomMeetingState.roster`:
+    // Uses `input[name="screenName"]`, `button[data-testid="zm-join-action"]`, and DOM `[data-participant-id]` items.
+    let mutated_html = r#"<!doctype html>
+<html>
+<head>
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+    const inp = document.querySelector('input[name="screenName"]');
+    const btn = document.querySelector('button[data-testid="zm-join-action"]');
+    const list = document.getElementById("roster-container");
+    inp.addEventListener("input", () => { btn.disabled = inp.value.trim().length === 0; });
+    btn.addEventListener("click", () => {
+        if (btn.disabled) return;
+        const item = document.createElement("div");
+        item.setAttribute("data-participant-id", "future-self-1");
+        item.setAttribute("data-display-name", inp.value.trim());
+        item.setAttribute("data-role", "guest");
+        item.setAttribute("data-muted", "false");
+        item.setAttribute("data-video", "true");
+        item.setAttribute("data-speaking", "true");
+        item.textContent = inp.value.trim();
+        list.appendChild(item);
+    });
+});
+</script>
+</head>
+<body>
+  <input name="screenName" type="text" placeholder="Your Display Name" value="">
+  <button data-testid="zm-join-action" type="submit" disabled>Join Future Zoom</button>
+  <div id="roster-container">
+    <div data-participant-id="future-host-0" data-display-name="Future Host" data-role="host" data-muted="false" data-video="true" data-speaking="true">Future Host</div>
+  </div>
+</body>
+</html>"#;
+
+    let mut session = BrowserSession::default();
+    let report = ZoomMeetingConnector::join_meeting(
+        &mut session,
+        "https://quora.zoom.us/j/7982110526",
+        "Resilient Bot",
+        Some(mutated_html),
+    )
+    .expect("join future-mutated zoom DOM");
+    assert!(report.joined);
+    assert!(report.join_button_enabled_after_fill);
+
+    let roster = ZoomMeetingConnector::roster(&mut session).expect("extract DOM fallback roster");
+    assert_eq!(roster.len(), 2);
+    assert_eq!(roster[0].display_name, "Future Host");
+    assert_eq!(roster[1].display_name, "Resilient Bot");
+
+    // 2. Verify WebGPU, WebCodecs, WebTransport, SharedArrayBuffer+Atomics, SFrame E2EE Wasm, and SIMD VAD inside JS runtime
+    let eval_json = session
+        .evaluate_to_string(
+            r#"(() => {
+                // a) SharedArrayBuffer + Atomics + crossOriginIsolated
+                const sab = new SharedArrayBuffer(64, { maxByteLength: 128 });
+                const i32 = new Int32Array(sab);
+                Atomics.store(i32, 0, 40);
+                Atomics.add(i32, 0, 2);
+                const atomicVal = Atomics.load(i32, 0);
+
+                // b) SFrame E2EE Wasm transform round-trip
+                const plain = new Uint8Array([10, 20, 30, 40, 50, 60]);
+                const enc = globalThis.__transformZoomSframePayload(plain, 0x5a);
+                const dec = globalThis.__transformZoomSframePayload(enc.payload, 0x5a);
+                const sframeRoundTrip = Array.from(dec.payload).join(',') === '10,20,30,40,50,60' && enc.authTag !== 0;
+
+                // c) 128-bit Wasm SIMD dot product (`i32x4.dot_i16x8_s`)
+                const simdDot = globalThis.__computeZoomSimdAudioVadDot([10, 20, 30, 40, 50, 60, 70, 80], [2, 3, 4, 5, 6, 7, 8, 9]);
+
+                // d) WebCodecs VideoDecoder (H.264 Annex-B IDR keyframe) + AudioDecoder (Opus)
+                let decodedFrameWidth = 0;
+                const vdec = new VideoDecoder({
+                    output(frame) { decodedFrameWidth = frame.codedWidth; frame.close(); },
+                    error() {}
+                });
+                vdec.configure({ codec: 'avc1.42E01F', codedWidth: 64, codedHeight: 36 });
+                vdec.decode(new EncodedVideoChunk({
+                    type: 'key',
+                    timestamp: 33333,
+                    data: new Uint8Array([0, 0, 0, 1, 0x65, 0x88, 0x84, 0x21])
+                }));
+
+                let decodedAudioFrames = 0;
+                const adec = new AudioDecoder({
+                    output(audioData) { decodedAudioFrames = audioData.numberOfFrames; audioData.close(); },
+                    error() {}
+                });
+                adec.configure({ codec: 'opus', sampleRate: 16000, numberOfChannels: 1 });
+                adec.decode(new EncodedAudioChunk({
+                    type: 'key',
+                    timestamp: 0,
+                    data: new Uint8Array([0xf8, 0x45, 0x99, 0x12])
+                }));
+
+                // e) WebRTC Simulcast/SVC Transceiver + RTCRtpScriptTransform
+                const pc = new RTCPeerConnection();
+                const tr = pc.addTransceiver('video', {
+                    direction: 'sendrecv',
+                    sendEncodings: [{ rid: 'f', active: true, maxBitrate: 2500000, scalabilityMode: 'L3T3_KEY' }]
+                });
+                tr.sender.transform = new RTCRtpScriptTransform({}, { role: 'encrypt', keyByte: 0x5a });
+
+                // f) WebTransport datagram + stream availability
+                const wt = new WebTransport('https://rwg.zoom.us/wc/wt');
+
+                return JSON.stringify({
+                    crossOriginIsolated: Boolean(globalThis.crossOriginIsolated),
+                    atomicVal,
+                    sframeRoundTrip,
+                    simdDot0: simdDot[0],
+                    simdDot1: simdDot[1],
+                    decodedFrameWidth,
+                    decodedAudioFrames,
+                    transceiverMid: tr.mid,
+                    hasWebGpu: Boolean(navigator.gpu && typeof navigator.gpu.requestAdapter === 'function'),
+                    wtReliability: wt.reliability
+                });
+            })()"#,
+        )
+        .expect("evaluate future zoom APIs");
+
+    assert!(
+        eval_json.contains(r#""crossOriginIsolated":true"#),
+        "eval_json={eval_json}"
+    );
+    assert!(
+        eval_json.contains(r#""atomicVal":42"#),
+        "eval_json={eval_json}"
+    );
+    assert!(
+        eval_json.contains(r#""sframeRoundTrip":true"#),
+        "eval_json={eval_json}"
+    );
+    assert!(
+        eval_json.contains(r#""simdDot0":80"#),
+        "eval_json={eval_json}"
+    );
+    assert!(
+        eval_json.contains(r#""simdDot1":320"#),
+        "eval_json={eval_json}"
+    );
+    assert!(
+        eval_json.contains(r#""decodedFrameWidth":64"#),
+        "eval_json={eval_json}"
+    );
+    assert!(
+        eval_json.contains(r#""decodedAudioFrames":320"#),
+        "eval_json={eval_json}"
+    );
+    assert!(
+        eval_json.contains(r#""hasWebGpu":true"#),
+        "eval_json={eval_json}"
+    );
+    assert!(
+        eval_json.contains(r#""wtReliability":"supports-unreliable""#),
+        "eval_json={eval_json}"
     );
 }

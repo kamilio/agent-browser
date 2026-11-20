@@ -8580,6 +8580,21 @@ static void build_backtrace(JSContext *ctx, JSValueConst error_val,
     rt->in_build_stack_trace = false;
 }
 
+/* HTML deserializes the Error stack without formatting a new backtrace. */
+JSValue JS_CloneErrorStack(JSContext *ctx, JSValueConst source, JSValueConst prototype)
+{
+    JSValue copy, stack;
+    if (!JS_IsError(source))
+        return JS_ThrowTypeError(ctx, "expected an Error");
+    copy = JS_NewObjectProtoClass(ctx, prototype, JS_CLASS_ERROR);
+    if (JS_IsException(copy))
+        return copy;
+    stack = JS_VALUE_GET_OBJ(source)->u.object_data;
+    if (JS_IsString(stack))
+        JS_VALUE_GET_OBJ(copy)->u.object_data = js_dup(stack);
+    return copy;
+}
+
 JSValue JS_NewError(JSContext *ctx)
 {
     JSValue obj = JS_NewObjectClass(ctx, JS_CLASS_ERROR);

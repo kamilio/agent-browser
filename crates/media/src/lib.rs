@@ -288,7 +288,10 @@ pub fn validate_audio_recording_options(
 }
 
 pub use webgl_and_codecs::{
-    SoftwareWebGl2Context, WebGlTexture2D, WebGlTextureFormat, ZoomAdaptiveJitterBuffer,
-    ZoomGalleryTile, ZoomRwgMediaPacket, ZoomWebGlGalleryCompositor, decompress_deflate,
-    decompress_gzip, encode_gzip_stored,
+    Av1ObuPacket, CodecBitstreamEngine, DecodedVideoFrameI420, GrpcWebFrame, H264NalUnit,
+    HevcNalUnit, OpusPacketToc, ProtobufField, ProtobufFieldValue, RpcValue, RtpPacketHeader,
+    SchemaAgnosticZoomSignal, SimulcastSvcController, SimulcastSvcTarget, SoftwareWebGl2Context,
+    UniversalRpcCodec, VideoAccelerationEngine, VideoColorStandard, Vp9FrameHeader, WebGlTexture2D,
+    WebGlTextureFormat, ZoomAdaptiveJitterBuffer, ZoomGalleryTile, ZoomRwgMediaPacket,
+    ZoomWebGlGalleryCompositor, decompress_deflate, decompress_gzip, encode_gzip_stored,
 };

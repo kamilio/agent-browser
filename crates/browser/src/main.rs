@@ -344,17 +344,16 @@ fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveIt
             || it.kind == "input:tel"
             || it.kind == "input:url"
             || it.kind == "textarea"
-            || ((it.kind == "input:text" || it.kind == "textbox") && !l.contains("search") && it.label != "q")
+            || ((it.kind == "input:text" || it.kind == "textbox")
+                && !l.contains("search")
+                && it.label != "q")
     };
-    let first_primary_input_pos = items
-        .iter()
-        .position(is_non_search_input)
-        .or_else(|| {
-            items.iter().position(|it| {
-                (it.kind == "input:search" || it.kind == "searchbox" || it.kind == "input:text")
-                    && !it.value.trim().starts_with("<iframe")
-            })
-        });
+    let first_primary_input_pos = items.iter().position(is_non_search_input).or_else(|| {
+        items.iter().position(|it| {
+            (it.kind == "input:search" || it.kind == "searchbox" || it.kind == "input:text")
+                && !it.value.trim().starts_with("<iframe")
+        })
+    });
     if let Some(first_pos) = first_primary_input_pos {
         if first_pos >= 1 && items.len() > 4 {
             let mut priority = Vec::new();
@@ -368,19 +367,24 @@ fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveIt
                     || l.contains("open menu")
                     || l.contains("sidebar");
                 let in_form_region = idx >= first_pos && idx <= first_pos + 10;
-                let is_form_control = in_form_region && (
-                    idx == first_pos
-                    || is_non_search_input(&it)
-                    || it.kind == "input:search"
-                    || it.kind == "searchbox"
-                    || it.kind == "input:text"
-                    || it.kind == "select"
-                    || it.kind == "combobox"
-                    || it.kind == "input:checkbox"
-                    || it.kind == "checkbox"
-                    || (it.kind == "button" && !is_utility_btn)
-                    || (it.kind == "link" && (l.contains("forgot") || l.contains("sign up") || l.contains("create account") || l.contains("register") || l.contains("sign in") || l.contains("log in")))
-                );
+                let is_form_control = in_form_region
+                    && (idx == first_pos
+                        || is_non_search_input(&it)
+                        || it.kind == "input:search"
+                        || it.kind == "searchbox"
+                        || it.kind == "input:text"
+                        || it.kind == "select"
+                        || it.kind == "combobox"
+                        || it.kind == "input:checkbox"
+                        || it.kind == "checkbox"
+                        || (it.kind == "button" && !is_utility_btn)
+                        || (it.kind == "link"
+                            && (l.contains("forgot")
+                                || l.contains("sign up")
+                                || l.contains("create account")
+                                || l.contains("register")
+                                || l.contains("sign in")
+                                || l.contains("log in"))));
                 if is_form_control {
                     priority.push(it);
                 } else {
@@ -543,7 +547,7 @@ fn run_zoom_showcase(
         println!("  __notetaker State : {snap}");
     }
     println!("--------------------------------------------------------------------------------");
-    println!("  BROWSH TERMINAL PREVIEW (80x22 ANSI):");
+    println!("  TERMINAL PREVIEW (80x22 ANSI):");
     println!("--------------------------------------------------------------------------------");
     println!("{browsh_frame}");
     println!("--------------------------------------------------------------------------------");
@@ -619,7 +623,10 @@ fn run_browse_url(browser: &mut MultiTabBrowser, url: &str) -> Result<(), String
                     "  [{:>2}] ({:<6}) {} -> {}",
                     item.index, item.kind, item.label, item.href
                 );
-            } else if item.kind.starts_with("input") || item.kind == "textarea" || item.kind == "select" {
+            } else if item.kind.starts_with("input")
+                || item.kind == "textarea"
+                || item.kind == "select"
+            {
                 println!(
                     "  [{:>2}] ({:<11}) {} [value=\"{}\"]",
                     item.index, item.kind, item.label, item.value
@@ -714,20 +721,29 @@ fn strip_inline_markdown_urls(s: &str) -> String {
         out.push(chars[i]);
         i += 1;
     }
-    out
+    out.trim_end_matches(" [Copy as Markdown] [View as Markdown]")
+        .trim_end_matches(" [Copy Path to Clipboard]")
+        .trim_end_matches(" [Copy PIP instructions]")
+        .trim_end_matches(" [See all Documentation]")
+        .to_owned()
 }
 
 fn wrap_line_to_width(s: &str, max_cols: usize, max_wrapped_lines: usize) -> Vec<String> {
     let clean = strip_inline_markdown_urls(s);
     let width = max_cols.max(20);
-    if clean.starts_with("│ ") || clean.starts_with("┌──") || clean.starts_with("└──") {
+    if clean.starts_with("│ ") || clean.starts_with("┌──") || clean.starts_with("└──")
+    {
         let clipped: String = clean.chars().take(width).collect();
         return vec![clipped];
     }
     if clean.chars().count() <= width {
         return vec![clean];
     }
-    let leading_spaces = clean.chars().take_while(|c| *c == ' ').count().min(width / 3);
+    let leading_spaces = clean
+        .chars()
+        .take_while(|c| *c == ' ')
+        .count()
+        .min(width / 3);
     let indent = " ".repeat(leading_spaces);
     let mut lines = Vec::new();
     let mut current = indent.clone();
@@ -862,7 +878,9 @@ fn parse_tui_keys(bytes: &[u8]) -> Vec<TuiKey> {
 #[derive(Clone, Debug)]
 enum TuiPromptMode {
     Normal,
-    JumpToItem { buffer: String },
+    JumpToItem {
+        buffer: String,
+    },
     EditField {
         selector: String,
         label: String,
@@ -908,7 +926,7 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
     let (mut load_ms, mut final_url, mut title) = navigate_session_live(browser, &current_url)?;
     current_url = final_url.clone();
 
-    let mut view_mode: u8 = 1; // 1 = Split (Visual + Text/Links), 2 = Text & Links, 3 = Visual (Browsh), 4 = AX Tree
+    let mut view_mode: u8 = 1; // 1 = Split (Visual + Text/Links), 2 = Text & Links, 3 = Visual, 4 = AX Tree, 5 = Reader
     let mut selected_idx: usize = 0;
     let mut scroll_offset: usize = 0;
     let mut md_scroll: usize = 0;
@@ -1003,7 +1021,7 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
         let tabs = [
             (1, "1:Split"),
             (2, "2:Text+Links"),
-            (3, "3:Browsh"),
+            (3, "3:Visual"),
             (4, "4:AX Tree"),
             (5, "5:Reader"),
         ];
@@ -1042,7 +1060,8 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                 }
             } else {
                 let trimmed = raw_line.trim();
-                let is_bare_index_num = trimmed.len() <= 2 && trimmed.chars().all(|c| c.is_ascii_digit());
+                let is_bare_index_num =
+                    trimmed.len() <= 2 && trimmed.chars().all(|c| c.is_ascii_digit());
                 let is_llm_prompt_banner = trimmed.contains("To view this page as Markdown")
                     || trimmed.contains("llms.txt for a full index of all documentation");
                 if !trimmed.is_empty()
@@ -1058,11 +1077,29 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
         let md_start = non_empty_md
             .iter()
             .enumerate()
-            .take(300)
+            .take(1200)
             .find_map(|(idx, l)| {
+                let ll = l.to_ascii_lowercase();
+                let next_few = &non_empty_md[idx + 1..(idx + 5).min(non_empty_md.len())];
+                let has_later_h1 = non_empty_md[idx + 1..1200.min(non_empty_md.len())]
+                    .iter()
+                    .any(|nl| nl.starts_with("# "));
+                let is_navbar_brand_h1 = idx <= 3
+                    && ((next_few.iter().any(|nl| {
+                        (nl.starts_with("- [Sign in]") || nl.starts_with("- [Log in]"))
+                            && nl.contains("Remember me")
+                    }) && next_few.iter().any(|nl| nl.starts_with("## ")))
+                        || (has_later_h1
+                            && (next_few
+                                .iter()
+                                .any(|nl| *nl == "### Quick search" || *nl == "### Navigation")
+                                || next_few.iter().filter(|nl| nl.starts_with("- [")).count()
+                                    >= 2)));
                 if !in_code_fence_flags.get(idx).copied().unwrap_or(false)
                     && l.starts_with("# ")
-                    && !l.to_ascii_lowercase().contains("sponsor")
+                    && !ll.contains("sponsor")
+                    && !ll.contains("navigation menu")
+                    && !is_navbar_brand_h1
                 {
                     Some(idx)
                 } else {
@@ -1071,31 +1108,31 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
             })
             .filter(|&idx| {
                 (idx == 0 || idx + 3 < non_empty_md.len())
-                    && (idx <= 40
-                    || non_empty_md[..idx]
-                        .iter()
-                        .filter(|prev| {
-                            let pl = prev.to_ascii_lowercase();
-                            prev.len() >= 100
-                                && !prev.starts_with('[')
-                                && !prev.starts_with('-')
-                                && !prev.starts_with('|')
-                                && !prev.starts_with('<')
-                                && !prev.contains("](")
-                                && !prev.contains("fallback because")
-                                && !pl.contains("cookie")
-                                && !pl.contains("subscribe")
-                                && !pl.contains("newsletter")
-                                && !pl.contains("marketing")
-                        })
-                        .count()
-                        < 2)
+                    && (idx <= 120
+                        || non_empty_md[..idx]
+                            .iter()
+                            .filter(|prev| {
+                                let pl = prev.to_ascii_lowercase();
+                                prev.len() >= 100
+                                    && !prev.starts_with('[')
+                                    && !prev.starts_with('-')
+                                    && !prev.starts_with('|')
+                                    && !prev.starts_with('<')
+                                    && !prev.contains("](")
+                                    && !prev.contains("fallback because")
+                                    && !pl.contains("cookie")
+                                    && !pl.contains("subscribe")
+                                    && !pl.contains("newsletter")
+                                    && !pl.contains("marketing")
+                            })
+                            .count()
+                            < 5)
             })
             .or_else(|| {
                 non_empty_md
                     .iter()
                     .enumerate()
-                    .take(90)
+                    .take(350)
                     .find_map(|(idx, l)| {
                         if in_code_fence_flags.get(idx).copied().unwrap_or(false) {
                             return None;
@@ -1103,33 +1140,90 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                         let ll = l.to_ascii_lowercase();
                         if !((l.starts_with("## ") || l.starts_with("### "))
                             && *l != "## Contents"
-                            && !ll.contains("sponsor"))
+                            && !ll.contains("sponsor")
+                            && !ll.contains("navigation menu")
+                            && !ll.contains("main navigation")
+                            && ll != "## latest commit"
+                            && ll != "## history"
+                            && ll != "## folders and files"
+                            && ll != "## repository files navigation")
                         {
                             return None;
                         }
-                        let has_earlier_hero_prose = non_empty_md[..idx].iter().any(|prev| {
-                            let pl = prev.to_ascii_lowercase();
-                            prev.len() >= 45
-                                && !prev.starts_with('[')
-                                && !prev.starts_with('-')
-                                && !prev.starts_with('|')
-                                && !prev.starts_with('<')
-                                && !prev.contains("](")
-                                && !pl.contains("cookie")
-                                && !pl.contains("copyright")
-                        });
+                        let has_earlier_hero_prose =
+                            non_empty_md[..idx].iter().enumerate().any(|(p_idx, prev)| {
+                                let followed_by_nav_menu = p_idx <= 4
+                                    && !non_empty_md[p_idx + 1..idx]
+                                        .iter()
+                                        .any(|nl| nl.starts_with("## ") || nl.starts_with("### "))
+                                    && non_empty_md[p_idx + 1..idx]
+                                        .iter()
+                                        .filter(|nl| {
+                                            nl.starts_with("- [")
+                                                && nl.ends_with(')')
+                                                && strip_inline_markdown_urls(nl).len() < 35
+                                        })
+                                        .count()
+                                        >= 3;
+                                if followed_by_nav_menu {
+                                    return false;
+                                }
+                                let pl = prev.to_ascii_lowercase();
+                                prev.len() >= 45
+                                    && !prev.starts_with('#')
+                                    && !prev.starts_with('[')
+                                    && !prev.starts_with('-')
+                                    && !prev.starts_with('|')
+                                    && !prev.starts_with('<')
+                                    && !(prev.starts_with('*') && prev.ends_with('*'))
+                                    && !prev.starts_with("Localized versions of ")
+                                    && !prev.contains("](")
+                                    && !pl.contains("cookie")
+                                    && !pl.contains("copyright")
+                            });
                         if has_earlier_hero_prose {
                             return None;
                         }
                         let next_slice = &non_empty_md[idx + 1..(idx + 6).min(non_empty_md.len())];
-                        let followed_by_nav_bullets = next_slice.len() >= 3
+                        let is_numbered_section_heading = l
+                            .trim_start_matches('#')
+                            .trim_start()
+                            .chars()
+                            .next()
+                            .is_some_and(|c| c.is_ascii_digit())
+                            || ll.starts_with("## chapter ")
+                            || ll.starts_with("### chapter ")
+                            || next_slice.first().is_some_and(|nl| {
+                                nl.starts_with("- [")
+                                    && (nl.contains("](#")
+                                        || nl.as_bytes().get(3).is_some_and(|b| b.is_ascii_digit()))
+                            });
+                        let followed_by_nav_bullets = !is_numbered_section_heading
+                            && next_slice.len() >= 3
+                            && next_slice.first().is_some_and(|nl| {
+                                (nl.starts_with("- ") && nl.len() < 35)
+                                    || (nl.starts_with("- [") && nl.ends_with(')'))
+                            })
                             && next_slice.iter().take(3).all(|nl| {
                                 (nl.starts_with("- ") && nl.len() < 35)
                                     || (nl.starts_with("- [") && nl.ends_with(')'))
+                                    || nl.starts_with("### ")
                                     || nl.contains("Expand or Collapse")
                             });
                         if !followed_by_nav_bullets {
-                            Some(idx)
+                            if idx > 0
+                                && (non_empty_md[idx - 1].starts_with("####")
+                                    || (!non_empty_md[idx - 1]
+                                        .starts_with(['#', '[', '-', '|', '<', '*'])
+                                        && !non_empty_md[idx - 1]
+                                            .starts_with("Localized versions of ")
+                                        && strip_inline_markdown_urls(non_empty_md[idx - 1]).len()
+                                            >= 45))
+                            {
+                                Some(idx - 1)
+                            } else {
+                                Some(idx)
+                            }
                         } else {
                             None
                         }
@@ -1139,18 +1233,76 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                 non_empty_md
                     .iter()
                     .enumerate()
-                    .take(90)
+                    .take(350)
                     .find_map(|(idx, l)| {
                         if in_code_fence_flags.get(idx).copied().unwrap_or(false) {
                             return None;
                         }
                         let ll = l.to_ascii_lowercase();
-                        if l.len() >= 40
-                            && !l.starts_with('-')
-                            && !l.starts_with('|')
-                            && !l.starts_with('!')
-                            && !l.starts_with('[')
+                        let next_window = &non_empty_md[idx + 1..(idx + 7).min(non_empty_md.len())];
+                        let is_pre_nav_banner = next_window
+                            .iter()
+                            .any(|nl| *nl == "[Dismiss]" || *nl == "[Toggle menu]")
+                            || (idx <= 5
+                                && !l.starts_with("- ")
+                                && non_empty_md[idx + 1..(idx + 10).min(non_empty_md.len())]
+                                    .iter()
+                                    .filter(|nl| {
+                                        nl.starts_with("- [")
+                                            && nl.ends_with(')')
+                                            && strip_inline_markdown_urls(nl).len() < 35
+                                    })
+                                    .count()
+                                    >= 3);
+                        if is_pre_nav_banner {
+                            return None;
+                        }
+                        let stripped_len = strip_inline_markdown_urls(l).len();
+                        let is_story_feed_bullet = l.starts_with("- ")
+                            && stripped_len >= 70
+                            && (l.contains(" hours ago")
+                                || l.contains(" minutes ago")
+                                || l.contains(" comments](")
+                                || l.contains(" discuss]("));
+                        let is_descriptive_bullet = is_story_feed_bullet
+                            || (l.starts_with("- ")
+                                && !l.starts_with("- [Notifications]")
+                                && !l.contains("You must be signed in")
+                                && l.matches(" · [").count() == 0
+                                && (stripped_len >= 85
+                                    || (l.contains(" · ") && stripped_len >= 38)));
+                        let is_data_table_header = l.starts_with("| ")
+                            && l.matches('|').count() >= 4
+                            && non_empty_md
+                                .get(idx + 1)
+                                .is_some_and(|next| next.starts_with("| ---"));
+                        if is_data_table_header {
+                            return Some(idx);
+                        }
+                        if (is_descriptive_bullet
+                            || (stripped_len >= 40
+                                && !l.starts_with('-')
+                                && !l.starts_with('|')
+                                && !l.starts_with('!')
+                                && !l.starts_with('[')
+                                && !l.starts_with("Title ")
+                                && !l.starts_with("Document Document type ")
+                                && !l.starts_with("Obsoleted by ")
+                                && !l.starts_with("Obsoletes ")
+                                && !l.starts_with("Updated by ")
+                                && !l.starts_with("Updates ")
+                                && !l.starts_with("Additional resources ")
+                                && !l.starts_with("This RFC was published on the ")
+                                && !l.starts_with("Localized versions of ")
+                                && !l.contains("[Email authors]")
+                                && !l.contains("[Side-by-side]")
+                                && !l.starts_with("Unsupported versions:")
+                                && !l.starts_with("Supported versions:")
+                                && !(l.contains("](") && stripped_len < 75)))
+                            && !ll.starts_with("main navigation")
+                            && !ll.starts_with("navigation")
                             && !ll.contains("copyright")
+                            && !(ll.contains("licensed under") && idx + 2 >= non_empty_md.len())
                             && !l.contains('©')
                             && !l.contains("Expand or Collapse")
                         {
@@ -1160,20 +1312,33 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                                     && !prev.starts_with('-')
                                     && !prev.starts_with('[')
                                     && !prev.starts_with('|')
+                                    && !prev.contains("](")
                                 {
                                     return Some(idx - 1);
                                 }
                             }
                             return Some(idx);
                         }
-                        if l.starts_with("#### ") && *l != "## Contents" {
+                        if (l.starts_with("#### ") || l.starts_with("##### "))
+                            && *l != "## Contents"
+                        {
                             return Some(idx);
                         }
                         None
                     })
             })
+            .or_else(|| non_empty_md.iter().position(|l| l.starts_with("```")))
             .unwrap_or(0);
-        let raw_slice_md = if md_start >= 2 { &non_empty_md[md_start..] } else { &non_empty_md[..] };
+        let raw_slice_md = if md_start >= 2
+            || (md_start == 1
+                && (non_empty_md[0].starts_with('[')
+                    || non_empty_md[0].starts_with("- ")
+                    || non_empty_md[1].starts_with('#')))
+        {
+            &non_empty_md[md_start..]
+        } else {
+            &non_empty_md[..]
+        };
         let mut reader_lines: Vec<&str> = Vec::with_capacity(raw_slice_md.len());
         let mut seen_h1 = false;
         let mut reached_prose_after_h1 = false;
@@ -1198,10 +1363,35 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                 reader_lines.push(Box::leak(formatted.into_boxed_str()));
                 continue;
             }
-            if line.starts_with("[Copy Code]") || line == "[Copy]" || line == "Copy" {
+            if line.starts_with("[Copy Code]")
+                || line == "[Copy]"
+                || line == "Copy"
+                || line == "[Copy page]"
+                || line == "[Copy page] [More actions]"
+                || line == "[Copy Path to Clipboard]"
+                || line == "[Copy PIP instructions]"
+                || line == "[Toggle navigation]"
+                || line == "[Toggle menu]"
+                || line == "[Toggle dark mode/light mode]"
+                || line == "[Open mobile navigation]"
+                || line == "*"
+                || line == "**"
+                || (line.starts_with("- [Sign in]") && line.contains("Remember me"))
+                || (line.starts_with("- [Log in]") && line.contains("Remember me"))
+                || line.starts_with("Manual Page Search Parameters")
+                || line == "[Search (Ctrl+K)]"
+                || line == "[Copy page as markdown]"
+                || line == "[View page options.]"
+                || line.contains("[Copy Markdown] [View Markdown]")
+                || (line.contains("[Edit this page]") && line.contains("[Create an issue]"))
+            {
                 continue;
             }
             let line = line
+                .trim_end_matches(" [Copy as Markdown] [View as Markdown]")
+                .trim_end_matches(" [Copy Path to Clipboard]")
+                .trim_end_matches(" [Copy PIP instructions]")
+                .trim_end_matches(" [Copy page]")
                 .trim_end_matches(" [Copy command]")
                 .trim_end_matches(" [Copy code]")
                 .trim_end_matches(" [Copy]");
@@ -1217,9 +1407,14 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                 reached_prose_after_h1 = true;
             }
             if seen_h1 && !reached_prose_after_h1 {
+                let stripped_bullet = strip_inline_markdown_urls(line);
+                let is_pure_menu_link = line.starts_with("- [")
+                    && line.ends_with(')')
+                    && stripped_bullet.chars().count() < 42;
                 let is_short_menu_bullet = line.starts_with("- ")
                     && !line.contains('·')
-                    && (line.len() < 20 || !line.is_ascii());
+                    && !line.contains('—')
+                    && (stripped_bullet.chars().count() < 24 || is_pure_menu_link);
                 let is_wiki_toolbar = line == "Tools"
                     || line == "Actions"
                     || line == "General"
@@ -1282,7 +1477,11 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                 }
                 let split_scroll = md_scroll.min(split_wrapped.len().saturating_sub(content_take));
                 let mut taken_content = 0usize;
-                for wline in split_wrapped.into_iter().skip(split_scroll).take(content_take) {
+                for wline in split_wrapped
+                    .into_iter()
+                    .skip(split_scroll)
+                    .take(content_take)
+                {
                     right_lines.push(wline);
                     taken_content += 1;
                 }
@@ -1290,14 +1489,22 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                     right_lines.push(String::new());
                 }
                 right_lines.push("\x1b[1;33m--- INTERACTIVE ELEMENTS ---\x1b[0m".to_owned());
-                for (i, item) in items.iter().enumerate().skip(scroll_offset).take(visible_items) {
+                for (i, item) in items
+                    .iter()
+                    .enumerate()
+                    .skip(scroll_offset)
+                    .take(visible_items)
+                {
                     let prefix = if i == selected_idx {
                         "\x1b[1;30;46m>"
                     } else {
                         " "
                     };
                     let suffix = if i == selected_idx { "\x1b[0m" } else { "" };
-                    let desc = if item.kind.starts_with("input") || item.kind == "textarea" || item.kind == "select" {
+                    let desc = if item.kind.starts_with("input")
+                        || item.kind == "textarea"
+                        || item.kind == "select"
+                    {
                         format!("[{}] {}: \"{}\"", item.index, item.label, item.value)
                     } else if !item.href.is_empty() {
                         format!("[{}] {} -> {}", item.index, item.label, item.href)
@@ -1447,7 +1654,10 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                 if let Some(sel) = items.get(selected_idx) {
                     let extra = if !sel.href.is_empty() {
                         format!("-> {}", truncate_chars(&sel.href, 40))
-                    } else if sel.kind.starts_with("input") || sel.kind == "textarea" || sel.kind == "select" {
+                    } else if sel.kind.starts_with("input")
+                        || sel.kind == "textarea"
+                        || sel.kind == "select"
+                    {
                         format!("[value=\"{}\"]", sel.value)
                     } else {
                         String::new()
@@ -1517,7 +1727,10 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                                 && (lbl.to_ascii_lowercase().contains("search") || lbl == "q")
                                 && session
                                     .submit_form(&sel)
-                                    .map(|sub| sub.method.is_empty() || sub.method.eq_ignore_ascii_case("GET"))
+                                    .map(|sub| {
+                                        sub.method.is_empty()
+                                            || sub.method.eq_ignore_ascii_case("GET")
+                                    })
                                     .unwrap_or(false);
                             if is_get_search && let Ok(msg) = session.activate_control(&sel) {
                                 if let Some(u) = session.current_url() {
@@ -1577,7 +1790,10 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                                 pending_keys.push_front(TuiKey::Enter);
                             }
                         } else {
-                            status_msg = format!("Invalid item number `{raw_num}` (valid: 1..{})", items.len());
+                            status_msg = format!(
+                                "Invalid item number `{raw_num}` (valid: 1..{})",
+                                items.len()
+                            );
                         }
                     }
                     TuiKey::Char(' ') => {
@@ -1590,7 +1806,10 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                             selected_idx = num - 1;
                             status_msg = format!("Selected item [{}]", num);
                         } else {
-                            status_msg = format!("Invalid item number `{raw_num}` (valid: 1..{})", items.len());
+                            status_msg = format!(
+                                "Invalid item number `{raw_num}` (valid: 1..{})",
+                                items.len()
+                            );
                         }
                     }
                     TuiKey::Esc | TuiKey::CtrlC => {
@@ -1696,7 +1915,10 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                         prompt_mode = TuiPromptMode::JumpToItem {
                             buffer: String::new(),
                         };
-                        status_msg = format!("Type item number (1..{}) and press Enter to activate", items.len());
+                        status_msg = format!(
+                            "Type item number (1..{}) and press Enter to activate",
+                            items.len()
+                        );
                     }
                     TuiKey::Char(']') => {
                         if !items.is_empty() {
@@ -1786,7 +2008,9 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                                     .to_ascii_lowercase();
                                 let clean_label = sel
                                     .label
-                                    .trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ')
+                                    .trim_start_matches(|c: char| {
+                                        c.is_ascii_digit() || c == '.' || c == ' '
+                                    })
                                     .trim()
                                     .to_ascii_lowercase();
                                 let found_idx = reader_lines
@@ -1795,12 +2019,19 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                                         if !l.starts_with('#') {
                                             return false;
                                         }
-                                        let h = l.trim_start_matches('#').trim().to_ascii_lowercase();
+                                        let h =
+                                            l.trim_start_matches('#').trim().to_ascii_lowercase();
                                         (!frag.is_empty() && h.contains(&frag))
-                                            || (!clean_label.is_empty() && clean_label.len() >= 3 && h.contains(&clean_label))
+                                            || (!clean_label.is_empty()
+                                                && clean_label.len() >= 3
+                                                && h.contains(&clean_label))
                                     })
                                     .or_else(|| {
-                                        if frag == "main" || frag == "content" || frag == "bodycontent" || frag == "top" {
+                                        if frag == "main"
+                                            || frag == "content"
+                                            || frag == "bodycontent"
+                                            || frag == "top"
+                                        {
                                             Some(0)
                                         } else {
                                             None
@@ -1827,8 +2058,12 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                                     md_scroll = wrapped_offset;
                                     let base_u = final_url.split('#').next().unwrap_or(&final_url);
                                     final_url = format!("{base_u}#{raw_frag}");
-                                    let heading_preview = reader_lines.get(idx).copied().unwrap_or(&sel.href);
-                                    status_msg = format!("Jumped to section `{heading_preview}` (line {})", wrapped_offset + 1);
+                                    let heading_preview =
+                                        reader_lines.get(idx).copied().unwrap_or(&sel.href);
+                                    status_msg = format!(
+                                        "Jumped to section `{heading_preview}` (line {})",
+                                        wrapped_offset + 1
+                                    );
                                 } else {
                                     status_msg = format!("Jumped to anchor {}", sel.href);
                                 }
@@ -1855,7 +2090,8 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
                                         status_msg = msg;
                                     }
                                     Err(err) => {
-                                        status_msg = format!("Action failed on `{}`: {err}", sel.label);
+                                        status_msg =
+                                            format!("Action failed on `{}`: {err}", sel.label);
                                     }
                                 }
                             }
@@ -1877,7 +2113,10 @@ fn run_repl(browser: &mut MultiTabBrowser) {
     if let Ok(session) = browser.active_session_mut()
         && session.page().is_err()
     {
-        let _ = session.navigate_html("https://example.com/", "<!doctype html><html><body></body></html>");
+        let _ = session.navigate_html(
+            "https://example.com/",
+            "<!doctype html><html><body></body></html>",
+        );
     }
     println!(
         "Entering interactive Agent Browser shell. Type 'help' for commands or 'quit' to exit."
@@ -1905,12 +2144,12 @@ fn run_repl(browser: &mut MultiTabBrowser) {
                 "  tui [url]               Launch full-screen keyboard-driven Terminal Browser UI"
             );
             println!(
-                "  zoom [url] [name]       Join Zoom Web Client + Notetaker & show Browsh/Roster"
+                "  zoom [url] [name]       Join Zoom Web Client + Notetaker & show Preview/Roster"
             );
             println!(
-                "  goto <url>              Navigate to URL and render Browsh + Markdown + AX tree"
+                "  goto <url>              Navigate to URL and render Preview + Markdown + AX tree"
             );
-            println!("  browsh                  Render 80x24 ANSI Browsh terminal preview");
+            println!("  preview                 Render 80x24 ANSI terminal visual preview");
             println!("  markdown                Render current page as Markdown");
             println!("  snapshot                Render Accessibility Tree snapshot");
             println!("  click <sel | x,y>       Click CSS selector or (x,y) viewport coordinates");
@@ -2019,13 +2258,13 @@ fn run_repl(browser: &mut MultiTabBrowser) {
 
 fn print_top_level_help() {
     println!(
-        "agent-browser — Zero-Chromium Rust + QuickJS-NG Browser Engine (TUI, CDP, Zoom, Browsh, Watchable UI)\n\
+        "agent-browser — Zero-Chromium Rust + QuickJS-NG Browser Engine (TUI, CDP, Zoom, Visual Preview, Watchable UI)\n\
          \n\
          QUICK START COMMANDS:\n  \
            agent-browser tui [url]                         Launch full-screen interactive Terminal Browser UI (Split/Text/Visual)\n  \
-           agent-browser browse <url> [-i]                 Fetch live URL & render Browsh preview, Text/Links, and AX tree\n  \
-           agent-browser zoom [url] [--name=\"Bot\"] [-i]    Join Zoom meeting (default: https://quora.zoom.us/j/7982110526),\n                                                  run Notetaker + 48kHz PCM + WebVTT & render Browsh preview\n  \
-           agent-browser repl [url]                        Launch interactive command shell (goto, click, fill, eval, browsh)\n  \
+           agent-browser browse <url> [-i]                 Fetch live URL & render visual preview, Text/Links, and AX tree\n  \
+           agent-browser zoom [url] [--name=\"Bot\"] [-i]    Join Zoom meeting (default: https://quora.zoom.us/j/7982110526),\n                                                  run Notetaker + 48kHz PCM + WebVTT & render visual preview\n  \
+           agent-browser repl [url]                        Launch interactive command shell (goto, click, fill, eval, preview)\n  \
            agent-browser ui [--port=8787]                  Start zero-dep Watchable Web Control Studio at http://127.0.0.1:8787\n  \
            agent-browser cdp [--port=9222]                 Start Chrome DevTools Protocol (CDP) server on ws://127.0.0.1:9222\n  \
            agent-browser --remote-debugging-pipe           Plug-and-play Chromium pipe server (fd 3 / fd 4) for ~/automations\n  \
@@ -2042,7 +2281,10 @@ fn main() {
     // 1. Plug-and-play Chromium `--remote-debugging-pipe` mode used by `~/automations` (`Cdp.launch` + `chrome-pipe.sh`)
     if raw_args.iter().any(|a| a == "--remote-debugging-pipe") {
         let res = LiveCdpServer::run_remote_debugging_pipe();
-        let _ = std::fs::write(agent_browser::zoom::live_zoom_media_path("leave.signal"), "leave\n");
+        let _ = std::fs::write(
+            agent_browser::zoom::live_zoom_media_path("leave.signal"),
+            "leave\n",
+        );
         std::thread::sleep(std::time::Duration::from_millis(250));
         if let Err(err) = res {
             eprintln!("Error in --remote-debugging-pipe session: {err}");

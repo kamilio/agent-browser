@@ -9,11 +9,19 @@ static PUBLISHER: OnceLock<PathBuf> = OnceLock::new();
 // Compile the producer and consumer protocol into one release. Editing a source
 // checkout must never change the publisher loaded by an installed browser.
 const SCRIPTS: &[(&str, &str)] = &[
+    ("zoom-participant-audio.mjs", include_str!("../../../scripts/zoom-participant-audio.mjs")),
+    (
+        "zoom-video-state.mjs",
+        include_str!("../../../scripts/zoom-video-state.mjs"),
+    ),
+    (
+        "received-video-frames.mjs",
+        include_str!("../../../scripts/received-video-frames.mjs"),
+    ),
     (
         "zoom-video-publisher.mjs",
         include_str!("../../../scripts/zoom-video-publisher.mjs"),
     ),
-    ("zoom-participant-audio.mjs", include_str!("../../../scripts/zoom-participant-audio.mjs")),
     (
         "audio-readiness.mjs",
         include_str!("../../../scripts/audio-readiness.mjs"),
@@ -135,28 +143,35 @@ pub(crate) fn cleanup() {
 
 /// Normal CDP shutdown must deliver the same leave message as SIGTERM. Merely
 /// closing the TCP socket leaves a ghost participant until Zoom's timeout.
-pub(crate) fn leave() {
+pub(crate) fn leave() -> bool {
     if let Some(directory) = DIRECTORY.get() {
         leave_signal(
             &directory.join("media-leave.signal"),
             std::time::Duration::from_millis(750),
-        );
+        )
+    } else {
+        true
     }
 }
 
-fn leave_signal(path: &std::path::Path, timeout: std::time::Duration) {
-    if !path.exists() || std::fs::write(path, "leave\n").is_err() {
-        return;
+fn leave_signal(path: &std::path::Path, timeout: std::time::Duration) -> bool {
+    if !path.exists() {
+        return true;
+    }
+    if std::fs::write(path, "leave\n").is_err() {
+        return false;
     }
     let deadline = std::time::Instant::now() + timeout;
     // The independent signaling thread clears this only after sending evt 4103.
     while std::time::Instant::now() < deadline {
         match std::fs::read_to_string(path) {
             Ok(value) if !value.trim().is_empty() => {}
-            _ => return,
+            Ok(_) => return true,
+            Err(_) => return false,
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
+    false
 }
 
 pub(crate) struct Cleanup;
@@ -185,11 +200,17 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(30));
             std::fs::write(&reader_path, "").unwrap();
         });
-        super::leave_signal(&path, std::time::Duration::from_secs(1));
+        assert!(super::leave_signal(
+            &path,
+            std::time::Duration::from_secs(1)
+        ));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
         worker.join().unwrap();
         let start = std::time::Instant::now();
-        super::leave_signal(&path, std::time::Duration::from_millis(30));
+        assert!(!super::leave_signal(
+            &path,
+            std::time::Duration::from_millis(30)
+        ));
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "leave\n");
         std::fs::remove_dir_all(directory).unwrap();
@@ -215,7 +236,11 @@ mod tests {
         assert!(publisher.starts_with(directory));
         assert_eq!(
             std::fs::read_to_string(publisher).unwrap(),
-            super::SCRIPTS[0].1
+            super::SCRIPTS
+                .iter()
+                .find(|(name, _)| *name == "zoom-video-publisher.mjs")
+                .unwrap()
+                .1
         );
         // The test process owns this directory; never leave private PCM in RAM.
         super::cleanup();

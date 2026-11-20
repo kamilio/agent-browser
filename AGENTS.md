@@ -15,6 +15,10 @@
   `cargo test --workspace --locked` for Rust. Live website, socket, real TTY/PTY
   and SafeJS probes require their own authorization; an offline test pass is not
   evidence for those acceptance gates.
+- The user has authorized ongoing automated audio/video tests with multiple
+  participants in `https://quora.zoom.us/j/7982110526`; do not ask again for
+  permission to use this existing test room. Other live-probe authorization
+  requirements still apply.
 - Keep validation artifacts ephemeral. Reuse working builds and remove temporary
   logs, reports and redundant snapshots after validation; do not accumulate them.
 - Do not create run diaries, research inventories or standalone findings documents

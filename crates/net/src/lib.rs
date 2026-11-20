@@ -21,8 +21,8 @@ pub use http_client::{
 };
 pub use policy::NetworkPolicy;
 pub use socket_transport::{
-    IncomingHttpRequest, LiveHttpServer, LiveSocketTransport, LiveTcpWebSocket, LiveTcpWebSocketSender,
-    compute_websocket_accept_key, decode_client_frame, encode_server_frame,
+    IncomingHttpRequest, LiveHttpServer, LiveSocketTransport, LiveTcpWebSocket,
+    LiveTcpWebSocketSender, compute_websocket_accept_key, decode_client_frame, encode_server_frame,
 };
 pub use url::{NetError, ParsedUrl};
 pub use websocket::{

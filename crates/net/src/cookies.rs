@@ -52,6 +52,10 @@ impl CookieJar {
         self.cookies.is_empty()
     }
 
+    pub fn entries(&self) -> &[Cookie] {
+        &self.cookies
+    }
+
     pub fn clear(&mut self) {
         self.cookies.clear();
     }

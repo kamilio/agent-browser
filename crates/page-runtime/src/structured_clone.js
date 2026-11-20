@@ -16,18 +16,17 @@
             const getter = getOwnPropertyDescriptor(RegExp.prototype, key)?.get;
             return getter ? [[uncurry(getter), flag]] : [];
         });
-        const kind = host.cloneClass;
+        const kind = host.cloneClass, flatRecord = host.cloneFlatRecord, streamKind = host.streamKind;
         const get = (proto, key) => Function.prototype.call.bind(getOwnPropertyDescriptor(proto, key).get);
         const bufferProto = ArrayBuffer.prototype;
         const detached = get(bufferProto, 'detached'), capacity = get(bufferProto, 'maxByteLength');
         const byteLength = get(bufferProto, 'byteLength'), resizable = get(bufferProto, 'resizable');
-        const transferBuffer = Function.prototype.call.bind(bufferProto.transfer);
+        const transferBuffer = uncurry(bufferProto.transfer);
         const viewLength = host.cloneViewLength;
         const typed = getPrototypeOf(Uint8Array.prototype);
         const typedOffset = get(typed, 'byteOffset');
         const typedBuffer = get(typed, 'buffer'), dataBuffer = get(DataView.prototype, 'buffer');
         const dataOffset = get(DataView.prototype, 'byteOffset');
-        const stackOf = get(Error.prototype, 'stack');
         const arrayTypes = new Map([Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
             Int32Array, Uint32Array, BigInt64Array, BigUint64Array, Float32Array, Float64Array,
             ...(typeof Float16Array === 'function' ? [Float16Array] : [])].map(C => [C.name, C]));
@@ -41,13 +40,16 @@
         }
         const bad = () => { throw new DOMException('The value cannot be cloned', 'DataCloneError'); };
         const read = record => record !== null && typeof record === 'object' ? record.value : record;
-        return function cloneForMessage(input, transfer, ports = [], sender = null) {
+        return function cloneForMessage(input, transfer, ports, sender = null, owned) {
             if (transfer === undefined && (input === null || typeof input !== 'object' && typeof input !== 'function' && typeof input !== 'symbol')) return input;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
-                !host.imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
-                const flat = host.cloneFlatRecord(input, plainPrototype);
+                !streamKind(input) && !isVideoFrame(input) && !host.imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
+                const flat = flatRecord(input, plainPrototype);
                 if (flat) return flat;
             }
+            return cloneGraph(input, transfer, ports, sender, owned);
+        };
+        function cloneGraph(input, transfer, ports, sender, owned) {
             const memory = new Map(), views = [], fills = [], moves = [];
             if (transfer !== undefined) {
                 if (transfer === null || typeof transfer !== 'object' && typeof transfer !== 'function')
@@ -61,7 +63,7 @@
                 }
                 for (const item of items) {
                     if (mapHas(memory, item) || item === sender) bad();
-                    if (kind(item) !== 'ArrayBuffer' && !portHas(item) && !isBitmap(item) && !isOffscreen(item)) bad();
+                    if (kind(item) !== 'ArrayBuffer' && !portHas(item) && !isBitmap(item) && !isOffscreen(item) && !isVideoFrame(item) && !streamKind(item)) bad();
                     const record = {value:undefined};
                     mapSet(memory, item, record);
                     append(moves, [item, record]);
@@ -82,13 +84,18 @@
                     for (let i = 0; i < files.length; i++) append(copy, read(visit(files[i])));
                     return r;
                 }
+                if (isVideoFrame(v)) {
+                    r.value = copyVideoFrame(v, false);
+                    if (owned) append(owned, r.value);
+                    return r;
+                }
                 const imageData = host.imageDataView(v);
                 if (imageData) {
                     const pixels = visit(imageData);
                     append(views, () => { r.value = host.cloneImageData(v,read(pixels)); });
                     return r;
                 }
-                if (portHas(v) || isOffscreen(v)) bad();
+                if (portHas(v) || isOffscreen(v) || streamKind(v)) bad();
                 if (type === 'Array' || type === 'Object' && !isFile(v) && !isBlob(v) && !isBitmap(v)) {
                     if (type !== 'Array') {
                         if (v === globalThis) bad();
@@ -145,17 +152,26 @@
                     const dom = type === 'DOMException';
                     const name = v.name;
                     const C = dom ? DOMException : mapGet(errors, name) || Error;
-                    const message = getOwnPropertyDescriptor(v, 'message');
-                    r.value = dom ? new DOMException(v.message, name) : message && 'value' in message ? new C(`${message.value}`) : new C();
-                    const stack = dom ? getOwnPropertyDescriptor(v, 'stack') : { value:stackOf(v) };
-                    if (stack && typeof stack.value === 'string')
-                        defineProperty(r.value, 'stack', {value:stack.value, configurable:true, writable:true});
+                    if (dom) {
+                        r.value = new DOMException(v.message, name);
+                        const stack = getOwnPropertyDescriptor(v, 'stack');
+                        if (stack && typeof stack.value === 'string')
+                            defineProperty(r.value, 'stack', {value:stack.value, configurable:true, writable:true});
+                    } else {
+                        r.value = host.newClonedError(v, C.prototype);
+                        const message = getOwnPropertyDescriptor(v, 'message');
+                        if (message && 'value' in message)
+                            defineProperty(r.value, 'message', {value:`${message.value}`, configurable:true, writable:true});
+                    }
                     const cause = getOwnPropertyDescriptor(v, 'cause');
                     if (!dom && cause && 'value' in cause) {
                         const val = visit(cause.value);
                         append(fills, () => defineProperty(r.value, 'cause', {value:read(val), configurable:true, writable:true}));
                     }
-                } else if (isBitmap(v)) r.value = copyBitmap(v, false);
+                } else if (isBitmap(v)) {
+                    r.value = copyBitmap(v, false);
+                    if (owned) append(owned, r.value);
+                }
                 else if (type === 'Date') r.value = new Date(time(v));
                 else if (type === 'RegExp') {
                     let flags = '';
@@ -175,9 +191,14 @@
                 const item = moves[i][0], record = moves[i][1];
                 if (portHas(item)) {
                     record.value = transferPort(item);
-                    append(ports, record.value);
-                } else if (isBitmap(item)) record.value = copyBitmap(item, true);
+                    if (ports) append(ports, record.value);
+                    if (owned) append(owned, record.value);
+                } else if (isVideoFrame(item) || isBitmap(item)) {
+                    record.value = isVideoFrame(item) ? copyVideoFrame(item, true) : copyBitmap(item, true);
+                    if (owned) append(owned, record.value);
+                }
                 else if (isOffscreen(item)) record.value = moveOffscreen(item);
+                else if (streamKind(item)) record.value = transferStream(item);
                 else {
                     if (detached(item)) bad();
                     try { record.value = transferBuffer(item); } catch { bad(); }
@@ -186,11 +207,41 @@
             for (let i = 0; i < views.length; i++) views[i]();
             for (let i = 0; i < fills.length; i++) fills[i]();
             return read(root);
-        };
+        }
     })();
+    // Only undispatched chunks are discarded. Capture the close methods before page code runs.
+    const chunkResources = new WeakMap();
+    const keepResources = chunkResources.set.bind(chunkResources), resourcesOf = chunkResources.get.bind(chunkResources);
+    const dropResources = chunkResources.delete.bind(chunkResources);
+    const closeFrame = Function.prototype.call.bind(VideoFrame.prototype.close);
+    const closeBitmap = Function.prototype.call.bind(ImageBitmap.prototype.close);
+    const closePort = Function.prototype.call.bind(MessagePort.prototype.close);
+    function releaseResources(resources) {
+        for (let i = 0; i < resources.length; i++) {
+            const item = resources[i];
+            if (isVideoFrame(item)) closeFrame(item);
+            else if (isBitmap(item)) closeBitmap(item);
+            else closePort(item);
+        }
+    }
+    host.cloneStreamChunk = (chunk, transfer) => {
+        const resources = [];
+        try {
+            const copy = cloneForMessage(chunk, transfer, undefined, null, resources);
+            if (resources.length) {
+                if (copy !== null && typeof copy === 'object') keepResources(copy, resources);
+                else releaseResources(resources);
+            }
+            return copy;
+        } catch (error) { releaseResources(resources); throw error; }
+    };
+    host.discardStreamChunk = chunk => {
+        const resources = resourcesOf(chunk);
+        if (resources) { dropResources(chunk); releaseResources(resources); }
+    };
     Object.defineProperty(globalThis, 'structuredClone', {
-        configurable:true, writable:true, value:function structuredClone(value) {
-            if (!arguments.length) throw new TypeError('Missing value');
-            return cloneForMessage(value, arguments[1]?.transfer);
+        configurable:true, writable:true, value:function structuredClone(value, options = undefined) {
+            if (value === undefined && !arguments.length) throw new TypeError('Missing value');
+            return cloneForMessage(value, options?.transfer);
         }
     });

@@ -33,6 +33,10 @@ fn namespaced_svg_attributes_survive_replacement_cloning_and_parsing() {
         clone.removeAttributeNS(ns, 'href');
         if (clone.hasAttributeNS(ns, 'href') || clone.getAttribute('href') !== '#ordinary' || use.isEqualNode(clone)) throw Error('Namespace removal failed');
         const x = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+        for (const create of [() => document.createElement(''), () => document.createElementNS(ns, 'a b')]) {
+            try { create(); throw Error('Invalid element name accepted'); }
+            catch (e) { if (!(e instanceof DOMException) || e.name !== 'InvalidCharacterError') throw e; }
+        }
         const prefixed = document.createElementNS('urn:one', 'a:b:c');
         const copy = prefixed.cloneNode(false);
         if (copy.prefix !== 'a' || copy.localName !== 'b:c' || copy.outerHTML !== '<a:b:c></a:b:c>' ||

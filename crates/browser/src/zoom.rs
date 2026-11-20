@@ -20,7 +20,10 @@ static CAMERA_FRAME_SOURCE: std::sync::Mutex<Option<String>> = std::sync::Mutex:
 static MICROPHONE_STATE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 pub(crate) fn set_live_microphone_muted(muted: bool) {
-    MICROPHONE_STATE.store(if muted { 1 } else { 2 }, std::sync::atomic::Ordering::Release);
+    MICROPHONE_STATE.store(
+        if muted { 1 } else { 2 },
+        std::sync::atomic::Ordering::Release,
+    );
 }
 
 pub(crate) fn live_microphone_muted() -> Option<bool> {
@@ -33,11 +36,18 @@ pub(crate) fn live_microphone_muted() -> Option<bool> {
 
 pub fn set_camera_frame_source(path: String) -> Result<(), String> {
     let loopback_stream = path.strip_prefix("ws://127.0.0.1:").is_some_and(|tail| {
-        tail.split_once('/').is_some_and(|(port, capability)| port.parse::<u16>().is_ok_and(|port| port > 0)
-            && !capability.is_empty() && capability.bytes().all(|b| b.is_ascii_hexdigit()))
+        tail.split_once('/').is_some_and(|(port, capability)| {
+            port.parse::<u16>().is_ok_and(|port| port > 0)
+                && !capability.is_empty()
+                && capability.bytes().all(|b| b.is_ascii_hexdigit())
+        })
     });
-    if !loopback_stream && (!std::path::Path::new(&path).is_absolute() || !std::path::Path::new(&path).is_file()) {
-        return Err("Camera source must be a loopback stream or an existing absolute file".to_owned());
+    if !loopback_stream
+        && (!std::path::Path::new(&path).is_absolute() || !std::path::Path::new(&path).is_file())
+    {
+        return Err(
+            "Camera source must be a loopback stream or an existing absolute file".to_owned(),
+        );
     }
     *CAMERA_FRAME_SOURCE
         .lock()
@@ -1428,13 +1438,10 @@ impl ZoomMeetingConnector {
     ) -> Result<ZoomJoinReport, RuntimeError> {
         let route = parse_zoom_meeting_url(meeting_url)?;
         session.navigate_via_http(transport, meeting_url)?;
-        let join_selector = if session.page()?.query_selector("#join-btn")?.is_some() {
-            "#join-btn"
-        } else {
-            "button"
-        };
-        session.fill("#input-for-name", display_name)?;
-        let join_btn_id = session.resolve_target(join_selector)?;
+        let name_selector = Self::discover_name_input_selector(session)?;
+        let join_selector = Self::discover_join_button_selector(session)?;
+        session.fill(&name_selector, display_name)?;
+        let join_btn_id = session.resolve_target(&join_selector)?;
         let join_disabled = session
             .page()?
             .with_tree(|tree| tree.is_disabled(join_btn_id))?;
@@ -1443,7 +1450,7 @@ impl ZoomMeetingConnector {
                 "Join button remained disabled after filling #input-for-name".to_owned(),
             ));
         }
-        session.click(join_selector)?;
+        session.click(&join_selector)?;
         session.advance_timers(10)?;
         let participants = session.audio_stats()?;
         Ok(ZoomJoinReport {
@@ -1454,6 +1461,49 @@ impl ZoomMeetingConnector {
             audio_capture_active: true,
             participants,
         })
+    }
+
+    /// Schema-agnostic name input selector discovery: supports legacy `#input-for-name`,
+    /// modern `#inputname`, semantic `name`/`aria-label`/`placeholder` attributes, and generic text inputs.
+    pub fn discover_name_input_selector(
+        session: &mut BrowserSession,
+    ) -> Result<String, RuntimeError> {
+        for candidate in [
+            "#input-for-name",
+            "#inputname",
+            "input[name=\"input-for-name\"]",
+            "input[name=\"inputname\"]",
+            "input[name=\"screenName\"]",
+            "input[name=\"displayName\"]",
+            "input[data-testid*=\"name\"]",
+            "input[type=\"text\"]",
+            "input",
+        ] {
+            if session.page()?.query_selector(candidate)?.is_some() {
+                return Ok(candidate.to_owned());
+            }
+        }
+        Ok("#input-for-name".to_owned())
+    }
+
+    /// Schema-agnostic Join button selector discovery: supports `#join-btn`, `.preview-join-button`,
+    /// `.zm-btn--primary`, `button[type="submit"]`, `[data-testid*="join"]`, and generic `<button>`.
+    pub fn discover_join_button_selector(
+        session: &mut BrowserSession,
+    ) -> Result<String, RuntimeError> {
+        for candidate in [
+            "#join-btn",
+            ".preview-join-button",
+            ".zm-btn--primary",
+            "button[data-testid*=\"join\"]",
+            "button[type=\"submit\"]",
+            "button",
+        ] {
+            if session.page()?.query_selector(candidate)?.is_some() {
+                return Ok(candidate.to_owned());
+            }
+        }
+        Ok("#join-btn".to_owned())
     }
 
     pub fn join_meeting(
@@ -1470,17 +1520,14 @@ impl ZoomMeetingConnector {
 
         session.navigate_html(&route.web_client_join_url, &html)?;
 
-        // 1. Verify #input-for-name and Join button exist; Join starts disabled when name is empty
-        let join_selector = if session.page()?.query_selector("#join-btn")?.is_some() {
-            "#join-btn"
-        } else {
-            "button"
-        };
+        // 1. Discover name input and Join button across legacy or future-mutated Zoom DOMs
+        let name_selector = Self::discover_name_input_selector(session)?;
+        let join_selector = Self::discover_join_button_selector(session)?;
 
-        // 2. Fill #input-for-name before requiring enabled Join
-        session.fill("#input-for-name", display_name)?;
+        // 2. Fill name input before requiring enabled Join
+        session.fill(&name_selector, display_name)?;
 
-        let join_btn_id = session.resolve_target(join_selector)?;
+        let join_btn_id = session.resolve_target(&join_selector)?;
         let join_disabled = session
             .page()?
             .with_tree(|tree| tree.is_disabled(join_btn_id))?;
@@ -1493,7 +1540,7 @@ impl ZoomMeetingConnector {
         }
 
         // 3. Click Join and run timer/microtask checkpoints for permissionless media stream setup
-        session.click(join_selector)?;
+        session.click(&join_selector)?;
         session.advance_timers(10)?;
 
         let participants = session.audio_stats()?;
@@ -1512,7 +1559,19 @@ impl ZoomMeetingConnector {
         session: &mut BrowserSession,
     ) -> Result<ZoomAdmissionState, RuntimeError> {
         let state_str = session.evaluate_to_string(
-            "window.zoomMeetingState ? window.zoomMeetingState.admissionState : 'pre-join'",
+            r#"(() => {
+                if (window.zoomMeetingState && window.zoomMeetingState.admissionState) {
+                    return window.zoomMeetingState.admissionState;
+                }
+                const bodyText = (document.body && document.body.textContent || '').toLowerCase();
+                if (bodyText.includes('waiting room') || bodyText.includes('host will let you in')) {
+                    return 'waiting-room';
+                }
+                if (document.querySelector('[data-participant-id], .participants-item, #leave-btn, button[data-testid*="leave"]')) {
+                    return 'in-meeting';
+                }
+                return 'pre-join';
+            })()"#,
         )?;
         Ok(match state_str.as_str() {
             "waiting-room" => ZoomAdmissionState::WaitingRoom,
@@ -1524,9 +1583,36 @@ impl ZoomMeetingConnector {
 
     pub fn roster(session: &mut BrowserSession) -> Result<Vec<ZoomRosterMember>, RuntimeError> {
         let raw = session.evaluate_to_string(
-            r#"(window.zoomMeetingState && Array.isArray(window.zoomMeetingState.roster))
-                ? window.zoomMeetingState.roster.map(r => [r.userId, r.displayName, r.role, r.isMuted ? '1' : '0', r.isVideoOn ? '1' : '0', r.isSpeaking ? '1' : '0'].join('\t')).join('\n')
-                : ''"#,
+            r#"(() => {
+                if (window.zoomMeetingState && Array.isArray(window.zoomMeetingState.roster) && window.zoomMeetingState.roster.length > 0) {
+                    return window.zoomMeetingState.roster.map(r => [r.userId, r.displayName, r.role, r.isMuted ? '1' : '0', r.isVideoOn ? '1' : '0', r.isSpeaking ? '1' : '0'].join('\t')).join('\n');
+                }
+                const collectNodes = (root, selector) => {
+                    const out = Array.from(root.querySelectorAll ? root.querySelectorAll(selector) : []);
+                    const all = Array.from(root.querySelectorAll ? root.querySelectorAll('*') : []);
+                    for (const el of all) {
+                        if (el.shadowRoot) {
+                            out.push(...collectNodes(el.shadowRoot, selector));
+                        }
+                    }
+                    return out;
+                };
+                const domItems = collectNodes(document, '[data-participant-id], .participants-item, [role="listitem"]');
+                if (domItems.length > 0) {
+                    return domItems.map((el, idx) => {
+                        const fiberKey = Object.keys(el).find(k => k.startsWith('__reactProps$') || k.startsWith('__reactFiber$'));
+                        const fp = (fiberKey && el[fiberKey]) || {};
+                        const uid = el.getAttribute('data-participant-id') || fp.userId || el.id || ('dom-user-' + idx);
+                        const name = (el.getAttribute('data-display-name') || fp.displayName || el.textContent || '').trim();
+                        const role = el.getAttribute('data-role') || fp.role || 'participant';
+                        const muted = (el.getAttribute('data-muted') === 'true' || fp.isMuted === true) ? '1' : '0';
+                        const video = (el.getAttribute('data-video') !== 'false' && fp.isVideoOn !== false) ? '1' : '0';
+                        const speaking = (el.getAttribute('data-speaking') === 'true' || fp.isSpeaking === true) ? '1' : '0';
+                        return [uid, name, role, muted, video, speaking].join('\t');
+                    }).filter(line => line.split('\t')[1].length > 0).join('\n');
+                }
+                return '';
+            })()"#,
         )?;
         let mut members = Vec::new();
         for line in raw.lines() {
@@ -1548,12 +1634,48 @@ impl ZoomMeetingConnector {
         Ok(members)
     }
 
+    pub fn discover_chat_input_selector(
+        session: &mut BrowserSession,
+    ) -> Result<String, RuntimeError> {
+        for candidate in [
+            "#chat-input",
+            "textarea[data-testid*=\"chat\"]",
+            "input[data-testid*=\"chat\"]",
+            "textarea[name*=\"chat\"]",
+            "input[name*=\"chat\"]",
+            "textarea",
+        ] {
+            if session.page()?.query_selector(candidate)?.is_some() {
+                return Ok(candidate.to_owned());
+            }
+        }
+        Ok("#chat-input".to_owned())
+    }
+
+    pub fn discover_chat_send_selector(
+        session: &mut BrowserSession,
+    ) -> Result<String, RuntimeError> {
+        for candidate in [
+            "#chat-send-btn",
+            "button[data-testid*=\"chat-send\"]",
+            "button[data-testid*=\"send\"]",
+            "button[aria-label*=\"Send\"]",
+        ] {
+            if session.page()?.query_selector(candidate)?.is_some() {
+                return Ok(candidate.to_owned());
+            }
+        }
+        Ok("#chat-send-btn".to_owned())
+    }
+
     pub fn send_chat_message(
         session: &mut BrowserSession,
         text: &str,
     ) -> Result<Vec<ZoomChatMessage>, RuntimeError> {
-        session.fill("#chat-input", text)?;
-        session.click("#chat-send-btn")?;
+        let input_sel = Self::discover_chat_input_selector(session)?;
+        let send_sel = Self::discover_chat_send_selector(session)?;
+        session.fill(&input_sel, text)?;
+        session.click(&send_sel)?;
         Self::chat_messages(session)
     }
 
@@ -1561,9 +1683,20 @@ impl ZoomMeetingConnector {
         session: &mut BrowserSession,
     ) -> Result<Vec<ZoomChatMessage>, RuntimeError> {
         let raw = session.evaluate_to_string(
-            r#"(window.zoomMeetingState && Array.isArray(window.zoomMeetingState.chatMessages))
-                ? window.zoomMeetingState.chatMessages.map(m => [m.id, m.sender, m.recipient, m.text].join('\t')).join('\n')
-                : ''"#,
+            r#"(() => {
+                if (window.zoomMeetingState && Array.isArray(window.zoomMeetingState.chatMessages) && window.zoomMeetingState.chatMessages.length > 0) {
+                    return window.zoomMeetingState.chatMessages.map(m => [m.id, m.sender, m.recipient, m.text].join('\t')).join('\n');
+                }
+                const domMsgs = Array.from(document.querySelectorAll('.chat-message, [data-chat-message], [role="log"] > div'));
+                return domMsgs.map((el, idx) => {
+                    const id = el.getAttribute('data-msg-id') || ('msg-' + (idx + 1));
+                    const sender = el.getAttribute('data-sender') || 'Participant';
+                    const recipient = el.getAttribute('data-recipient') || 'Everyone';
+                    const rawText = (el.getAttribute('data-text') || el.textContent || '').trim();
+                    const text = rawText.includes(': ') ? rawText.split(': ').slice(1).join(': ') : rawText;
+                    return [id, sender, recipient, text].join('\t');
+                }).filter(line => line.split('\t')[3].length > 0).join('\n');
+            })()"#,
         )?;
         let mut messages = Vec::new();
         for line in raw.lines() {
@@ -67071,7 +67204,9 @@ impl LiveWssWasmZoomMeetingEngine {
     }
 
     fn extract_first_geo_rwc(html: &str) -> Option<(String, String)> {
-        let start = html.find("config.encryptedGEORWC").or_else(|| html.find("\"encryptedGEORWC\""))?;
+        let start = html
+            .find("config.encryptedGEORWC")
+            .or_else(|| html.find("\"encryptedGEORWC\""))?;
         let rest = &html[start..];
         let rwc_host = Self::extract_json_string_field(rest, "rwc")?;
         let rwc_tok = Self::extract_json_string_field(rest, "rwcToken")?;
@@ -67222,7 +67357,9 @@ impl LiveWssWasmZoomMeetingEngine {
         let candidates = [
             std::env::var("AUTOMATIONS_ZOOM_COOKIE_FILE").ok(),
             Some("/home/kjopek/automations/.automations/zoom-hub/cookies.json".to_owned()),
-            Some("/home/kjopek/automations/.automations/zoom-hub/cookies.last-good.json".to_owned()),
+            Some(
+                "/home/kjopek/automations/.automations/zoom-hub/cookies.last-good.json".to_owned(),
+            ),
         ];
         for path_opt in candidates.into_iter().flatten() {
             if let Ok(raw) = std::fs::read_to_string(&path_opt) {
@@ -67230,8 +67367,13 @@ impl LiveWssWasmZoomMeetingEngine {
                     let name = Self::extract_json_string_field(entry, "name").unwrap_or_default();
                     let val = Self::extract_json_string_field(entry, "value").unwrap_or_default();
                     let dom = Self::extract_json_string_field(entry, "domain").unwrap_or_default();
-                    if !name.is_empty() && !val.is_empty() && dom != "hub.zoom.us" && !val.contains('"') {
-                        if dom == "app.zoom.us" || dom == ".zoom.us" || !cookies.contains_key(&name) {
+                    if !name.is_empty()
+                        && !val.is_empty()
+                        && dom != "hub.zoom.us"
+                        && !val.contains('"')
+                    {
+                        if dom == "app.zoom.us" || dom == ".zoom.us" || !cookies.contains_key(&name)
+                        {
                             cookies.insert(name, val);
                         }
                     }
@@ -67251,27 +67393,36 @@ impl LiveWssWasmZoomMeetingEngine {
         let url_owned = raw_zoom_url.to_owned();
         let name_owned = display_name.to_owned();
         std::thread::spawn(move || {
-          {
-            let log = |msg: &str| {
-                use std::io::Write;
-                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("/tmp/agent-browser-rwg.log") {
-                    let _ = writeln!(f, "{msg}");
-                }
-            };
-            log(&format!("start url={url_owned} name={name_owned}"));
-            let Ok(route) = parse_zoom_meeting_url(&url_owned) else { return; };
-            let mut transport =
-                agent_browser_net::LiveSocketTransport::new(std::time::Duration::from_secs(15));
-            let file_prefix = live_zoom_media_prefix();
-            let _ = std::fs::write(format!("{file_prefix}-video-state.json"), r#"{"videoOn":false,"mouth":0,"visemeId":0,"headFrame":0}"#);
-            let _ = std::fs::write(format!("{file_prefix}-speech-24k.pcm"), b"");
-            let _ = std::fs::write(format!("{file_prefix}-speech-in.pcm"), b"");
-            let _ = std::fs::write(format!("{file_prefix}-pcm-in.raw"), b"");
-            let _ = std::fs::write(format!("{file_prefix}-mute.signal"), "");
-            let mut guest_cookies = std::collections::BTreeMap::<String, String>::new();
-            Self::load_saved_zoom_cookies(&mut guest_cookies);
-            log(&format!("loaded cookies={}", guest_cookies.len()));
-            let chrome_headers = vec![
+            {
+                let log = |msg: &str| {
+                    use std::io::Write;
+                    if let Ok(mut f) = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open("/tmp/agent-browser-rwg.log")
+                    {
+                        let _ = writeln!(f, "{msg}");
+                    }
+                };
+                log(&format!("start url={url_owned} name={name_owned}"));
+                let Ok(route) = parse_zoom_meeting_url(&url_owned) else {
+                    return;
+                };
+                let mut transport =
+                    agent_browser_net::LiveSocketTransport::new(std::time::Duration::from_secs(15));
+                let file_prefix = live_zoom_media_prefix();
+                let _ = std::fs::write(
+                    format!("{file_prefix}-video-state.json"),
+                    r#"{"videoOn":false,"mouth":0,"visemeId":0,"headFrame":0}"#,
+                );
+                let _ = std::fs::write(format!("{file_prefix}-speech-24k.pcm"), b"");
+                let _ = std::fs::write(format!("{file_prefix}-speech-in.pcm"), b"");
+                let _ = std::fs::write(format!("{file_prefix}-pcm-in.raw"), b"");
+                let _ = std::fs::write(format!("{file_prefix}-mute.signal"), "");
+                let mut guest_cookies = std::collections::BTreeMap::<String, String>::new();
+                Self::load_saved_zoom_cookies(&mut guest_cookies);
+                log(&format!("loaded cookies={}", guest_cookies.len()));
+                let chrome_headers = vec![
                 (
                     "Accept".to_owned(),
                     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8".to_owned(),
@@ -67282,657 +67433,998 @@ impl LiveWssWasmZoomMeetingEngine {
                     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".to_owned(),
                 ),
             ];
-            let mut current_url = route.web_client_join_url.clone();
-            let mut wc_html = String::new();
-            for _ in 0..5 {
-                let Ok(parsed_step) = ParsedUrl::parse(&current_url) else { break; };
-                let mut req_headers = chrome_headers.clone();
-                let cookie_str = Self::format_cookie_header(&guest_cookies);
-                if !cookie_str.is_empty() {
-                    req_headers.push(("Cookie".to_owned(), cookie_str));
-                }
-                let Ok(exchange) = transport.send("GET", &parsed_step, &req_headers, None) else { break; };
-                Self::collect_set_cookies(&exchange.headers, &mut guest_cookies);
-                if matches!(exchange.status, 301 | 302 | 303 | 307 | 308) {
-                    if let Some((_, loc)) = exchange.headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("location")) {
-                        current_url = if loc.starts_with("http://") || loc.starts_with("https://") {
-                            loc.clone()
-                        } else if loc.starts_with('/') {
-                            format!("{}://{}{}", parsed_step.scheme, parsed_step.host, loc)
-                        } else {
-                            format!("{}://{}/{}", parsed_step.scheme, parsed_step.host, loc)
-                        };
-                        continue;
+                let mut current_url = route.web_client_join_url.clone();
+                let mut wc_html = String::new();
+                for _ in 0..5 {
+                    let Ok(parsed_step) = ParsedUrl::parse(&current_url) else {
+                        break;
+                    };
+                    let mut req_headers = chrome_headers.clone();
+                    let cookie_str = Self::format_cookie_header(&guest_cookies);
+                    if !cookie_str.is_empty() {
+                        req_headers.push(("Cookie".to_owned(), cookie_str));
                     }
+                    let Ok(exchange) = transport.send("GET", &parsed_step, &req_headers, None)
+                    else {
+                        break;
+                    };
+                    Self::collect_set_cookies(&exchange.headers, &mut guest_cookies);
+                    if matches!(exchange.status, 301 | 302 | 303 | 307 | 308) {
+                        if let Some((_, loc)) = exchange
+                            .headers
+                            .iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case("location"))
+                        {
+                            current_url =
+                                if loc.starts_with("http://") || loc.starts_with("https://") {
+                                    loc.clone()
+                                } else if loc.starts_with('/') {
+                                    format!("{}://{}{}", parsed_step.scheme, parsed_step.host, loc)
+                                } else {
+                                    format!("{}://{}/{}", parsed_step.scheme, parsed_step.host, loc)
+                                };
+                            continue;
+                        }
+                    }
+                    wc_html = String::from_utf8_lossy(&exchange.body).into_owned();
+                    break;
                 }
-                wc_html = String::from_utf8_lossy(&exchange.body).into_owned();
-                break;
-            }
-            let post_url_str = format!("https://app.zoom.us/wc/{}/join", route.meeting_number);
-            let mut post_json_str = String::new();
-            if let Ok(post_parsed) = ParsedUrl::parse(&post_url_str) {
-                let mut post_headers = vec![
+                let post_url_str = format!("https://app.zoom.us/wc/{}/join", route.meeting_number);
+                let mut post_json_str = String::new();
+                if let Ok(post_parsed) = ParsedUrl::parse(&post_url_str) {
+                    let mut post_headers = vec![
                     ("Content-Type".to_owned(), "application/json;charset=UTF-8".to_owned()),
                     ("X-Requested-With".to_owned(), "XMLHttpRequest".to_owned()),
                     ("Origin".to_owned(), "https://app.zoom.us".to_owned()),
                     ("Referer".to_owned(), route.web_client_join_url.clone()),
                     ("User-Agent".to_owned(), "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36".to_owned()),
                 ];
+                    let cookie_str = Self::format_cookie_header(&guest_cookies);
+                    if !cookie_str.is_empty() {
+                        post_headers.push(("Cookie".to_owned(), cookie_str));
+                    }
+                    let pwd_raw = route.passcode.as_deref().unwrap_or("");
+                    let meeting_num_u64 = route.meeting_number.parse::<u64>().unwrap_or(0);
+                    let post_body = format!(
+                        r#"{{"meetingId":{},"name":"{}","pwd":"{}","email":"{}"}}"#,
+                        meeting_num_u64,
+                        name_owned,
+                        pwd_raw,
+                        if name_owned == "PoeTeamBot" || name_owned == "Agent Notetaker" {
+                            "kjopek@quora.com"
+                        } else {
+                            ""
+                        }
+                    );
+                    if let Ok(post_ex) = transport.send(
+                        "POST",
+                        &post_parsed,
+                        &post_headers,
+                        Some(post_body.as_bytes()),
+                    ) {
+                        Self::collect_set_cookies(&post_ex.headers, &mut guest_cookies);
+                        post_json_str = String::from_utf8_lossy(&post_ex.body).into_owned();
+                    }
+                }
+                let has_post_mc = post_json_str.contains(r#""MeetingConfig""#);
+                log(&format!(
+                    "wc_html len={} has_post_mc={has_post_mc} url={current_url}",
+                    wc_html.len()
+                ));
+                let ts = if has_post_mc {
+                    let pat = r#""ts":"#;
+                    post_json_str
+                        .find(pat)
+                        .and_then(|start| {
+                            let after = post_json_str[start + pat.len()..].trim_start();
+                            let after = after.strip_prefix('"').unwrap_or(after);
+                            let digits: String =
+                                after.chars().take_while(|c| c.is_ascii_digit()).collect();
+                            if digits.is_empty() {
+                                None
+                            } else {
+                                Some(digits)
+                            }
+                        })
+                        .unwrap_or_else(|| {
+                            Self::extract_config_quoted(&wc_html, "ts").unwrap_or_default()
+                        })
+                } else {
+                    Self::extract_config_quoted(&wc_html, "ts").unwrap_or_default()
+                };
+                let auth = if has_post_mc {
+                    Self::extract_json_string_field(&post_json_str, "auth").unwrap_or_else(|| {
+                        Self::extract_config_quoted(&wc_html, "auth").unwrap_or_default()
+                    })
+                } else {
+                    Self::extract_config_quoted(&wc_html, "auth").unwrap_or_default()
+                };
+                let track_auth = if has_post_mc {
+                    Self::extract_json_string_field(&post_json_str, "trackAuth").unwrap_or_else(
+                        || Self::extract_config_quoted(&wc_html, "trackAuth").unwrap_or_default(),
+                    )
+                } else {
+                    Self::extract_config_quoted(&wc_html, "trackAuth").unwrap_or_default()
+                };
+                let mid = if has_post_mc {
+                    Self::extract_json_string_field(&post_json_str, "mid").unwrap_or_else(|| {
+                        Self::extract_config_quoted(&wc_html, "mid").unwrap_or_default()
+                    })
+                } else {
+                    Self::extract_config_quoted(&wc_html, "mid").unwrap_or_default()
+                };
+                let account_id = if has_post_mc {
+                    Self::extract_json_string_field(&post_json_str, "accountId").unwrap_or_else(
+                        || Self::extract_config_quoted(&wc_html, "accountId").unwrap_or_default(),
+                    )
+                } else {
+                    Self::extract_config_quoted(&wc_html, "accountId").unwrap_or_default()
+                };
+                let tid = if has_post_mc {
+                    Self::extract_json_string_field(&post_json_str, "tid").unwrap_or_else(|| {
+                        Self::extract_config_quoted(&wc_html, "tid").unwrap_or_default()
+                    })
+                } else {
+                    Self::extract_config_quoted(&wc_html, "tid").unwrap_or_default()
+                };
+                let zak = if has_post_mc {
+                    Self::extract_json_string_field(&post_json_str, "zak").unwrap_or_else(|| {
+                        Self::extract_config_quoted(&wc_html, "zak").unwrap_or_default()
+                    })
+                } else {
+                    Self::extract_config_quoted(&wc_html, "zak").unwrap_or_default()
+                };
+                let cid2 = if has_post_mc {
+                    Self::extract_json_string_field(&post_json_str, "cid2").unwrap_or_else(|| {
+                        Self::extract_config_quoted(&wc_html, "cid2").unwrap_or_default()
+                    })
+                } else {
+                    Self::extract_config_quoted(&wc_html, "cid2").unwrap_or_default()
+                };
+                let resolved_mpwd = if has_post_mc {
+                    Self::extract_json_string_field(&post_json_str, "password")
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| route.passcode.clone().unwrap_or_default())
+                } else {
+                    route.passcode.clone().unwrap_or_default()
+                };
+                let geo_source = if has_post_mc && post_json_str.contains(r#""rwc":""#) {
+                    &post_json_str
+                } else {
+                    &wc_html
+                };
+                let Some((rwc_host, rwc_token)) = Self::extract_first_geo_rwc(geo_source) else {
+                    log("missing rwc_host/rwc_token");
+                    return;
+                };
+                log(&format!(
+                    "rwc_host={rwc_host} zak_len={} mpwd_len={}",
+                    zak.len(),
+                    resolved_mpwd.len()
+                ));
+                let ping_url = format!(
+                    "https://{rwc_host}/wc/ping/{}?ts={}&auth={}&rwcToken={}&dmz=1&option=0&tid={}&aid={}",
+                    route.meeting_number,
+                    Self::url_encode_component(&ts),
+                    Self::url_encode_component(&auth),
+                    Self::url_encode_component(&rwc_token),
+                    Self::url_encode_component(&tid),
+                    Self::url_encode_component(&account_id),
+                );
+                let Ok(ping_parsed) = ParsedUrl::parse(&ping_url) else {
+                    return;
+                };
+                let mut ping_headers = chrome_headers.clone();
                 let cookie_str = Self::format_cookie_header(&guest_cookies);
                 if !cookie_str.is_empty() {
-                    post_headers.push(("Cookie".to_owned(), cookie_str));
+                    ping_headers.push(("Cookie".to_owned(), cookie_str));
                 }
-                let pwd_raw = route.passcode.as_deref().unwrap_or("");
-                let meeting_num_u64 = route.meeting_number.parse::<u64>().unwrap_or(0);
-                let post_body = format!(
-                    r#"{{"meetingId":{},"name":"{}","pwd":"{}","email":"{}"}}"#,
-                    meeting_num_u64, name_owned, pwd_raw, if name_owned == "PoeTeamBot" || name_owned == "Agent Notetaker" { "kjopek@quora.com" } else { "" }
+                let ping_ex = match transport.send("GET", &ping_parsed, &ping_headers, None) {
+                    Ok(ex) => ex,
+                    Err(err) => {
+                        log(&format!("ping_ex err: {err}"));
+                        SPAWNED.store(false, std::sync::atomic::Ordering::SeqCst);
+                        return;
+                    }
+                };
+                let ping_body = String::from_utf8_lossy(&ping_ex.body).into_owned();
+                let rwg_host = Self::extract_json_string_field(&ping_body, "rwg")
+                    .filter(|h| h.ends_with(".zoom.us"))
+                    .unwrap_or(rwc_host);
+                let rwc_auth =
+                    Self::extract_json_string_field(&ping_body, "rwcAuth").unwrap_or(rwc_token);
+                let dn2 = Self::zoom_url_base64(&name_owned);
+                let zm_cid_suffix: u64 = (std::process::id() as u64)
+                    ^ (name_owned
+                        .bytes()
+                        .fold(0u64, |acc, b| acc.wrapping_mul(131).wrapping_add(b as u64)));
+                let mtk_guid = guest_cookies
+                    .get("_zm_mtk_guid")
+                    .cloned()
+                    .unwrap_or_default();
+                let islch = if has_post_mc { "1" } else { "0" };
+                // Our media publisher uses Zoom's WASM audio transport. Advertising
+                // useABAudio selects the incompatible WebRTC Audio Bridge upstream.
+                let ws_url = format!(
+                    "wss://{rwg_host}/webclient/{}?islch={islch}&dn2={}&wccv=21.6.26&auth={}&browser=Chrome131%20SAB&trackAuth={}&mid={}&tid={}&lang=en&ts={}&ZM-CID=34b647a4-8a29-4363-a107-{zm_cid_suffix:012x}&_ZM_MTG_TRACK_ID={}&cfs=0&rwcAuth={}&as_type=2&clientCaps=267378555&clientCapsEx=846898170&clientCaps3=109&useWBVideo=0&isCamera=1&clientOS=win&audioFeature=36&supportPS=1&zak={}&ZM-CID2={}",
+                    route.meeting_number,
+                    Self::url_encode_component(&dn2),
+                    Self::url_encode_component(&auth),
+                    Self::url_encode_component(&track_auth),
+                    Self::url_encode_component(&mid),
+                    Self::url_encode_component(&tid),
+                    Self::url_encode_component(&ts),
+                    Self::url_encode_component(&mtk_guid),
+                    Self::url_encode_component(&rwc_auth),
+                    Self::url_encode_component(&zak),
+                    Self::url_encode_component(&cid2),
                 );
-                if let Ok(post_ex) = transport.send("POST", &post_parsed, &post_headers, Some(post_body.as_bytes())) {
-                    Self::collect_set_cookies(&post_ex.headers, &mut guest_cookies);
-                    post_json_str = String::from_utf8_lossy(&post_ex.body).into_owned();
+                let mut ws_extra = vec![("Origin".to_owned(), "https://app.zoom.us".to_owned())];
+                let cookie_str = Self::format_cookie_header(&guest_cookies);
+                if !cookie_str.is_empty() {
+                    ws_extra.push(("Cookie".to_owned(), cookie_str));
                 }
-            }
-            let has_post_mc = post_json_str.contains(r#""MeetingConfig""#);
-            log(&format!("wc_html len={} has_post_mc={has_post_mc} url={current_url}", wc_html.len()));
-            let ts = if has_post_mc {
-                let pat = r#""ts":"#;
-                post_json_str.find(pat).and_then(|start| {
-                    let after = post_json_str[start + pat.len()..].trim_start();
-                    let after = after.strip_prefix('"').unwrap_or(after);
-                    let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    if digits.is_empty() { None } else { Some(digits) }
-                }).unwrap_or_else(|| Self::extract_config_quoted(&wc_html, "ts").unwrap_or_default())
-            } else {
-                Self::extract_config_quoted(&wc_html, "ts").unwrap_or_default()
-            };
-            let auth = if has_post_mc {
-                Self::extract_json_string_field(&post_json_str, "auth")
-                    .unwrap_or_else(|| Self::extract_config_quoted(&wc_html, "auth").unwrap_or_default())
-            } else {
-                Self::extract_config_quoted(&wc_html, "auth").unwrap_or_default()
-            };
-            let track_auth = if has_post_mc {
-                Self::extract_json_string_field(&post_json_str, "trackAuth")
-                    .unwrap_or_else(|| Self::extract_config_quoted(&wc_html, "trackAuth").unwrap_or_default())
-            } else {
-                Self::extract_config_quoted(&wc_html, "trackAuth").unwrap_or_default()
-            };
-            let mid = if has_post_mc {
-                Self::extract_json_string_field(&post_json_str, "mid")
-                    .unwrap_or_else(|| Self::extract_config_quoted(&wc_html, "mid").unwrap_or_default())
-            } else {
-                Self::extract_config_quoted(&wc_html, "mid").unwrap_or_default()
-            };
-            let account_id = if has_post_mc {
-                Self::extract_json_string_field(&post_json_str, "accountId")
-                    .unwrap_or_else(|| Self::extract_config_quoted(&wc_html, "accountId").unwrap_or_default())
-            } else {
-                Self::extract_config_quoted(&wc_html, "accountId").unwrap_or_default()
-            };
-            let tid = if has_post_mc {
-                Self::extract_json_string_field(&post_json_str, "tid")
-                    .unwrap_or_else(|| Self::extract_config_quoted(&wc_html, "tid").unwrap_or_default())
-            } else {
-                Self::extract_config_quoted(&wc_html, "tid").unwrap_or_default()
-            };
-            let zak = if has_post_mc {
-                Self::extract_json_string_field(&post_json_str, "zak")
-                    .unwrap_or_else(|| Self::extract_config_quoted(&wc_html, "zak").unwrap_or_default())
-            } else {
-                Self::extract_config_quoted(&wc_html, "zak").unwrap_or_default()
-            };
-            let cid2 = if has_post_mc {
-                Self::extract_json_string_field(&post_json_str, "cid2")
-                    .unwrap_or_else(|| Self::extract_config_quoted(&wc_html, "cid2").unwrap_or_default())
-            } else {
-                Self::extract_config_quoted(&wc_html, "cid2").unwrap_or_default()
-            };
-            let resolved_mpwd = if has_post_mc {
-                Self::extract_json_string_field(&post_json_str, "password")
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| route.passcode.clone().unwrap_or_default())
-            } else {
-                route.passcode.clone().unwrap_or_default()
-            };
-            let geo_source = if has_post_mc && post_json_str.contains(r#""rwc":""#) {
-                &post_json_str
-            } else {
-                &wc_html
-            };
-            let Some((rwc_host, rwc_token)) = Self::extract_first_geo_rwc(geo_source) else {
-                log("missing rwc_host/rwc_token");
-                return;
-            };
-            log(&format!("rwc_host={rwc_host} zak_len={} mpwd_len={}", zak.len(), resolved_mpwd.len()));
-            let ping_url = format!(
-                "https://{rwc_host}/wc/ping/{}?ts={}&auth={}&rwcToken={}&dmz=1&option=0&tid={}&aid={}",
-                route.meeting_number,
-                Self::url_encode_component(&ts),
-                Self::url_encode_component(&auth),
-                Self::url_encode_component(&rwc_token),
-                Self::url_encode_component(&tid),
-                Self::url_encode_component(&account_id),
-            );
-            let Ok(ping_parsed) = ParsedUrl::parse(&ping_url) else { return; };
-            let mut ping_headers = chrome_headers.clone();
-            let cookie_str = Self::format_cookie_header(&guest_cookies);
-            if !cookie_str.is_empty() {
-                ping_headers.push(("Cookie".to_owned(), cookie_str));
-            }
-            let ping_ex = match transport.send("GET", &ping_parsed, &ping_headers, None) {
-                Ok(ex) => ex,
-                Err(err) => { log(&format!("ping_ex err: {err}")); SPAWNED.store(false, std::sync::atomic::Ordering::SeqCst); return; }
-            };
-            let ping_body = String::from_utf8_lossy(&ping_ex.body).into_owned();
-            let rwg_host = Self::extract_json_string_field(&ping_body, "rwg")
-                .filter(|h| h.ends_with(".zoom.us"))
-                .unwrap_or(rwc_host);
-            let rwc_auth = Self::extract_json_string_field(&ping_body, "rwcAuth").unwrap_or(rwc_token);
-            let dn2 = Self::zoom_url_base64(&name_owned);
-            let zm_cid_suffix: u64 = (std::process::id() as u64) ^ (name_owned.bytes().fold(0u64, |acc, b| acc.wrapping_mul(131).wrapping_add(b as u64)));
-            let mtk_guid = guest_cookies.get("_zm_mtk_guid").cloned().unwrap_or_default();
-            let islch = if has_post_mc { "1" } else { "0" };
-            // Our media publisher uses Zoom's WASM audio transport. Advertising
-            // useABAudio selects the incompatible WebRTC Audio Bridge upstream.
-            let ws_url = format!(
-                "wss://{rwg_host}/webclient/{}?islch={islch}&dn2={}&wccv=21.6.26&auth={}&browser=Chrome131%20SAB&trackAuth={}&mid={}&tid={}&lang=en&ts={}&ZM-CID=34b647a4-8a29-4363-a107-{zm_cid_suffix:012x}&_ZM_MTG_TRACK_ID={}&cfs=0&rwcAuth={}&as_type=2&clientCaps=267378555&clientCapsEx=846898170&clientCaps3=109&useWBVideo=0&isCamera=1&clientOS=win&audioFeature=36&supportPS=1&zak={}&ZM-CID2={}",
-                route.meeting_number,
-                Self::url_encode_component(&dn2),
-                Self::url_encode_component(&auth),
-                Self::url_encode_component(&track_auth),
-                Self::url_encode_component(&mid),
-                Self::url_encode_component(&tid),
-                Self::url_encode_component(&ts),
-                Self::url_encode_component(&mtk_guid),
-                Self::url_encode_component(&rwc_auth),
-                Self::url_encode_component(&zak),
-                Self::url_encode_component(&cid2),
-            );
-            let mut ws_extra = vec![("Origin".to_owned(), "https://app.zoom.us".to_owned())];
-            let cookie_str = Self::format_cookie_header(&guest_cookies);
-            if !cookie_str.is_empty() {
-                ws_extra.push(("Cookie".to_owned(), cookie_str));
-            }
-            match agent_browser_net::LiveTcpWebSocket::connect_with_headers(&ws_url, &ws_extra) {
-                Err(err) => { log(&format!("wss connect err to {rwg_host}: {err}")); }
-                Ok(mut ws) => {
-                log(&format!("connected wss to {rwg_host}"));
-                let _ = std::fs::write(format!("{file_prefix}-raw-in.jsonl"), "");
-                let _ = std::fs::write(format!("{file_prefix}-chat-in.jsonl"), "");
-                let _ = std::fs::write(format!("{file_prefix}-chat-out-plain.jsonl"), "");
-                let _ = std::fs::write(format!("{file_prefix}-chat-out-encrypted.jsonl"), "");
-                let _ = std::fs::write(format!("{file_prefix}-roster.jsonl"), "");
-                let _ = std::fs::write(format!("{file_prefix}-pcm-in.raw"), b"");
-                let _ = std::fs::write(format!("{file_prefix}-leave.signal"), "");
-                let _ = std::fs::write(format!("{file_prefix}-mute.signal"), "");
+                match agent_browser_net::LiveTcpWebSocket::connect_with_headers(&ws_url, &ws_extra)
                 {
-                    let _ = std::fs::write(live_zoom_media_path("breakout-control.json"), "");
-                    let _ = std::fs::write(live_zoom_media_path("breakout-actions.jsonl"), "");
-                    let _ = std::fs::write(
-                        live_zoom_media_path("dom-state.json"),
-                        r#"{"participants":[{"id":"user-self","nodeId":0,"name":"PoeTeamBot","muted":true,"isSelf":true}],"activeSpeaker":null,"breakout":{"available":false,"active":false,"invited":false,"closing":false,"inRoom":false,"roomName":"Breakout Room 1"},"notice":false}"#,
-                    );
-                }
-                let seq_shared = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(10));
-                let alive_shared = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-                let node_id_shared = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
-                if let Some(ws_sender) = ws.clone_tls_sender() {
-                    let seq_bg = std::sync::Arc::clone(&seq_shared);
-                    let alive_bg = std::sync::Arc::clone(&alive_shared);
-                    let node_bg = std::sync::Arc::clone(&node_id_shared);
-                    let fp_bg = file_prefix.clone();
-                    std::thread::spawn(move || {
+                    Err(err) => {
+                        log(&format!("wss connect err to {rwg_host}: {err}"));
+                    }
+                    Ok(mut ws) => {
+                        log(&format!("connected wss to {rwg_host}"));
+                        let _ = std::fs::write(format!("{file_prefix}-raw-in.jsonl"), "");
+                        let _ = std::fs::write(format!("{file_prefix}-chat-in.jsonl"), "");
+                        let _ = std::fs::write(format!("{file_prefix}-chat-out-plain.jsonl"), "");
+                        let _ =
+                            std::fs::write(format!("{file_prefix}-chat-out-encrypted.jsonl"), "");
+                        let _ = std::fs::write(format!("{file_prefix}-roster.jsonl"), "");
+                        let _ = std::fs::write(format!("{file_prefix}-video-state.jsonl"), "");
+                        let _ = std::fs::write(format!("{file_prefix}-pcm-in.raw"), b"");
+                        let _ = std::fs::write(format!("{file_prefix}-leave.signal"), "");
+                        let _ = std::fs::write(format!("{file_prefix}-mute.signal"), "");
+                        {
+                            let _ =
+                                std::fs::write(live_zoom_media_path("breakout-control.json"), "");
+                            let _ =
+                                std::fs::write(live_zoom_media_path("breakout-actions.jsonl"), "");
+                            let _ = std::fs::write(
+                                live_zoom_media_path("dom-state.json"),
+                                r#"{"participants":[{"id":"user-self","nodeId":0,"name":"PoeTeamBot","muted":true,"isSelf":true}],"activeSpeaker":null,"breakout":{"available":false,"active":false,"invited":false,"closing":false,"inRoom":false,"roomName":"Breakout Room 1"},"notice":false}"#,
+                            );
+                        }
+                        let seq_shared = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(10));
+                        let alive_shared =
+                            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                        let node_id_shared =
+                            std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+                        if let Some(ws_sender) = ws.clone_tls_sender() {
+                            let seq_bg = std::sync::Arc::clone(&seq_shared);
+                            let alive_bg = std::sync::Arc::clone(&alive_shared);
+                            let node_bg = std::sync::Arc::clone(&node_id_shared);
+                            let fp_bg = file_prefix.clone();
+                            std::thread::spawn(move || {
+                                let mut last_ping = std::time::Instant::now();
+                                let mut encrypted_lines_sent = 0usize;
+                                let mut last_video_on: Option<bool> = None;
+                                let mut last_microphone_muted: Option<bool> = None;
+                                let mut video_subscriptions =
+                                    std::collections::BTreeSet::<u32>::new();
+                                while alive_bg.load(std::sync::atomic::Ordering::Relaxed) {
+                                    let controlled_mute = live_microphone_muted();
+                                    if let Some(muted) = controlled_mute
+                                        && last_microphone_muted != Some(muted)
+                                    {
+                                        let nid =
+                                            node_bg.load(std::sync::atomic::Ordering::Relaxed);
+                                        if nid > 0 {
+                                            let sq0 = seq_bg
+                                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                            let activation = ws_sender.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{muted}}},"seq":{sq0}}}"#));
+                                            let sq = seq_bg
+                                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                            let roster = ws_sender.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{muted},"id":{nid}}},"seq":{sq}}}"#));
+                                            if activation.is_ok() && roster.is_ok() {
+                                                last_microphone_muted = Some(muted);
+                                            }
+                                        }
+                                    }
+                                    if controlled_mute.is_none()
+                                        && let Ok(msig) =
+                                            std::fs::read_to_string(format!("{fp_bg}-mute.signal"))
+                                        && !msig.trim().is_empty()
+                                    {
+                                        let nid =
+                                            node_bg.load(std::sync::atomic::Ordering::Relaxed);
+                                        if nid > 0 {
+                                            let want_mute = msig.trim() == "mute";
+                                            let sq0 = seq_bg
+                                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                            let _ = ws_sender.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{want_mute}}},"seq":{sq0}}}"#));
+                                            let sq = seq_bg
+                                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                            let _ = ws_sender.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{want_mute},"id":{nid}}},"seq":{sq}}}"#));
+                                            let _ =
+                                                std::fs::write(format!("{fp_bg}-mute.signal"), "");
+                                        }
+                                    }
+                                    if let Ok(sig) =
+                                        std::fs::read_to_string(format!("{fp_bg}-leave.signal"))
+                                        && !sig.trim().is_empty()
+                                    {
+                                        let sq = seq_bg
+                                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                        if ws_sender
+                                            .send_text(&format!(
+                                                r#"{{"evt":4103,"body":{{}},"seq":{sq}}}"#
+                                            ))
+                                            .is_ok()
+                                        {
+                                            let _ =
+                                                std::fs::write(format!("{fp_bg}-leave.signal"), "");
+                                            alive_bg
+                                                .store(false, std::sync::atomic::Ordering::Relaxed);
+                                            break;
+                                        }
+                                    }
+                                    if let Ok(content) = std::fs::read_to_string(format!(
+                                        "{fp_bg}-video-subscriptions"
+                                    )) {
+                                        let desired: std::collections::BTreeSet<u32> = content
+                                            .lines()
+                                            .filter_map(|line| line.parse::<u32>().ok())
+                                            .filter(|id| {
+                                                *id > 0
+                                                    && *id
+                                                        != node_bg.load(
+                                                            std::sync::atomic::Ordering::Relaxed,
+                                                        )
+                                            })
+                                            .collect();
+                                        let added: Vec<_> = desired
+                                            .difference(&video_subscriptions)
+                                            .copied()
+                                            .collect();
+                                        let removed: Vec<_> = video_subscriptions
+                                            .difference(&desired)
+                                            .copied()
+                                            .collect();
+                                        if !added.is_empty() {
+                                            let info = added
+                                                .iter()
+                                                .map(|id| {
+                                                    format!(r#"{{"id":{id},"size":2,"bOn":false}}"#)
+                                                })
+                                                .collect::<Vec<_>>()
+                                                .join(",");
+                                            let seq = seq_bg
+                                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                            if ws_sender.send_text(&format!(r#"{{"evt":12303,"body":{{"subInfoList":[{info}]}},"seq":{seq}}}"#)).is_ok() {
+                                                video_subscriptions.extend(added);
+                                            }
+                                        }
+                                        if !removed.is_empty() {
+                                            let ids = removed
+                                                .iter()
+                                                .map(u32::to_string)
+                                                .collect::<Vec<_>>()
+                                                .join(",");
+                                            let seq = seq_bg
+                                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                            if ws_sender.send_text(&format!(r#"{{"evt":12305,"body":{{"subIDList":[{ids}]}},"seq":{seq}}}"#)).is_ok() {
+                                                for id in removed { video_subscriptions.remove(&id); }
+                                            }
+                                        }
+                                    }
+                                    if last_ping.elapsed() >= std::time::Duration::from_secs(5) {
+                                        let sq = seq_bg
+                                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                        if ws_sender
+                                            .send_text(&format!(r#"{{"evt":0,"seq":{sq}}}"#))
+                                            .is_err()
+                                        {
+                                            break;
+                                        }
+                                        last_ping = std::time::Instant::now();
+                                    }
+                                    if let Ok(content) = std::fs::read_to_string(format!(
+                                        "{fp_bg}-chat-out-encrypted.jsonl"
+                                    )) {
+                                        let lines: Vec<&str> = content
+                                            .lines()
+                                            .filter(|l| !l.trim().is_empty())
+                                            .collect();
+                                        while encrypted_lines_sent < lines.len() {
+                                            let body_json = lines[encrypted_lines_sent];
+                                            encrypted_lines_sent += 1;
+                                            let sq = seq_bg
+                                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                            let frame_str = format!(
+                                                r#"{{"evt":4135,"body":{body_json},"seq":{sq}}}"#
+                                            );
+                                            let _ = ws_sender.send_text(&frame_str);
+                                        }
+                                    }
+                                    if let Ok(bo_act) = std::fs::read_to_string(
+                                            live_zoom_media_path("breakout-actions.jsonl"),
+                                        )
+                                    {
+                                        let nid =
+                                            node_bg.load(std::sync::atomic::Ordering::Relaxed);
+                                        if nid > 0 {
+                                            for line in
+                                                bo_act.lines().filter(|l| !l.trim().is_empty())
+                                            {
+                                                if line.contains(r#""action":"join_breakout""#) {
+                                                    let bid = Self::extract_json_string_field(
+                                                        line,
+                                                        "targetBid",
+                                                    )
+                                                    .or_else(|| {
+                                                        Self::extract_json_string_field(
+                                                            line, "roomName",
+                                                        )
+                                                    })
+                                                    .unwrap_or_default();
+                                                    if !bid.is_empty() {
+                                                        let sq1 = seq_bg.fetch_add(
+                                                            1,
+                                                            std::sync::atomic::Ordering::SeqCst,
+                                                        );
+                                                        let _ = ws_sender.send_text(&format!(r#"{{"evt":4183,"body":{{"targetID":{nid},"targetBID":"{bid}"}},"seq":{sq1}}}"#));
+                                                        let sq2 = seq_bg.fetch_add(
+                                                            1,
+                                                            std::sync::atomic::Ordering::SeqCst,
+                                                        );
+                                                        let _ = ws_sender.send_text(&format!(r#"{{"evt":4193,"body":{{"targetBID":"{bid}"}},"seq":{sq2}}}"#));
+                                                    }
+                                                } else if line.contains(r#""action":"return_main""#)
+                                                {
+                                                    let sq = seq_bg.fetch_add(
+                                                        1,
+                                                        std::sync::atomic::Ordering::SeqCst,
+                                                    );
+                                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":4185,"body":{{"reason":1}},"seq":{sq}}}"#));
+                                                }
+                                            }
+                                        }
+                                    }
+                                    let nid_v = node_bg.load(std::sync::atomic::Ordering::Relaxed);
+                                    if nid_v > 0 {
+                                        let desired_video_on_opt = std::fs::read_to_string(
+                                            format!("{fp_bg}-video-state.json"),
+                                        )
+                                        .ok()
+                                        .and_then(|s| {
+                                            if s.contains(r#""videoOn":true"#) {
+                                                Some(true)
+                                            } else if s.contains(r#""videoOn":false"#) {
+                                                Some(false)
+                                            } else {
+                                                None
+                                            }
+                                        });
+                                        if let Some(desired_video_on) = desired_video_on_opt
+                                            && last_video_on != Some(desired_video_on)
+                                        {
+                                            last_video_on = Some(desired_video_on);
+                                            let cam_cap_on = desired_video_on;
+                                            let vid_mute_on = !desired_video_on;
+                                            // Camera changes must not override the independent
+                                            // microphone/speech state, including mid-utterance.
+                                            let sq1 = seq_bg
+                                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                            let _ = ws_sender.send_text(&format!(r#"{{"evt":12307,"body":{{"id":{nid_v},"bOn":{cam_cap_on}}},"seq":{sq1}}}"#));
+                                            let sq2 = seq_bg
+                                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                            let _ = ws_sender.send_text(&format!(r#"{{"evt":12297,"body":{{"id":{nid_v},"bOn":{vid_mute_on}}},"seq":{sq2}}}"#));
+                                            if desired_video_on {
+                                                use std::io::Write;
+                                                if let Ok(mut f) = std::fs::OpenOptions::new()
+                                                    .create(true)
+                                                    .append(true)
+                                                    .open(format!("{fp_bg}-raw-in.jsonl"))
+                                                {
+                                                    let _ = writeln!(
+                                                        f,
+                                                        r#"{{"evt":"SYNTH_VIDEO_SUB_GRANTED","id":{nid_v}}}"#
+                                                    );
+                                                }
+                                            }
+                                        }
+                                    }
+                                    std::thread::sleep(std::time::Duration::from_millis(25));
+                                }
+                            });
+                        }
+                        let mut sent_launch_params = false;
+                        let mut sent_meeting_token = false;
+                        let mut sent_av_activate = false;
+                        let mut sent_self_rename = false;
+                        let mut last_spawned_sig = String::new();
+                        let mut video_publisher_child: Option<std::process::Child> = None;
+                        let mut my_node_id: u32 = 0;
+                        let mut my_zoom_id = String::new();
+                        let mut encrypt_key = String::new();
+                        let mut gateway_key = String::new();
+                        let mut video_ssrc: u32 = 0;
+                        let mut audio_ssrc: u32 = 0;
+                        let mut e2e_encrypt = false;
+                        let mut audio_key_type = None;
+                        let mut audio_encrypt_key = String::new();
+                        let mut con_id = String::new();
+                        let mut _media_sockets: Vec<agent_browser_net::LiveTcpWebSocket> =
+                            Vec::new();
+                        let mut seq = 3u64;
                         let mut last_ping = std::time::Instant::now();
-                        let mut encrypted_lines_sent = 0usize;
-                        let mut last_video_on: Option<bool> = None;
-                        let mut last_microphone_muted: Option<bool> = None;
-                        while alive_bg.load(std::sync::atomic::Ordering::Relaxed) {
-                            let controlled_mute = live_microphone_muted();
-                            if let Some(muted) = controlled_mute
-                                && last_microphone_muted != Some(muted)
-                            {
-                                let nid = node_bg.load(std::sync::atomic::Ordering::Relaxed);
-                                if nid > 0 {
-                                    let sq0 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                    let activation = ws_sender.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{muted}}},"seq":{sq0}}}"#));
-                                    let sq = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                    let roster = ws_sender.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{muted},"id":{nid}}},"seq":{sq}}}"#));
-                                    if activation.is_ok() && roster.is_ok() { last_microphone_muted = Some(muted); }
-                                }
-                            }
-                            if controlled_mute.is_none()
-                                && let Ok(msig) = std::fs::read_to_string(format!("{fp_bg}-mute.signal"))
-                                && !msig.trim().is_empty()
-                            {
-                                let nid = node_bg.load(std::sync::atomic::Ordering::Relaxed);
-                                if nid > 0 {
-                                    let want_mute = msig.trim() == "mute";
-                                    let sq0 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{want_mute}}},"seq":{sq0}}}"#));
-                                    let sq = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{want_mute},"id":{nid}}},"seq":{sq}}}"#));
-                                    let _ = std::fs::write(format!("{fp_bg}-mute.signal"), "");
-                                }
-                            }
-                            if let Ok(sig) = std::fs::read_to_string(format!("{fp_bg}-leave.signal"))
-                                && !sig.trim().is_empty()
-                            {
-                                let sq = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                let _ = ws_sender.send_text(&format!(r#"{{"evt":4103,"body":{{}},"seq":{sq}}}"#));
-                                let _ = std::fs::write(format!("{fp_bg}-leave.signal"), "");
-                                alive_bg.store(false, std::sync::atomic::Ordering::Relaxed);
-                                break;
-                            }
+                        let mut host_ended = false;
+                        let account_dn2 = Self::zoom_url_base64("Kamil Jopek");
+                        while alive_shared.load(std::sync::atomic::Ordering::Relaxed) {
                             if last_ping.elapsed() >= std::time::Duration::from_secs(5) {
-                                let sq = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                if ws_sender.send_text(&format!(r#"{{"evt":0,"seq":{sq}}}"#)).is_err() {
+                                seq += 1;
+                                if ws
+                                    .send_text(&format!(r#"{{"evt":0,"seq":{seq}}}"#))
+                                    .is_err()
+                                {
                                     break;
                                 }
+
                                 last_ping = std::time::Instant::now();
                             }
-                            if let Ok(content) = std::fs::read_to_string(format!("{fp_bg}-chat-out-encrypted.jsonl")) {
-                                let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
-                                while encrypted_lines_sent < lines.len() {
-                                    let body_json = lines[encrypted_lines_sent];
-                                    encrypted_lines_sent += 1;
-                                    let sq = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                    let frame_str = format!(r#"{{"evt":4135,"body":{body_json},"seq":{sq}}}"#);
-                                    let _ = ws_sender.send_text(&frame_str);
-                                }
-                            }
-                            if let Ok(bo_act) = std::fs::read_to_string(live_zoom_media_path("breakout-actions.jsonl"))
-                            {
-                                let nid = node_bg.load(std::sync::atomic::Ordering::Relaxed);
-                                if nid > 0 {
-                                    for line in bo_act.lines().filter(|l| !l.trim().is_empty()) {
-                                        if line.contains(r#""action":"join_breakout""#) {
-                                            let bid = Self::extract_json_string_field(line, "targetBid")
-                                                .or_else(|| Self::extract_json_string_field(line, "roomName"))
-                                                .unwrap_or_default();
-                                            if !bid.is_empty() {
-                                                let sq1 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                                let _ = ws_sender.send_text(&format!(r#"{{"evt":4183,"body":{{"targetID":{nid},"targetBID":"{bid}"}},"seq":{sq1}}}"#));
-                                                let sq2 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                                let _ = ws_sender.send_text(&format!(r#"{{"evt":4193,"body":{{"targetBID":"{bid}"}},"seq":{sq2}}}"#));
-                                            }
-                                        } else if line.contains(r#""action":"return_main""#) {
-                                            let sq = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                            let _ = ws_sender.send_text(&format!(r#"{{"evt":4185,"body":{{"reason":1}},"seq":{sq}}}"#));
+                            match ws.receive_frame() {
+                                Ok(frame) => {
+                                    if frame.opcode == agent_browser_net::WebSocketOpcode::Text {
+                                        let txt =
+                                            String::from_utf8_lossy(&frame.payload).into_owned();
+                                        if Self::rwg_host_ended_meeting(&txt) {
+                                            log("host ended meeting (evt=7939 reason=8)");
+                                            host_ended = true;
+                                            crate::zoom_media_pipe::host_ended_meeting();
+                                            break;
                                         }
-                                    }
-                                }
-                            }
-                            let nid_v = node_bg.load(std::sync::atomic::Ordering::Relaxed);
-                            if nid_v > 0 {
-                                let desired_video_on_opt = std::fs::read_to_string(format!("{fp_bg}-video-state.json"))
-                                    .ok()
-                                    .and_then(|s| {
-                                        if s.contains(r#""videoOn":true"#) {
-                                            Some(true)
-                                        } else if s.contains(r#""videoOn":false"#) {
-                                            Some(false)
-                                        } else {
-                                            None
+                                        if let Some(pos) = txt.find("\"e2eEncrypt\":") {
+                                            let value = txt[pos + 13..].trim_start();
+                                            e2e_encrypt = value.starts_with("true");
+                                            log(&format!("meeting e2e_encrypt={e2e_encrypt}"));
                                         }
-                                    });
-                                if let Some(desired_video_on) = desired_video_on_opt
-                                    && last_video_on != Some(desired_video_on)
-                                {
-                                    last_video_on = Some(desired_video_on);
-                                    let cam_cap_on = desired_video_on;
-                                    let vid_mute_on = !desired_video_on;
-                                    // Camera changes must not override the independent
-                                    // microphone/speech state, including mid-utterance.
-                                    let sq1 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":12307,"body":{{"id":{nid_v},"bOn":{cam_cap_on}}},"seq":{sq1}}}"#));
-                                    let sq2 = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                    let _ = ws_sender.send_text(&format!(r#"{{"evt":12297,"body":{{"id":{nid_v},"bOn":{vid_mute_on}}},"seq":{sq2}}}"#));
-                                    if desired_video_on {
-                                        use std::io::Write;
-                                        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{fp_bg}-raw-in.jsonl")) {
-                                            let _ = writeln!(f, r#"{{"evt":"SYNTH_VIDEO_SUB_GRANTED","id":{nid_v}}}"#);
-                                        }
-                                    }
-                                }
-                            }
-                            std::thread::sleep(std::time::Duration::from_millis(25));
-                        }
-                    });
-                }
-                let mut sent_launch_params = false;
-                let mut sent_meeting_token = false;
-                let mut sent_av_activate = false;
-                let mut sent_self_rename = false;
-                let mut last_spawned_sig = String::new();
-                let mut video_publisher_child: Option<std::process::Child> = None;
-                let mut my_node_id: u32 = 0;
-                let mut my_zoom_id = String::new();
-                let mut encrypt_key = String::new();
-                let mut gateway_key = String::new();
-                let mut video_ssrc: u32 = 0;
-                let mut audio_ssrc: u32 = 0;
-                let mut e2e_encrypt = false;
-                let mut audio_key_type = None;
-                let mut audio_encrypt_key = String::new();
-                let mut con_id = String::new();
-                let mut _media_sockets: Vec<agent_browser_net::LiveTcpWebSocket> = Vec::new();
-                let mut seq = 3u64;
-                let mut last_ping = std::time::Instant::now();
-                let mut host_ended = false;
-                let account_dn2 = Self::zoom_url_base64("Kamil Jopek");
-                while alive_shared.load(std::sync::atomic::Ordering::Relaxed) {
-                    if last_ping.elapsed() >= std::time::Duration::from_secs(5) {
-                        seq += 1;
-                        if ws.send_text(&format!(r#"{{"evt":0,"seq":{seq}}}"#)).is_err() {
-                            break;
-                        }
-
-                        last_ping = std::time::Instant::now();
-                    }
-                    match ws.receive_frame() {
-                        Ok(frame) => {
-                            if frame.opcode == agent_browser_net::WebSocketOpcode::Text {
-                                let txt = String::from_utf8_lossy(&frame.payload).into_owned();
-                                if Self::rwg_host_ended_meeting(&txt) {
-                                    log("host ended meeting (evt=7939 reason=8)");
-                                    host_ended = true;
-                                    crate::zoom_media_pipe::host_ended_meeting();
-                                    break;
-                                }
-                                if let Some(pos) = txt.find("\"e2eEncrypt\":") {
-                                    let value = txt[pos + 13..].trim_start();
-                                    e2e_encrypt = value.starts_with("true");
-                                    log(&format!("meeting e2e_encrypt={e2e_encrypt}"));
-                                }
-                                if Self::extract_json_u32_field(&txt, "evt") == Some(12039) {
-                                    audio_key_type =
-                                        Self::extract_json_u32_field(&txt, "additionalType");
-                                    audio_encrypt_key =
-                                        Self::extract_json_string_field(&txt, "encryptKey")
-                                            .unwrap_or_default();
-                                }
-                                if con_id.is_empty()
-                                    && let Some(cid) = Self::extract_json_string_field(&txt, "conID")
-                                {
-                                    con_id = cid;
-                                }
-                                if let Some(ek) = Self::extract_json_string_field(&txt, "encryptKey")
-                                    && !ek.is_empty()
-                                {
-                                    encrypt_key = ek;
-                                }
-                                if let Some(gk) = Self::extract_json_string_field(&txt, "gatewayKey")
-                                    && !gk.is_empty()
-                                {
-                                    gateway_key = gk;
-                                }
-                                if Self::extract_json_u32_field(&txt, "evt") == Some(12035)
-                                    && let Some(ssrc) = Self::extract_json_u32_field(&txt, "ssrc")
-                                    && ssrc > 0
-                                {
-                                    audio_ssrc = ssrc;
-                                    log(&format!("assigned audio_ssrc={audio_ssrc} for my_node_id={my_node_id}"));
-                                }
-                                if txt.contains(r#""evt":16131"#)
-                                    && let Some(ssrc) = Self::extract_json_u32_field(&txt, "ssrc")
-                                    && ssrc > 0
-                                {
-                                    let derived_nid = ssrc & !0x3FF;
-                                    if my_node_id == 0 && derived_nid >= 16_000_000 {
-                                        my_node_id = derived_nid;
-                                        video_ssrc = ssrc;
-                                        node_id_shared.store(my_node_id, std::sync::atomic::Ordering::Relaxed);
-                                        sent_av_activate = false;
-                                        sent_self_rename = false;
-                                        log(&format!("derived initial my_node_id={my_node_id} from video_ssrc={video_ssrc}"));
-                                    } else if my_node_id > 0 && derived_nid == my_node_id {
-                                        video_ssrc = ssrc;
-                                        log(&format!("confirmed self video_ssrc={video_ssrc} for my_node_id={my_node_id}"));
-                                    }
-                                }
-                                if !sent_launch_params && txt.contains("\"status\":\"READY\"") {
-                                    sent_launch_params = true;
-                                    let _zak_json = if zak.is_empty() { "null".to_owned() } else { format!("\"{}\"", zak) };
-                                    let launch_msg = format!(
-                                        r#"{{"evt":4301,"body":{{"dn2":"{}","mpwd":"{}","mid":"{}","auth":"{}","trackAuth":"{}","ts":"{}","tid":"{}","zak":{},"iak":null,"cred":null}},"seq":1}}"#,
-                                        dn2,
-                                        resolved_mpwd,
-                                        mid, auth, track_auth, ts, tid, "null"
-                                    );
-                                    let _ = ws.send_text(&launch_msg);
-                                }
-                                if !sent_meeting_token
-                                    && let Some(tok) = Self::extract_json_string_field(&txt, "meetingtoken")
-                                {
-                                    sent_meeting_token = true;
-                                    let _ = ws.send_text(&format!(r#"{{"evt":4097,"body":{{"meetingtoken":"{}"}},"seq":2}}"#, tok));
-                                    let _ = ws.send_text(r#"{"evt":0,"seq":3}"#);
-                                }
-                                if txt.contains(r#""evt":4098"#) {
-                                    if let Some(nid) = Self::extract_json_u32_field(&txt, "id").or_else(|| Self::extract_json_u32_field(&txt, "userId"))
-                                        && nid >= 16_000_000
-                                    {
-                                        my_node_id = nid;
-                                        node_id_shared.store(my_node_id, std::sync::atomic::Ordering::Relaxed);
-                                        log(&format!("evt 4098 my_node_id={my_node_id}"));
-                                    }
-                                }
-                                if txt.contains(r#""evt":7937"#) {
-                                    if let Some(dn2_pos) = txt.find(&dn2).or_else(|| txt.find(&account_dn2)) {
-                                        let tail = &txt[dn2_pos..];
-                                        if my_node_id == 0
-                                            && let Some(nid) = Self::extract_json_u32_field(tail, "id")
+                                        if Self::extract_json_u32_field(&txt, "evt") == Some(12039)
                                         {
-                                            my_node_id = nid;
-                                            log(&format!("discovered my_node_id={my_node_id}"));
+                                            audio_key_type = Self::extract_json_u32_field(
+                                                &txt,
+                                                "additionalType",
+                                            );
+                                            audio_encrypt_key =
+                                                Self::extract_json_string_field(&txt, "encryptKey")
+                                                    .unwrap_or_default();
                                         }
-                                        if my_zoom_id.is_empty()
-                                            && let Some(zid) = Self::extract_json_string_field(tail, "zoomID")
-                                            && !zid.is_empty()
+                                        if con_id.is_empty()
+                                            && let Some(cid) =
+                                                Self::extract_json_string_field(&txt, "conID")
                                         {
-                                            my_zoom_id = zid;
-                                            log(&format!("discovered my_zoom_id len={}", my_zoom_id.len()));
+                                            con_id = cid;
                                         }
-                                    }
-                                    if my_node_id == 0 {
-                                        let mut last_nid = 0u32;
-                                        let mut search_slice = txt.as_str();
-                                        while let Some(pos) = search_slice.find(r#""id":"#) {
-                                            let after = &search_slice[pos + 5..];
-                                            let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-                                            if let Ok(parsed_nid) = digits.parse::<u32>() && parsed_nid >= 16_000_000 {
-                                                last_nid = parsed_nid;
+                                        if let Some(ek) =
+                                            Self::extract_json_string_field(&txt, "encryptKey")
+                                            && !ek.is_empty()
+                                        {
+                                            encrypt_key = ek;
+                                        }
+                                        if let Some(gk) =
+                                            Self::extract_json_string_field(&txt, "gatewayKey")
+                                            && !gk.is_empty()
+                                        {
+                                            gateway_key = gk;
+                                        }
+                                        if Self::extract_json_u32_field(&txt, "evt") == Some(12035)
+                                            && let Some(ssrc) =
+                                                Self::extract_json_u32_field(&txt, "ssrc")
+                                            && ssrc > 0
+                                        {
+                                            audio_ssrc = ssrc;
+                                            log(&format!(
+                                                "assigned audio_ssrc={audio_ssrc} for my_node_id={my_node_id}"
+                                            ));
+                                        }
+                                        if txt.contains(r#""evt":16131"#)
+                                            && let Some(ssrc) =
+                                                Self::extract_json_u32_field(&txt, "ssrc")
+                                            && ssrc > 0
+                                        {
+                                            let derived_nid = ssrc & !0x3FF;
+                                            if my_node_id == 0 && derived_nid >= 16_000_000 {
+                                                my_node_id = derived_nid;
+                                                video_ssrc = ssrc;
+                                                node_id_shared.store(
+                                                    my_node_id,
+                                                    std::sync::atomic::Ordering::Relaxed,
+                                                );
+                                                sent_av_activate = false;
+                                                sent_self_rename = false;
+                                                log(&format!(
+                                                    "derived initial my_node_id={my_node_id} from video_ssrc={video_ssrc}"
+                                                ));
+                                            } else if my_node_id > 0 && derived_nid == my_node_id {
+                                                video_ssrc = ssrc;
+                                                log(&format!(
+                                                    "confirmed self video_ssrc={video_ssrc} for my_node_id={my_node_id}"
+                                                ));
                                             }
-                                            search_slice = after;
                                         }
-                                        if last_nid >= 16_000_000 {
-                                            my_node_id = last_nid;
-                                            log(&format!("fallback last my_node_id={my_node_id}"));
+                                        if !sent_launch_params
+                                            && txt.contains("\"status\":\"READY\"")
+                                        {
+                                            sent_launch_params = true;
+                                            let _zak_json = if zak.is_empty() {
+                                                "null".to_owned()
+                                            } else {
+                                                format!("\"{}\"", zak)
+                                            };
+                                            let launch_msg = format!(
+                                                r#"{{"evt":4301,"body":{{"dn2":"{}","mpwd":"{}","mid":"{}","auth":"{}","trackAuth":"{}","ts":"{}","tid":"{}","zak":{},"iak":null,"cred":null}},"seq":1}}"#,
+                                                dn2,
+                                                resolved_mpwd,
+                                                mid,
+                                                auth,
+                                                track_auth,
+                                                ts,
+                                                tid,
+                                                "null"
+                                            );
+                                            let _ = ws.send_text(&launch_msg);
                                         }
-                                    }
-                                    if my_node_id > 0 {
-                                        let id_needle = format!(r#""id":{my_node_id}"#);
-                                        if let Some(id_pos) = txt.find(&id_needle) {
-                                            let obj_start = txt[..id_pos].rfind('{').unwrap_or(0);
-                                            let obj_slice = &txt[obj_start..];
-                                            if my_zoom_id.is_empty()
-                                                && let Some(zid) = Self::extract_json_string_field(obj_slice, "zoomID")
-                                                && !zid.is_empty()
+                                        if !sent_meeting_token
+                                            && let Some(tok) = Self::extract_json_string_field(
+                                                &txt,
+                                                "meetingtoken",
+                                            )
+                                        {
+                                            sent_meeting_token = true;
+                                            let _ = ws.send_text(&format!(r#"{{"evt":4097,"body":{{"meetingtoken":"{}"}},"seq":2}}"#, tok));
+                                            let _ = ws.send_text(r#"{"evt":0,"seq":3}"#);
+                                        }
+                                        if txt.contains(r#""evt":4098"#) {
+                                            if let Some(nid) =
+                                                Self::extract_json_u32_field(&txt, "id").or_else(
+                                                    || Self::extract_json_u32_field(&txt, "userId"),
+                                                )
+                                                && nid >= 16_000_000
                                             {
-                                                my_zoom_id = zid;
-                                                log(&format!("id_pos my_zoom_id len={}", my_zoom_id.len()));
+                                                my_node_id = nid;
+                                                node_id_shared.store(
+                                                    my_node_id,
+                                                    std::sync::atomic::Ordering::Relaxed,
+                                                );
+                                                log(&format!("evt 4098 my_node_id={my_node_id}"));
                                             }
-                                            if let Some(cur_dn2) = Self::extract_json_string_field(obj_slice, "dn2")
-                                                && !cur_dn2.is_empty()
-                                                && cur_dn2.trim_end_matches('=') != dn2.trim_end_matches('=')
+                                        }
+                                        if txt.contains(r#""evt":7937"#) {
+                                            if let Some(dn2_pos) =
+                                                txt.find(&dn2).or_else(|| txt.find(&account_dn2))
                                             {
-                                                seq += 1;
-                                                let _ = ws.send_text(&format!(
+                                                let tail = &txt[dn2_pos..];
+                                                if my_node_id == 0
+                                                    && let Some(nid) =
+                                                        Self::extract_json_u32_field(tail, "id")
+                                                {
+                                                    my_node_id = nid;
+                                                    log(&format!(
+                                                        "discovered my_node_id={my_node_id}"
+                                                    ));
+                                                }
+                                                if my_zoom_id.is_empty()
+                                                    && let Some(zid) =
+                                                        Self::extract_json_string_field(
+                                                            tail, "zoomID",
+                                                        )
+                                                    && !zid.is_empty()
+                                                {
+                                                    my_zoom_id = zid;
+                                                    log(&format!(
+                                                        "discovered my_zoom_id len={}",
+                                                        my_zoom_id.len()
+                                                    ));
+                                                }
+                                            }
+                                            if my_node_id == 0 {
+                                                let mut last_nid = 0u32;
+                                                let mut search_slice = txt.as_str();
+                                                while let Some(pos) = search_slice.find(r#""id":"#)
+                                                {
+                                                    let after = &search_slice[pos + 5..];
+                                                    let digits: String = after
+                                                        .chars()
+                                                        .take_while(|c| c.is_ascii_digit())
+                                                        .collect();
+                                                    if let Ok(parsed_nid) = digits.parse::<u32>()
+                                                        && parsed_nid >= 16_000_000
+                                                    {
+                                                        last_nid = parsed_nid;
+                                                    }
+                                                    search_slice = after;
+                                                }
+                                                if last_nid >= 16_000_000 {
+                                                    my_node_id = last_nid;
+                                                    log(&format!(
+                                                        "fallback last my_node_id={my_node_id}"
+                                                    ));
+                                                }
+                                            }
+                                            if my_node_id > 0 {
+                                                let id_needle = format!(r#""id":{my_node_id}"#);
+                                                if let Some(id_pos) = txt.find(&id_needle) {
+                                                    let obj_start =
+                                                        txt[..id_pos].rfind('{').unwrap_or(0);
+                                                    let obj_slice = &txt[obj_start..];
+                                                    if my_zoom_id.is_empty()
+                                                        && let Some(zid) =
+                                                            Self::extract_json_string_field(
+                                                                obj_slice, "zoomID",
+                                                            )
+                                                        && !zid.is_empty()
+                                                    {
+                                                        my_zoom_id = zid;
+                                                        log(&format!(
+                                                            "id_pos my_zoom_id len={}",
+                                                            my_zoom_id.len()
+                                                        ));
+                                                    }
+                                                    if let Some(cur_dn2) =
+                                                        Self::extract_json_string_field(
+                                                            obj_slice, "dn2",
+                                                        )
+                                                        && !cur_dn2.is_empty()
+                                                        && cur_dn2.trim_end_matches('=')
+                                                            != dn2.trim_end_matches('=')
+                                                    {
+                                                        seq += 1;
+                                                        let _ = ws.send_text(&format!(
                                                     r#"{{"evt":4109,"body":{{"id":{my_node_id},"dn2":"{}","olddn2":"{}"}},"seq":{seq}}}"#,
                                                     dn2.trim_end_matches('='), cur_dn2.trim_end_matches('=')
                                                 ));
-                                                sent_self_rename = true;
-                                                log(&format!("renamed self via evt:4109 id={my_node_id} from {cur_dn2} to {dn2}"));
+                                                        sent_self_rename = true;
+                                                        log(&format!(
+                                                            "renamed self via evt:4109 id={my_node_id} from {cur_dn2} to {dn2}"
+                                                        ));
+                                                    }
+                                                }
                                             }
                                         }
-                                    }
-                                }
-                                let desired_video_on = std::fs::read_to_string(format!("{file_prefix}-video-state.json"))
-                                    .map(|s| s.contains(r#""videoOn":true"#))
-                                    .unwrap_or(false);
-                                if !sent_av_activate && my_node_id > 0 && (txt.contains(r#""confStatus":5"#) || txt.contains(r#""evt":7937"#)) {
-                                    if !sent_av_activate && !con_id.is_empty() {
-                                        for mpath in [
-                                            format!("wss://{rwg_host}/wc/media/{}?type=x&cid={}", route.meeting_number, Self::url_encode_component(&con_id)),
-                                        ] {
-                                            if let Ok(mws) = agent_browser_net::LiveTcpWebSocket::connect_with_headers(&mpath, &ws_extra) {
+                                        let desired_video_on = std::fs::read_to_string(format!(
+                                            "{file_prefix}-video-state.json"
+                                        ))
+                                        .map(|s| s.contains(r#""videoOn":true"#))
+                                        .unwrap_or(false);
+                                        if !sent_av_activate
+                                            && my_node_id > 0
+                                            && (txt.contains(r#""confStatus":5"#)
+                                                || txt.contains(r#""evt":7937"#))
+                                        {
+                                            if !sent_av_activate && !con_id.is_empty() {
+                                                for mpath in [format!(
+                                                    "wss://{rwg_host}/wc/media/{}?type=x&cid={}",
+                                                    route.meeting_number,
+                                                    Self::url_encode_component(&con_id)
+                                                )] {
+                                                    if let Ok(mws) = agent_browser_net::LiveTcpWebSocket::connect_with_headers(&mpath, &ws_extra) {
                                                 log(&format!("connected media ws: {mpath}"));
                                                 _media_sockets.push(mws);
                                             }
-                                        }
-                                    }
-                                    sent_av_activate = true;
-                                    node_id_shared.store(my_node_id, std::sync::atomic::Ordering::Relaxed);
-                                    let init_mute = true;
-                                    seq += 1;
-                                    let _ = ws.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{init_mute}}},"seq":{seq}}}"#));
-                                    seq += 1;
-                                    let _ = ws.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{init_mute},"id":{my_node_id}}},"seq":{seq}}}"#));
-                                    if !sent_self_rename {
-                                        seq += 1;
-                                        let _ = ws.send_text(&format!(
+                                                }
+                                            }
+                                            sent_av_activate = true;
+                                            node_id_shared.store(
+                                                my_node_id,
+                                                std::sync::atomic::Ordering::Relaxed,
+                                            );
+                                            let init_mute = true;
+                                            seq += 1;
+                                            let _ = ws.send_text(&format!(r#"{{"evt":8203,"body":{{"bOn":true,"mute":{init_mute}}},"seq":{seq}}}"#));
+                                            seq += 1;
+                                            let _ = ws.send_text(&format!(r#"{{"evt":8193,"body":{{"bMute":{init_mute},"id":{my_node_id}}},"seq":{seq}}}"#));
+                                            if !sent_self_rename {
+                                                seq += 1;
+                                                let _ = ws.send_text(&format!(
                                             r#"{{"evt":4109,"body":{{"id":{my_node_id},"dn2":"{}","olddn2":"{}"}},"seq":{seq}}}"#,
                                             dn2.trim_end_matches('='), account_dn2.trim_end_matches('=')
                                         ));
-                                        sent_self_rename = true;
-                                        log(&format!("proactive self-rename evt:4109 id={my_node_id} dn2={dn2}"));
-                                    }
-                                    let cam_cap_on = desired_video_on;
-                                    let vid_mute_on = !desired_video_on;
-                                    seq += 1;
-                                    let _ = ws.send_text(&format!(r#"{{"evt":12307,"body":{{"id":{my_node_id},"bOn":{cam_cap_on}}},"seq":{seq}}}"#));
-                                    seq += 1;
-                                    let _ = ws.send_text(&format!(r#"{{"evt":12297,"body":{{"id":{my_node_id},"bOn":{vid_mute_on}}},"seq":{seq}}}"#));
-                                    log(&format!("activated voip+video(desired_video_on={desired_video_on}) for node_id={my_node_id}"));
-                                }
-                                if my_node_id > 0
-                                    && audio_ssrc > 0
-                                    && audio_key_type.is_some()
-                                    && !audio_encrypt_key.is_empty()
-                                    && !con_id.is_empty()
-                                    && !encrypt_key.is_empty()
-                                    && !my_zoom_id.is_empty()
-                                {
-                                    let ssrc_to_use = if video_ssrc > 0 { video_ssrc } else { my_node_id + 2 };
-                                    let sig = format!("{my_node_id}:{my_zoom_id}");
-                                    let child_exit_status = video_publisher_child
-                                        .as_mut()
-                                        .and_then(|c| c.try_wait().ok().flatten());
-                                    if let Some(st) = child_exit_status {
-                                        log(&format!("zoom-video-publisher exited with status={st:?}"));
-                                    }
-                                    let child_exited = child_exit_status.is_some();
-                                    if sig != last_spawned_sig || child_exited {
-                                        if let Some(mut prev) = video_publisher_child.take() {
-                                            let _ = prev.kill();
-                                            let _ = prev.wait();
-                                        }
-                                        let v_ws_url = format!(
-                                            "wss://{rwg_host}/wc/media/{}?type=v&cid={}&mode=2",
-                                            route.meeting_number,
-                                            Self::url_encode_component(&con_id)
-                                        );
-                                        if let Ok(mut child) = std::process::Command::new("bun")
-                                            .args([
-                                                crate::zoom_media_ipc::publisher_script().to_str().expect("UTF-8 publisher path"),
-                                                "--ws-url", &v_ws_url,
-                                                "--node-id", &my_node_id.to_string(),
-                                                "--ssrc", &ssrc_to_use.to_string(),
-                                                "--audio-ssrc", &audio_ssrc.to_string(),
-                                                "--audio-key-type", &audio_key_type.unwrap().to_string(),
-                                                "--audio-encrypt-key", &audio_encrypt_key,
-                                                "--e2e-encrypt", if e2e_encrypt { "true" } else { "false" },
-                                                "--meeting-number", &route.meeting_number,
-                                                "--zoom-id", &my_zoom_id,
-                                                "--encrypt-key", &encrypt_key,
-                                                "--gateway-key", &gateway_key,
-                                                "--file-prefix", &file_prefix,
-                                                "--speech-protocol", "pipe-v1",
-                                                "--parent-pid", &std::process::id().to_string(),
-                                                "--primary", "true",
-                                                "--camera-frame", &camera_frame_source(),
-                                            ])
-                                            .stdin(std::process::Stdio::piped())
-                                            .stdout(std::process::Stdio::piped())
-                                            .stderr(std::process::Stdio::null())
-                                            .spawn()
-                                        {
-                                            if crate::zoom_media_pipe::attach(&mut child).is_err() {
-                                                let _ = child.kill(); let _ = child.wait();
-                                                log("Zoom media pipes could not be attached");
-                                                continue;
+                                                sent_self_rename = true;
+                                                log(&format!(
+                                                    "proactive self-rename evt:4109 id={my_node_id} dn2={dn2}"
+                                                ));
                                             }
+                                            let cam_cap_on = desired_video_on;
+                                            let vid_mute_on = !desired_video_on;
+                                            seq += 1;
+                                            let _ = ws.send_text(&format!(r#"{{"evt":12307,"body":{{"id":{my_node_id},"bOn":{cam_cap_on}}},"seq":{seq}}}"#));
+                                            seq += 1;
+                                            let _ = ws.send_text(&format!(r#"{{"evt":12297,"body":{{"id":{my_node_id},"bOn":{vid_mute_on}}},"seq":{seq}}}"#));
                                             log(&format!(
-                                                "spawned zoom-video-publisher pid={} ssrc={ssrc_to_use} zoom_id_len={} kk_len={}",
-                                                child.id(),
-                                                my_zoom_id.len(),
-                                                encrypt_key.len()
+                                                "activated voip+video(desired_video_on={desired_video_on}) for node_id={my_node_id}"
                                             ));
-                                            video_publisher_child = Some(child);
-                                            last_spawned_sig = sig;
                                         }
+                                        if my_node_id > 0
+                                            && audio_ssrc > 0
+                                            && audio_key_type.is_some()
+                                            && !audio_encrypt_key.is_empty()
+                                            && !con_id.is_empty()
+                                            && !encrypt_key.is_empty()
+                                            && !my_zoom_id.is_empty()
+                                        {
+                                            let ssrc_to_use = if video_ssrc > 0 {
+                                                video_ssrc
+                                            } else {
+                                                my_node_id + 2
+                                            };
+                                            let sig = format!("{my_node_id}:{my_zoom_id}");
+                                            let child_exit_status = video_publisher_child
+                                                .as_mut()
+                                                .and_then(|c| c.try_wait().ok().flatten());
+                                            if let Some(st) = child_exit_status {
+                                                log(&format!(
+                                                    "zoom-video-publisher exited with status={st:?}"
+                                                ));
+                                            }
+                                            let child_exited = child_exit_status.is_some();
+                                            if sig != last_spawned_sig || child_exited {
+                                                if let Some(mut prev) = video_publisher_child.take()
+                                                {
+                                                    let _ = prev.kill();
+                                                    let _ = prev.wait();
+                                                }
+                                                let v_ws_url = format!(
+                                                    "wss://{rwg_host}/wc/media/{}?type=v&cid={}&mode=2",
+                                                    route.meeting_number,
+                                                    Self::url_encode_component(&con_id)
+                                                );
+                                                if let Ok(mut child) = std::process::Command::new(
+                                                    "bun",
+                                                )
+                                                .args([
+                                                    crate::zoom_media_ipc::publisher_script()
+                                                        .to_str()
+                                                        .expect("UTF-8 publisher path"),
+                                                    "--ws-url",
+                                                    &v_ws_url,
+                                                    "--node-id",
+                                                    &my_node_id.to_string(),
+                                                    "--ssrc",
+                                                    &ssrc_to_use.to_string(),
+                                                    "--audio-ssrc",
+                                                    &audio_ssrc.to_string(),
+                                                    "--audio-key-type",
+                                                    &audio_key_type.unwrap().to_string(),
+                                                    "--audio-encrypt-key",
+                                                    &audio_encrypt_key,
+                                                    "--e2e-encrypt",
+                                                    if e2e_encrypt { "true" } else { "false" },
+                                                    "--meeting-number",
+                                                    &route.meeting_number,
+                                                    "--zoom-id",
+                                                    &my_zoom_id,
+                                                    "--encrypt-key",
+                                                    &encrypt_key,
+                                                    "--gateway-key",
+                                                    &gateway_key,
+                                                    "--file-prefix",
+                                                    &file_prefix,
+                                                    "--speech-protocol",
+                                                    "pipe-v1",
+                                                    "--parent-pid",
+                                                    &std::process::id().to_string(),
+                                                    "--primary",
+                                                    "true",
+                                                    "--camera-frame",
+                                                    &camera_frame_source(),
+                                                ])
+                                                .stdin(std::process::Stdio::piped())
+                                                .stdout(std::process::Stdio::piped())
+                                                .stderr(std::process::Stdio::null())
+                                                .spawn()
+                                                {
+                                                    if crate::zoom_media_pipe::attach(&mut child)
+                                                        .is_err()
+                                                    {
+                                                        let _ = child.kill();
+                                                        let _ = child.wait();
+                                                        log(
+                                                            "Zoom media pipes could not be attached",
+                                                        );
+                                                        continue;
+                                                    }
+                                                    log(&format!(
+                                                        "spawned zoom-video-publisher pid={} ssrc={ssrc_to_use} zoom_id_len={} kk_len={}",
+                                                        child.id(),
+                                                        my_zoom_id.len(),
+                                                        encrypt_key.len()
+                                                    ));
+                                                    video_publisher_child = Some(child);
+                                                    last_spawned_sig = sig;
+                                                }
+                                            }
+                                        }
+                                        if Self::extract_json_u32_field(&txt, "evt") == Some(16129)
+                                        {
+                                            use std::io::Write;
+                                            if let Ok(mut file) = std::fs::OpenOptions::new()
+                                                .create(true)
+                                                .append(true)
+                                                .open(format!("{file_prefix}-video-state.jsonl"))
+                                            {
+                                                let _ = writeln!(file, "{txt}");
+                                            }
+                                        }
+                                        if txt.contains(r#""evt":7937"#)
+                                            || txt.contains(r#""evt":7949"#)
+                                            || txt.contains(r#""evt":7950"#)
+                                        {
+                                            use std::io::Write;
+                                            if let Ok(mut f) = std::fs::OpenOptions::new()
+                                                .create(true)
+                                                .append(true)
+                                                .open(format!("{file_prefix}-roster.jsonl"))
+                                            {
+                                                let _ = writeln!(f, "{txt}");
+                                            }
+                                        }
+                                        if txt.contains(r#""evt":7944"#) {
+                                            use std::io::Write;
+                                            log(&format!(
+                                                "rwg chat 7944: {}",
+                                                &txt[..txt.len().min(320)]
+                                            ));
+                                            if let Ok(mut f) = std::fs::OpenOptions::new()
+                                                .create(true)
+                                                .append(true)
+                                                .open(format!("{file_prefix}-raw-in.jsonl"))
+                                            {
+                                                let _ = writeln!(f, "{txt}");
+                                            }
+                                        }
+                                        if txt.contains(r#""evt":7937"#)
+                                            || txt.contains(r#""confStatus""#)
+                                            || txt.contains(r#""evt":4110"#)
+                                            || txt.contains(r#""evt":4136"#)
+                                            || txt.contains(r#""evt":1229"#)
+                                            || txt.contains(r#""evt":161"#)
+                                        {
+                                            log(&format!(
+                                                "rwg event: {}",
+                                                &txt[..txt.len().min(220)]
+                                            ));
+                                        }
+                                    } else if frame.opcode
+                                        == agent_browser_net::WebSocketOpcode::Close
+                                    {
+                                        log("rwg close frame");
+                                        break;
                                     }
                                 }
-                                if txt.contains(r#""evt":7937"#) || txt.contains(r#""evt":7949"#) || txt.contains(r#""evt":7950"#) {
-                                    use std::io::Write;
-                                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{file_prefix}-roster.jsonl")) {
-                                        let _ = writeln!(f, "{txt}");
-                                    }
+                                Err(err) => {
+                                    log(&format!("rwg recv err: {err}"));
+                                    break;
                                 }
-                                if txt.contains(r#""evt":7944"#) {
-                                    use std::io::Write;
-                                    log(&format!("rwg chat 7944: {}", &txt[..txt.len().min(320)]));
-                                    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(format!("{file_prefix}-raw-in.jsonl")) {
-                                        let _ = writeln!(f, "{txt}");
-                                    }
-                                }
-                                if txt.contains(r#""evt":7937"#) || txt.contains(r#""confStatus""#) || txt.contains(r#""evt":4110"#) || txt.contains(r#""evt":4136"#) || txt.contains(r#""evt":1229"#) || txt.contains(r#""evt":161"#) {
-                                    log(&format!("rwg event: {}", &txt[..txt.len().min(220)]));
-                                }
-                            } else if frame.opcode == agent_browser_net::WebSocketOpcode::Close {
-                                log("rwg close frame");
-                                break;
                             }
                         }
-                        Err(err) => {
-                            log(&format!("rwg recv err: {err}"));
-                            break;
+                        if !host_ended && alive_shared.load(std::sync::atomic::Ordering::Relaxed) {
+                            // A peer/socket failure is different from a requested
+                            // departure. Publish it before terminating media so capture
+                            // retains the cause instead of timing out as a stall.
+                            crate::zoom_media_pipe::signaling_disconnected();
+                        }
+                        alive_shared.store(false, std::sync::atomic::Ordering::Relaxed);
+                        if let Some(mut child) = video_publisher_child {
+                            if host_ended {
+                                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                                while std::time::Instant::now() < deadline {
+                                    if child.try_wait().ok().flatten().is_some() { break; }
+                                    std::thread::sleep(std::time::Duration::from_millis(10));
+                                }
+                            }
+                            let _ = child.kill();
+                            let _ = child.wait();
                         }
                     }
                 }
-                if !host_ended && alive_shared.load(std::sync::atomic::Ordering::Relaxed) {
-                    // A peer/socket failure is different from a requested
-                    // departure. Publish it before terminating media so capture
-                    // retains the cause instead of timing out as a stall.
-                    crate::zoom_media_pipe::signaling_disconnected();
-                }
-                alive_shared.store(false, std::sync::atomic::Ordering::Relaxed);
-                if let Some(mut child) = video_publisher_child {
-                    if host_ended {
-                        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-                        while std::time::Instant::now() < deadline {
-                            if child.try_wait().ok().flatten().is_some() { break; }
-                            std::thread::sleep(std::time::Duration::from_millis(10));
-                        }
-                    }
-                    let _ = child.kill();
-                    let _ = child.wait();
-                }
-                }
+                SPAWNED.store(false, std::sync::atomic::Ordering::SeqCst);
             }
-            SPAWNED.store(false, std::sync::atomic::Ordering::SeqCst);
-          }
         });
     }
 
@@ -68121,7 +68613,8 @@ impl LiveWssWasmZoomMeetingEngine {
                         ws_url.push_str(&format!("&mpwd={}", Self::url_encode_component(pwd)));
                     }
                     wss_media_url = format!("wss://{rwg_host}/webclient/{}", route.meeting_number);
-                    let mut ws_extra = vec![("Origin".to_owned(), "https://app.zoom.us".to_owned())];
+                    let mut ws_extra =
+                        vec![("Origin".to_owned(), "https://app.zoom.us".to_owned())];
                     let cookie_str = Self::format_cookie_header(&guest_cookies);
                     if !cookie_str.is_empty() {
                         ws_extra.push(("Cookie".to_owned(), cookie_str));
@@ -68181,7 +68674,11 @@ impl LiveWssWasmZoomMeetingEngine {
                                             && txt.contains("\"status\":\"READY\"")
                                         {
                                             sent_launch_params = true;
-                                            let zak_json = if zak.is_empty() { "null".to_owned() } else { format!("\"{}\"", zak) };
+                                            let zak_json = if zak.is_empty() {
+                                                "null".to_owned()
+                                            } else {
+                                                format!("\"{}\"", zak)
+                                            };
                                             let launch_msg = format!(
                                                 r#"{{"evt":4301,"body":{{"dn2":"{}","mpwd":"{}","mid":"{}","auth":"{}","trackAuth":"{}","ts":"{}","tid":"{}","zak":{},"iak":null,"cred":null}},"seq":1}}"#,
                                                 dn2,

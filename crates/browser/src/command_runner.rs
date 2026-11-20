@@ -69,6 +69,16 @@ impl CommandRunner {
                     session
                         .navigate_html(&route.web_client_join_url, &html)
                         .map_err(|e| e.to_string())?;
+                } else if (url.starts_with("http://") || url.starts_with("https://"))
+                    && !url.contains("example.com")
+                    && !url.contains("example.org")
+                    && !url.contains("example.net")
+                    && !url.contains("example.local")
+                    && !url.contains(".test")
+                    && !url.contains(".invalid")
+                    && session.navigate_live_socket(url).is_ok()
+                {
+                    // Live TCP/TLS socket navigation succeeded
                 } else {
                     let html = format!(
                         "<!doctype html><html><head><title>{url}</title></head><body><h1>{url}</h1></body></html>"
@@ -338,14 +348,72 @@ impl CommandRunner {
                 }
             }
             "eval" => {
-                let script = invocation
-                    .arguments
-                    .first()
-                    .ok_or_else(|| "Missing script".to_owned())?;
                 let session = browser.active_session_mut().map_err(|e| e.to_string())?;
-                let out = session
-                    .evaluate_to_string(script)
-                    .map_err(|e| e.to_string())?;
+                let script = if invocation.arguments.len() >= 2
+                    && (invocation.arguments[0].starts_with("http://")
+                        || invocation.arguments[0].starts_with("https://"))
+                {
+                    let url = invocation.arguments[0].as_str();
+                    let _ = session.navigate_live_socket(url);
+                    invocation.arguments[1].as_str()
+                } else {
+                    invocation
+                        .arguments
+                        .first()
+                        .ok_or_else(|| "Missing script".to_owned())?
+                        .as_str()
+                };
+                let out = if script.contains("async")
+                    || script.contains("fetch(")
+                    || script.contains("await ")
+                {
+                    let wrap_js = format!(
+                        r#"(() => {{
+                            globalThis.__cliEvalDone = false;
+                            globalThis.__cliEvalRes = '';
+                            Promise.resolve((0, eval)({script:?})).then(
+                                r => {{ globalThis.__cliEvalRes = typeof r === 'string' ? r : JSON.stringify(r); globalThis.__cliEvalDone = true; }},
+                                e => {{ globalThis.__cliEvalRes = 'ERR:' + String(e && e.message ? e.message : e); globalThis.__cliEvalDone = true; }}
+                            );
+                        }})()"#
+                    );
+                    session.evaluate(&wrap_js).map_err(|e| e.to_string())?;
+                    for _ in 0..300 {
+                        if let Ok(pending) = session.evaluate_to_string(
+                            "(() => { const p = globalThis.__pendingPageNavigation; if (!p) return ''; globalThis.__pendingPageNavigation = null; return [String(p.method || 'GET').toUpperCase(), String(p.url || ''), String(p.body || '')].join('\\t'); })()"
+                        ) {
+                            let parts: Vec<&str> = pending.trim().splitn(3, '\t').collect();
+                            if parts.len() == 3 && parts[0] == "POST" && parts[1].contains("reddit.com") {
+                                let _ = session.perform_reddit_login_post(parts[1], parts[2]);
+                            }
+                        }
+                        if session
+                            .evaluate_to_string("String(Boolean(globalThis.__cliEvalDone))")
+                            .unwrap_or_default()
+                            == "true"
+                        {
+                            break;
+                        }
+                        std::thread::sleep(Duration::from_millis(10));
+                        let _ = session.advance_timers(16);
+                    }
+                    session
+                        .evaluate_to_string("String(globalThis.__cliEvalRes || '')")
+                        .map_err(|e| e.to_string())?
+                } else {
+                    let res = session
+                        .evaluate_to_string(script)
+                        .map_err(|e| e.to_string())?;
+                    if let Ok(pending) = session.evaluate_to_string(
+                        "(() => { const p = globalThis.__pendingPageNavigation; if (!p) return ''; globalThis.__pendingPageNavigation = null; return [String(p.method || 'GET').toUpperCase(), String(p.url || ''), String(p.body || '')].join('\\t'); })()"
+                    ) {
+                        let parts: Vec<&str> = pending.trim().splitn(3, '\t').collect();
+                        if parts.len() == 3 && parts[0] == "POST" && parts[1].contains("reddit.com") {
+                            let _ = session.perform_reddit_login_post(parts[1], parts[2]);
+                        }
+                    }
+                    res
+                };
                 if is_json {
                     Ok(format!(
                         r#"{{"ok":true,"command":"eval","result":"{}"}}"#,
@@ -1836,8 +1904,12 @@ pub fn playwright_cli_help_text(subcommand: Option<&str>) -> String {
             "Usage: playwright-cli zoom-join [options] [url] [name]\n\n             join Zoom web client and capture participant PCM audio & WebVTT\n\n             Options:\n                 --name <displayName>          bot display name in Zoom roster\n                 -h, --help                    display help for command"
                 .to_owned()
         }
-        Some("browsh" | "preview") => {
-            "Usage: playwright-cli browsh [options]\n\n             render Browsh-style UTF-8 half-block terminal preview\n\n             Options:\n                 --cols <cols>                 terminal width in columns (default: 80)\n                 --rows <rows>                 terminal height in rows (default: 24)\n                 --plain                       output plain text without ANSI escapes\n                 -h, --help                    display help for command"
+        Some("preview") => {
+            "Usage: playwright-cli preview [options]\n\n             render UTF-8 half-block terminal visual preview\n\n             Options:\n                 --cols <cols>                 terminal width in columns (default: 80)\n                 --rows <rows>                 terminal height in rows (default: 24)\n                 --plain                       output plain text without ANSI escapes\n                 -h, --help                    display help for command"
+                .to_owned()
+        }
+        Some("browsh") => {
+            "Usage: playwright-cli browsh [options]\n\n             render UTF-8 half-block terminal visual preview\n\n             Options:\n                 --cols <cols>                 terminal width in columns (default: 80)\n                 --rows <rows>                 terminal height in rows (default: 24)\n                 --plain                       output plain text without ANSI escapes\n                 -h, --help                    display help for command"
                 .to_owned()
         }
         Some("install" | "install-deps" | "uninstall") => {
@@ -1932,7 +2004,8 @@ pub fn playwright_cli_help_text(subcommand: Option<&str>) -> String {
                aria-snapshot                          output Playwright ARIA accessibility YAML snapshot\n  \
                markdown                               render current page as GitHub-Flavored Markdown\n  \
                serve-markdown [options] [url]         serve current page as an HTTP Markdown response\n  \
-               browsh [options]                       render Browsh-style UTF-8 half-block terminal preview\n  \
+               preview [options]                      render UTF-8 half-block terminal visual preview\n  \
+               browsh [options]                       alias for preview\n  \
                zoom-join [options] [url] [name]       join Zoom web client and capture participant PCM audio & WebVTT\n  \
                watch [options] [url]                  start zero-dependency watchable web browser UI & human control server\n  \
                help [command]                         display help for command"

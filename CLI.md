@@ -27,6 +27,30 @@ When unsupported CSS prevents pointer clicks, explicit keyboard activation can
 still navigate a focusable link: `press Enter --target=e123` using its snapshot
 reference. This respects focus restrictions; it does not validate pointer geometry.
 
+## Native Zoom media preset
+
+Set this in the environment that starts the native Zoom notetaker:
+
+```sh
+export AGENT_BROWSER_ZOOM_PRESET=low-memory
+```
+
+Audio, participant tracks, roster and chat start immediately. Turning on your
+camera loads the encoder. A remote camera that is on or whose state is unknown
+loads the gallery decoder. Both share one video network worker. Once started,
+each codec stays loaded until the meeting ends. The workers use smaller
+JavaScript heaps and share read-only codec bytes.
+
+With all cameras off, the publisher used a median of 146 MiB with the preset
+versus 267 MiB with eager startup (six offline launches each, real codecs).
+With only the local camera or only the gallery active, the preset used 207
+and 208 MiB respectively. These figures cover the media publisher; live video
+traffic and other browser processes can raise total meeting memory.
+
+Unset the variable for eager startup. Selecting a preset needs no rebuild;
+after changing the bundled publisher, rebuild the binary with
+`cargo build --release --locked -p agent-browser --bin agent-browser`.
+
 ## Streamed content extraction
 
 For large React-streamed HTML, use an explicit inert extraction strategy:

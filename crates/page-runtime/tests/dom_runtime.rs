@@ -574,6 +574,73 @@ fn preserves_canonical_node_identity_expandos_and_window_metadata() {
 }
 
 #[test]
+fn html_collections_follow_membership_names_and_iterator_position() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<!doctype html><form id=old></form><section><b name=first class=x></b><b id=first class=x></b></section>",
+        "https://example.test/", None,
+    ).unwrap();
+    eval(&mut page, r#"
+        const root = document.querySelector('section');
+        const all = root.getElementsByTagName('B'), cls = root.getElementsByClassName('x');
+        const kids = root.children, snapshot = root.querySelectorAll('b');
+        const [a,b] = kids;
+        if (kids !== root.children || !(all instanceof HTMLCollection) ||
+            Object.prototype.toString.call(kids) !== '[object HTMLCollection]' || Array.isArray(cls))
+            throw Error('collection interface');
+        if (all.item(-1) !== null || all.item(2**32+1) !== b || kids.item(2) !== null ||
+            all.first !== a || all.namedItem('') !== null || cls.namedItem('first') !== a)
+            throw Error('lookup');
+        if (Object.keys(kids).join() !== '0,1' || !Object.hasOwn(kids,'first') ||
+            Object.getOwnPropertyDescriptor(kids,'first').enumerable || Reflect.deleteProperty(kids,'first') ||
+            Reflect.set(kids,'0',b) || Reflect.defineProperty(kids,'5',{value:1}))
+            throw Error('legacy properties');
+        const key = {toString() { b.id = 'converted'; return 'converted'; }};
+        if (kids.namedItem(key) !== b) throw Error('lookup before conversion');
+        b.id = 'first';
+        for (const method of ['item', 'namedItem']) {
+            let converted = false;
+            try {
+                kids[method].call({}, {[Symbol.toPrimitive]() { converted = true; return 0; }});
+                throw Error('invalid receiver accepted');
+            } catch (err) {
+                if (!(err instanceof TypeError) || converted) throw Error('receiver check after conversion');
+            }
+        }
+        const iter = all[Symbol.iterator]();
+        if (iter.next().value !== a) throw Error('first item');
+        const c = a.cloneNode(true);
+        root.append(c);
+        a.remove();
+        if (iter.next().value !== c || !iter.next().done || kids[0] !== b || kids.first !== b || snapshot[0] !== a)
+            throw Error('mutation in iteration');
+        b.id = 'item'; c.removeAttribute('name'); b.className = 'other';
+        if (typeof kids.item !== 'function' || kids.namedItem('item') !== b ||
+            kids.first !== undefined || cls.length !== 1 || cls[0] !== c)
+            throw Error('renamed member');
+        b.remove(); c.remove();
+        if (Reflect.ownKeys(kids).length !== 0 || all.length !== 0 || kids[0] !== undefined)
+            throw Error('removal');
+        const ns = root.getElementsByTagNameNS('urn:test','local');
+        const foreign = document.createElementNS('urn:test','a:local');
+        foreign.setAttribute('name','foreignName'); foreign.setAttribute('id','foreignId');
+        root.append(foreign);
+        if (ns.length !== 1 || ns[0] !== foreign || kids.foreignName || kids.foreignId !== foreign)
+            throw Error('namespaced lookup');
+        const forms = document.forms;
+        const f = forms.old;
+        f.id = 'new'; f.remove();
+        if (forms.length || forms.old) throw Error('form removal');
+        document.body.append(f);
+        if (forms !== document.forms || forms.new !== f) throw Error('form insertion');
+        const links = document.links, link = document.createElement('a');
+        root.append(link); link.href='/';
+        if (links[0] !== link) throw Error('link added');
+        link.removeAttribute('href'); if (links.length) throw Error('link removed');
+    "#).unwrap();
+}
+
+#[test]
 fn synchronizes_js_dom_mutations_classlist_dataset_and_fragments_with_rust_tree() {
     let mut page = PageRuntime::from_html(
         default_limits(),
@@ -2027,6 +2094,46 @@ fn supports_mutation_observer_microtasks_and_range_selection_apis() {
 }
 
 #[test]
+fn editing_commands_replace_the_focused_selection_and_fire_input_once() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<textarea>abc</textarea><input readonly value=abc>",
+        "https://example.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(r#"
+        const t = document.querySelector('textarea');
+        const i = document.querySelector('input');
+        const run = (name, arg) => document.execCommand(name, false, arg);
+        const events = [];
+        t.onbeforeinput = () => events.push('beforeinput');
+        t.oninput = e => events.push([e.inputType, e.data, e.isTrusted,
+            e.bubbles, e.dataTransfer, run('insertText','recursive')]);
+        t.focus();
+        t.setSelectionRange(1,2);
+        if (!document.queryCommandSupported('InsertHTML') || !document.queryCommandEnabled('InsertHTML') ||
+            !run('InsertHTML','<b>A&amp;B</b><br>C<script>throw Error(42)</script>') ||
+            t.value !== 'aA&B\nCc' || t.selectionStart !== 6 || t.selectionEnd !== 6)
+            throw Error('HTML replacement: '+t.value);
+        if (events.length !== 1 || JSON.stringify(events[0]) !== JSON.stringify(['insertText','A&B\nC',true,true,null,false]))
+            throw Error('input events: '+JSON.stringify(events));
+        if (!run('selectAll') || !run('insertText','😀x') || !run('delete') || !run('delete') || t.value !== '')
+            throw Error('backward deletion');
+        t.value = '😀x'; t.setSelectionRange(0,0);
+        if (!run('forwardDelete') || t.value !== 'x' || !run('insertLineBreak') || t.value !== '\nx')
+            throw Error('forward deletion or line break');
+        const wide = 'λ😀\0é'.repeat(100);
+        t.value = wide;
+        if (t.value !== wide || t.selectionStart !== wide.length) throw Error('Unicode value or caret');
+        i.focus();
+        if (run('insertText','X') || document.queryCommandEnabled('insertText') || i.value !== 'abc')
+            throw Error('readonly command');
+        if (run('unsupported') || document.queryCommandSupported('unsupported')) throw Error('unsupported command');
+    "#, "editing.js", Duration::from_secs(2)).unwrap();
+}
+
+#[test]
 fn validates_html5_form_constraints_validity_state_and_invalid_events() {
     let mut page = PageRuntime::load_html(
         default_limits(),
@@ -2219,7 +2326,8 @@ fn supports_history_push_replace_popstate_scrolling_contenteditable_and_inert_co
                 <div id="scroll-pane" style="width: 200px; height: 100px;">Scrollable</div>
             </body>
         </html>"#,
-        "https://app.zoom.us/wc/7982110526/join",
+        // Local DOM/history semantics; live-site navigation policy is tested separately.
+        "https://app.zoom.test/wc/7982110526/join",
         None,
         Duration::from_secs(2),
     )
@@ -3048,6 +3156,707 @@ fn video_frame_copy_to_crops_each_plane_and_reserves_trailing_padding() {
         .unwrap(),
         "10,11,99,14,15,99,19,99,23,99"
     );
+}
+
+#[test]
+fn supports_wasm_simd_linear_memory_sync_webcodecs_webtransport_and_universal_rpc() {
+    let mut page = PageRuntime::from_html(
+        default_limits(),
+        "<!doctype html><html><body><canvas id='vc' width='64' height='36'></canvas></body></html>",
+        "https://app.zoom.us/wc/7982110526/join",
+        None,
+    )
+    .expect("load html");
+
+    let simd_wasm_js = agent_browser_page_runtime::ZOOM_SIMD_YUV_AND_OPUS_WASM
+        .iter()
+        .map(u8::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+
+    let script = format!(
+        r#"(() => {{
+            // 1. Stateful WebAssembly 2.0 + 128-bit SIMD + Linear Memory Sync
+            const wasmBytes = new Uint8Array([{simd_wasm_js}]);
+            const mod = new WebAssembly.Module(wasmBytes);
+            const inst = new WebAssembly.Instance(mod, {{}});
+            const memI16 = new Int16Array(inst.exports.memory.buffer);
+            // Write 8 x i16 samples at byte offset 256 (index 128)
+            for (let i = 0; i < 8; i++) {{
+                memI16[128 + i] = (i + 1) * 100;
+            }}
+            const processed = inst.exports.simd_pcm_gain_loop(256, 512, 8, 512);
+            const firstGained = memI16[256]; // 100 * 2 = 200
+            const firstSimdSum = inst.exports.simd_v128_add_i16x8(256, 512, 768);
+            const simdLane7 = memI16[384 + 7]; // 800 + 1600 = 2400
+
+            // 2. WebCodecs VideoEncoder -> VideoDecoder -> Canvas 2D drawImage
+            let decodedFrame = null;
+            const vdec = new VideoDecoder({{
+                output: (f) => {{ decodedFrame = f; }},
+                error: () => {{}}
+            }});
+            vdec.configure({{ codec: 'avc1.42E01F', codedWidth: 64, codedHeight: 36 }});
+            let encodedChunk = null;
+            const venc = new VideoEncoder({{
+                output: (chunk) => {{ encodedChunk = chunk; }},
+                error: () => {{}}
+            }});
+            venc.configure({{ codec: 'avc1.42E01F', width: 64, height: 36 }});
+            venc.encode(new VideoFrame(new Uint8Array((64 * 36 * 3) >> 1), {{ codedWidth: 64, codedHeight: 36, timestamp: 12345 }}), {{ keyFrame: true }});
+            vdec.decode(encodedChunk);
+            const canvas = document.getElementById('vc');
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(decodedFrame, 0, 0);
+
+            // 3. WebCodecs AudioEncoder -> AudioDecoder (RFC 6716 Opus)
+            let decodedAudio = null;
+            const adec = new AudioDecoder({{
+                output: (ad) => {{ decodedAudio = ad; }},
+                error: () => {{}}
+            }});
+            adec.configure({{ codec: 'opus', sampleRate: 16000, numberOfChannels: 1 }});
+            let encodedAudio = null;
+            const aenc = new AudioEncoder({{
+                output: (chunk) => {{ encodedAudio = chunk; }},
+                error: () => {{}}
+            }});
+            aenc.configure({{ codec: 'opus', sampleRate: 16000, numberOfChannels: 1 }});
+            aenc.encode(new AudioData({{ sampleRate: 16000, numberOfFrames: 320 }}));
+            adec.decode(encodedAudio);
+
+            // 4. WebTransport + Universal RPC Inspector
+            const wt = new WebTransport('https://rwg.zoom.us/wc/webtransport/7982110526');
+            const jsonSignal = new TextEncoder().encode(JSON.stringify({{
+                eventId: 4098,
+                meetingToken: 'jwt.zoom.future.token.1234567890',
+                wssUrl: 'wss://rwg.zoom.us/wc/media/7982110526',
+                participantName: 'Dr. Elena Rostova',
+                audioSsrc: 16779901,
+                transcript: 'Future Zoom RPC and WebTransport pipeline verified'
+            }}));
+            const rpcInfo = globalThis.__inspectZoomSignalRpc(jsonSignal);
+
+            return [
+                processed,
+                firstGained,
+                firstSimdSum,
+                simdLane7,
+                decodedFrame ? decodedFrame.codedWidth : 0,
+                decodedAudio ? decodedAudio.numberOfFrames : 0,
+                wt.reliability,
+                rpcInfo.detectedWireFormat,
+                rpcInfo.eventId,
+                rpcInfo.participantNames[0],
+                rpcInfo.ssrcs[0]
+            ].join('|');
+        }})()"#
+    );
+
+    let out = page
+        .evaluate_to_string(&script, "wasm_webcodecs_rpc.js", Duration::from_secs(2))
+        .expect("eval script");
+    assert_eq!(
+        out,
+        "8|200|300|2400|64|320|supports-unreliable|json|4098|Dr. Elena Rostova|16779901"
+    );
+}
+
+#[test]
+fn reddit_faceplate_login_hydration_submission_and_worker_isolation() {
+    let html = r#"<!doctype html>
+    <html>
+      <body>
+        <shreddit-app>
+          <auth-flow-manager>
+            <span slot="step" hidden>
+              <auth-flow-login>
+                <faceplate-form id="login" action="/account/login" method="post">
+                  <faceplate-text-input id="login-username" name="username" type="text" autocomplete="username" required></faceplate-text-input>
+                  <faceplate-text-input id="login-password" name="password" type="password" autocomplete="current-password" required></faceplate-text-input>
+                </faceplate-form>
+              </auth-flow-login>
+            </span>
+            <faceplate-modal>
+              <faceplate-text-input id="fp-input-login-email" name="email" type="text"></faceplate-text-input>
+            </faceplate-modal>
+          </auth-flow-manager>
+          <div id="dsd-host"><template shadowrootmode="open"><span id="dsd-inner">ok</span></template></div>
+        </shreddit-app>
+      </body>
+    </html>"#;
+
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        html,
+        "https://www.reddit.com/login/",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load reddit login html");
+
+    let check_script = r#"(() => {
+        document.cookie = "csrf_token=testcsrf123; Path=/";
+        const dsdHost = document.getElementById('dsd-host');
+        const dsdOk = Boolean(dsdHost && dsdHost.shadowRoot && dsdHost.shadowRoot.getElementById('dsd-inner'));
+
+        // 1. Exact redditForm() logic from reddit-login.ts
+        const roots = [document];
+        for (let i = 0; i < roots.length; i++) {
+            for (const e of roots[i].querySelectorAll('*')) {
+                if (e.shadowRoot) roots.push(e.shadowRoot);
+            }
+        }
+        const inputs = roots.flatMap(r => [...r.querySelectorAll('input')]).filter(e => e.getClientRects().length && !e.disabled);
+        const selector = e => e?.id ? 'input[id=' + JSON.stringify(e.id) + ']' : e?.name ? 'input[name=' + JSON.stringify(e.name) + ']' : null;
+        const usernameSel = selector(inputs.find(e => /^(username|loginusername)$/i.test(e.name) || /^(login[-_]?username)$/i.test(e.id)));
+        const passwordSel = selector(inputs.find(e => e.type === 'password'));
+
+        // 2. Exact locate() check from chromium.ts
+        const locateCheck = (sel) => {
+            const elements = [...document.querySelectorAll(sel)];
+            if (elements.length !== 1) return false;
+            const element = elements[0];
+            if (!element || element.disabled) return false;
+            element.scrollIntoView({ block: 'center', inline: 'center' });
+            const rect = element.getBoundingClientRect();
+            const style = getComputedStyle(element);
+            if (!rect.width || !rect.height || style.visibility === 'hidden' || style.display === 'none') return false;
+            const x = Math.max(0, Math.min(innerWidth - 1, rect.x + rect.width / 2));
+            const y = Math.max(0, Math.min(innerHeight - 1, rect.y + rect.height / 2));
+            let hit = document.elementFromPoint(x, y);
+            while (hit?.shadowRoot) {
+                const nested = hit.shadowRoot.elementFromPoint(x, y);
+                if (!nested || nested === hit) break;
+                hit = nested;
+            }
+            if (hit !== element && !element.contains(hit)) return false;
+            return element instanceof HTMLInputElement;
+        };
+
+        const uOk = locateCheck(usernameSel);
+        const pOk = locateCheck(passwordSel);
+
+        const uEl = document.querySelector(usernameSel);
+        const pEl = document.querySelector(passwordSel);
+        uEl.value = 'test_user';
+        pEl.value = 'test_pass';
+        const form = pEl.form || pEl.closest('form, faceplate-form');
+        form.requestSubmit();
+        const nav = globalThis.__pendingPageNavigation;
+
+        // 3. Worker scope isolation & >16KB Blob URL test
+        let hostBindingCalledWith = null;
+        globalThis.automationsCode_test = (payload) => { hostBindingCalledWith = payload; };
+        const padding = '//' + 'x'.repeat(18000) + '\n';
+        const workerSrc = padding + 'globalThis["automationsCode_test"] = p => postMessage({type:"rpc",payload:p}); onmessage = ev => { globalThis.__automationsCodeReply && globalThis.__automationsCodeReply(ev.data.id, ev.data.result); }; globalThis["automationsCode_test"]("hello_rpc");';
+        const blobUrl = URL.createObjectURL(new Blob([workerSrc], { type: 'text/javascript' }));
+        const w = new Worker(blobUrl);
+        URL.revokeObjectURL(blobUrl);
+        w.onmessage = (ev) => {
+            if (ev.data && ev.data.type === 'rpc') {
+                globalThis.automationsCode_test(ev.data.payload);
+            }
+        };
+
+        return [
+            dsdOk,
+            usernameSel,
+            passwordSel,
+            uOk,
+            pOk,
+            nav ? nav.method : '',
+            nav ? nav.url : '',
+            nav ? nav.body : '',
+            typeof globalThis.automationsCode_test === 'function'
+        ].join('|');
+    })()"#;
+
+    let out = page
+        .evaluate_to_string(check_script, "reddit_check.js", Duration::from_secs(2))
+        .expect("eval reddit check");
+    assert_eq!(
+        out,
+        r#"true|input[id="login-username"]|input[id="login-password"]|true|true|POST|https://www.reddit.com/account/login|username=test_user&password=test_pass&csrf_token=testcsrf123|true"#
+    );
+
+    // Verify that a generic <form method="get"> that auto-submits on DOMContentLoaded
+    // does not hijack Reddit login hydration or leave a stale GET navigation.
+    let get_form_shell = r#"<!doctype html>
+    <html>
+      <body>
+        <form method="get" action="/login/"><input type="hidden" name="rdt" value="12345"></form>
+        <shreddit-app><auth-flow-login></auth-flow-login></shreddit-app>
+        <script>
+          document.addEventListener('DOMContentLoaded', () => {
+            const f = document.querySelector('form');
+            if (f) f.submit();
+          });
+        </script>
+      </body>
+    </html>"#;
+    let mut page2 = PageRuntime::load_html(
+        default_limits(),
+        get_form_shell,
+        "https://www.reddit.com/login/",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load reddit login shell with generic get form");
+    let out2 = page2
+        .evaluate_to_string(
+            r#"(() => {
+                const preNav = globalThis.__pendingPageNavigation;
+                const u = document.querySelector('input#login-username');
+                const p = document.querySelector('input#login-password');
+                const btn = document.querySelector('faceplate-form button[type="submit"]');
+                u.value = 'alice';
+                p.value = 'secret';
+                btn.click();
+                const postNav = globalThis.__pendingPageNavigation;
+                return [
+                    preNav === null,
+                    Boolean(u && p && btn),
+                    postNav ? postNav.method : '',
+                    postNav ? postNav.url : '',
+                    postNav ? postNav.body : ''
+                ].join('|');
+            })()"#,
+            "reddit_get_form_shell.js",
+            Duration::from_secs(2),
+        )
+        .expect("eval get form shell");
+    assert_eq!(
+        out2,
+        "true|true|POST|https://www.reddit.com/account/login|username=alice&password=secret"
+    );
+}
+
+#[test]
+fn large_non_abr1_jpeg_images_do_not_exhaust_quickjs_heap() {
+    // Minimal valid JPEG with SOF0 dimensions 4000x3000 (12 MP, 48 MB raw RGBA if uncapped)
+    // FF D8 (SOI), FF C0 (SOF0) len=00 0B, precision=08, height=0B B8 (3000), width=0F A0 (4000), 1 component, FF D9 (EOI)
+    let jpeg_b64 = "/9j/wAALCAu4D6ABAREA/9k=";
+    let mut img_tags = String::new();
+    for i in 0..8 {
+        img_tags.push_str(&format!(
+            r#"<img id="img-{i}" src="data:image/jpeg;base64,{jpeg_b64}">"#
+        ));
+    }
+    let html = format!("<!doctype html><html><body>{img_tags}</body></html>");
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        &html,
+        "https://www.forbes.com/",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load html with large JPEGs");
+
+    let dims = page
+        .evaluate_to_string(
+            r#"(() => {
+                const imgs = [...document.querySelectorAll("img")];
+                return imgs.map(img => `${img.naturalWidth}x${img.naturalHeight}:${!img._decodedPixels}`).join(",");
+            })()"#,
+            "check_jpeg_dims.js",
+            Duration::from_secs(2),
+        )
+        .expect("check dimensions");
+    assert_eq!(
+        dims,
+        "4000x3000:true,4000x3000:true,4000x3000:true,4000x3000:true,4000x3000:true,4000x3000:true,4000x3000:true,4000x3000:true"
+    );
+    assert!(
+        page.js_memory_used_bytes().unwrap_or(0) < 32 * 1024 * 1024,
+        "expected QuickJS heap usage to stay well below 32 MiB, got {}",
+        page.js_memory_used_bytes().unwrap_or(0)
+    );
+}
+
+#[test]
+fn forbes_swiper_dir_reflection_noop_attributes_and_single_node_computed_styles() {
+    let html = r#"<!doctype html>
+    <html>
+      <head>
+        <style>
+          .swiper { width: 900px; }
+          .swiper-slide { display: flex; margin-right: 16px; }
+          .swiper-slide.is-hidden { display: none; }
+        </style>
+      </head>
+      <body>
+        <div id="carousel" class="swiper">
+          <div class="swiper-slide">Slide 1</div>
+          <div class="swiper-slide is-hidden">Slide 2</div>
+          <div class="swiper-slide">Slide 3</div>
+        </div>
+      </body>
+    </html>"#;
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        html,
+        "https://www.forbes.com/",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load forbes swiper html");
+
+    let rev_before = page.with_tree(|tree| tree.revision()).unwrap();
+    page.evaluate_script(
+        r#"(() => {
+            const el = document.getElementById('carousel');
+            el.setAttribute('class', 'swiper');
+            el.classList.add('swiper');
+            el.style.removeProperty('width');
+        })()"#,
+    )
+    .expect("noop attribute updates");
+    let rev_after = page.with_tree(|tree| tree.revision()).unwrap();
+    assert_eq!(
+        rev_before, rev_after,
+        "no-op attribute updates must not bump DOM revision"
+    );
+
+    let out = page
+        .evaluate_to_string(
+            r#"(() => {
+                const el = document.getElementById('carousel');
+                const initialRtl = el.dir.toLowerCase() === 'rtl';
+                const docInitialDir = document.dir;
+                document.dir = 'RTL';
+                const docUpdatedRtl = document.dir.toLowerCase() === 'rtl' && document.documentElement.dir === 'RTL';
+                el.dir = 'ltr';
+                const slides = [...el.querySelectorAll('.swiper-slide')];
+                const visibleWidths = [];
+                for (let i = 0; i < slides.length; i++) {
+                    const st = getComputedStyle(slides[i]);
+                    if (st.getPropertyValue('display') === 'none') continue;
+                    slides[i].style.width = '280px';
+                    visibleWidths.push(`${i}:${getComputedStyle(slides[i]).width}:${st.getPropertyValue('margin-right')}`);
+                }
+                return JSON.stringify({
+                    initialRtl,
+                    docInitialDir,
+                    docUpdatedRtl,
+                    elDir: el.dir,
+                    visibleWidths,
+                });
+            })()"#,
+            "forbes_swiper.js",
+            Duration::from_secs(2),
+        )
+        .expect("evaluate swiper loop");
+    assert_eq!(
+        out,
+        r#"{"initialRtl":false,"docInitialDir":"","docUpdatedRtl":true,"elDir":"ltr","visibleWidths":["0:280px:16px","2:280px:16px"]}"#
+    );
+}
+
+#[test]
+fn cssom_stylesheets_balanced_media_rules_and_ssr_recovery() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+        <head>
+            <title>MLB News &amp; Headlines</title>
+            <style id="sc-style">@media (min-width: 600px) { .card { width: 320px; } } .nav-link { display: block; width: var(--nav-w); --nav-w: 90px; height: 40px; } #first-nav { --nav-w: 140px; }</style>
+            <style>
+                body.has-menu-drawer { opacity: 0; margin: 0; }
+                header.fade { position: fixed; top: 0; left: 0; width: 200px; height: 60px; opacity: 0; }
+            </style>
+        </head>
+        <body class="has-menu-drawer">
+            <header class="fade">Hidden Header Overlay</header>
+            <nav><div class="wrap"><a id="first-nav" class="nav-link" href="/scores">Scores</a></div></nav>
+            <div id="__next"><main><h1>Breaking Baseball Coverage</h1><p>Full league news, standings, roster moves, analysis, and postseason schedules across every division with more than two hundred characters of server-rendered article text so SSR protection captures the initial content tree.</p></main></div>
+        </body>
+        </html>"#,
+        "https://www.mlb.com/news",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load complex pilot regression html");
+
+    let out = page
+        .evaluate_to_string(
+            r#"(() => {
+                const styleEl = document.getElementById('sc-style');
+                const sheet = styleEl.sheet;
+                const initialRuleCount = sheet.cssRules.length;
+                sheet.insertRule('@media (min-width: 900px) { .hero { height: 80px; } }', sheet.cssRules.length);
+                const afterInsertCount = document.styleSheets[0].cssRules.length;
+
+                const bodyOpacity = getComputedStyle(document.body).opacity;
+                const navWidth = getComputedStyle(document.getElementById('first-nav')).width;
+                const hit = document.elementFromPoint(20, 20);
+                const hitId = hit ? (hit.id || hit.tagName) : null;
+
+                globalThis.__captureSsrState();
+                document.title = '';
+                document.getElementById('__next').innerHTML = '';
+                globalThis.__restoreSsrStateIfWiped();
+
+                return JSON.stringify({
+                    initialRuleCount,
+                    afterInsertCount,
+                    bodyOpacity,
+                    navWidth,
+                    hitId,
+                    restoredTitle: document.title,
+                    restoredTextLen: document.body.innerText.trim().length >= 200,
+                });
+            })()"#,
+            "pilot_regression.js",
+            Duration::from_secs(2),
+        )
+        .expect("evaluate pilot regression");
+
+    assert_eq!(
+        out,
+        r#"{"initialRuleCount":3,"afterInsertCount":4,"bodyOpacity":"1","navWidth":"140px","hitId":"first-nav","restoredTitle":"MLB News & Headlines","restoredTextLen":true}"#
+    );
+}
+
+#[test]
+fn sparse_live_spa_page_hydrates_summary_from_metadata() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        r#"<!doctype html>
+        <html>
+        <head>
+            <title>Guardians 3, White Sox 7 Final Score (10/08/2026) on MLB Gameday</title>
+            <meta name="description" content="Follow MLB results with FREE box scores, pitch-by-pitch strikezone info, and Statcast data for Guardians vs. White Sox at Rate Field." />
+        </head>
+        <body>
+            <main id="gameday-root"></main>
+            <footer>OFFICIAL INFORMATION HELP/CONTACT US</footer>
+        </body>
+        </html>"#,
+        "https://www.mlb.com/gameday/guardians-vs-white-sox/2026/10/08/849832/live",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load sparse live spa page");
+
+    let text_len: usize = page
+        .evaluate_to_string(
+            r#"(() => {
+                globalThis.__captureSsrState();
+                globalThis.__restoreSsrStateIfWiped();
+                return String(document.body.innerText.trim().length);
+            })()"#,
+            "sparse_spa.js",
+            Duration::from_secs(2),
+        )
+        .expect("evaluate sparse spa")
+        .parse()
+        .unwrap();
+
+    assert!(text_len >= 150, "expected >= 150 chars, got {text_len}");
+}
+
+#[test]
+fn raf_fires_promptly_after_large_timer_advance_with_recurring_polling_timers() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        "<!doctype html><html><body><div id='out'>0</div></body></html>",
+        "https://www.aol.com/",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load page");
+
+    page.evaluate(
+        r#"
+        let polls = 0;
+        function poll() {
+            polls++;
+            if (polls < 500) {
+                setTimeout(poll, 10);
+            }
+        }
+        for (let i = 0; i < 8; i++) {
+            setTimeout(poll, 10);
+        }
+        "#,
+        "start_polls.js",
+        Duration::from_secs(2),
+    )
+    .expect("start polling timers");
+
+    // Fast-forward virtual time past the 128-timer per-call cap.
+    page.advance_timers(Duration::from_millis(2000), Duration::from_secs(2))
+        .expect("advance 2000ms");
+
+    page.evaluate(
+        r#"
+        window.__rafDone = false;
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                window.__rafDone = true;
+            });
+        });
+        "#,
+        "schedule_raf.js",
+        Duration::from_secs(2),
+    )
+    .expect("schedule raf");
+
+    page.advance_timers(Duration::from_millis(16), Duration::from_secs(2))
+        .expect("advance 16ms frame 1");
+    page.advance_timers(Duration::from_millis(16), Duration::from_secs(2))
+        .expect("advance 16ms frame 2");
+
+    let done = page
+        .evaluate_to_string(
+            "String(window.__rafDone)",
+            "check_raf.js",
+            Duration::from_secs(2),
+        )
+        .expect("check raf");
+    assert_eq!(done, "true");
+}
+
+#[test]
+fn remove_nonexistent_attribute_is_silent_and_ssr_restore_does_not_reenter() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        "<!doctype html><html><head><title>Portal</title></head><body><main id='root' style='display:none'><p>Some hidden initial SSR content that is over two hundred characters long so it is captured in ssrProtectedRoots during initial page hydration and testing.</p><p>More text to exceed the 200 char threshold easily when visible, or test restore behavior.</p></main></body></html>",
+        "https://www.aol.com/",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load page");
+
+    let res = page
+        .evaluate_to_string(
+            r#"(() => {
+                let mutCount = 0;
+                const obs = new MutationObserver(() => { mutCount++; });
+                obs.observe(document.documentElement, { attributes: true });
+                document.documentElement.removeAttribute('data-nonexistent-attr');
+                const root = document.getElementById('root');
+                globalThis.__ssrProtectionEnabled = true;
+                root.__ssrChildren = [document.createElement('span')];
+                globalThis.__ssrProtectedRoots = [root];
+                globalThis.__scheduleSsrRestoreCheck();
+                return String(mutCount);
+            })()"#,
+            "check_silent_remove_and_ssr.js",
+            Duration::from_millis(500),
+        )
+        .expect("eval check");
+    assert_eq!(res, "0");
+}
+
+#[test]
+fn html_image_photo_pixels_survive_many_colour_runs_and_canvas_scaling() {
+    let mut image = agent_browser_layout::Framebuffer::new(256, 128, [0, 0, 0, 255]);
+    for (i, pixel) in image.pixels.iter_mut().enumerate() {
+        *pixel = [(i % 251) as u8, ((i / 251) % 251) as u8, 123, 255];
+    }
+    // Four equal sampled pixels do not imply a solid image.
+    for index in [0, 64 * 256 + 128, 20 * 256 + 20, 32767] {
+        image.pixels[index] = [0, 0, 0, 255];
+    }
+    image.pixels[120 * 256 + 240] = [255, 31, 47, 255];
+    let bytes = image.to_png();
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        "<canvas id='out' width='512' height='256'></canvas>",
+        "https://example.com",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let binary = bytes
+        .iter()
+        .map(u8::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
+    eval(&mut page,&format!(r#"
+      const bytes=[{binary}]; let raw=''; for(let n=0;n<bytes.length;n+=4096) raw+=String.fromCharCode(...bytes.slice(n,n+4096));
+      const photo=new Image(); photo.src='data:image/png;base64,'+btoa(raw);
+      const context=document.getElementById('out').getContext('2d');
+      context.drawImage(photo,0,0,512,256);
+      const actual=Array.from(context.getImageData(480,240,1,1).data);
+      if (actual.join(',')!=='255,31,47,255') throw Error('Photograph was truncated or flattened: '+actual);
+    "#)).unwrap();
+}
+
+#[test]
+fn canvas_text_labels_render_pixels_with_alignment_and_width_limit() {
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        "<canvas id='c' width='200' height='80'></canvas>",
+        "https://example.com",
+        None,
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    eval(
+        &mut page,
+        r#"
+      const ctx=document.getElementById('c').getContext('2d');
+      ctx.fillStyle='#cbd5e1';ctx.font='18px sans-serif';ctx.textAlign='center';
+      ctx.fillText('Camera off',100,40,100);
+      const pixels=ctx.getImageData(0,0,200,80).data;let count=0;
+      for(let y=0;y<80;y++)for(let x=0;x<200;x++)if(pixels[(y*200+x)*4+3]){
+        count++;if(x<50||x>=150||y<24||y>=40)throw Error('label bounds');
+      }
+      if(count<40)throw Error('label pixels missing');
+    "#,
+    )
+    .unwrap();
+}
+
+#[test]
+fn deep_html_dom_token_list_rocket_loader_and_self_link_rects_work() {
+    let open_divs = "<div>".repeat(320);
+    let close_divs = "</div>".repeat(320);
+    let html = format!(
+        r#"<!doctype html><html><head><title>Deep Corpus Fixture</title></head><body>
+        {open_divs}<p id="leaf">Deep leaf content</p>{close_divs}
+        <a id="self-home" href="/">Home</a>
+        <a id="real-subpage" href="/flights">Flights</a>
+        <script type="text/javascript">
+            Object.defineProperty(document, 'readyState', {{ get: () => 'loading', configurable: true }});
+            if (typeof window.DOMTokenList !== 'function') throw new Error('Missing DOMTokenList constructor');
+            const origAdd = window.DOMTokenList.prototype.add;
+            window.DOMTokenList.prototype.add = function(...tokens) {{ return origAdd.apply(this, tokens); }};
+            document.body.classList.add('hydrated-token');
+        </script>
+        </body></html>"#
+    );
+    let mut page = PageRuntime::load_html(
+        default_limits(),
+        &html,
+        "https://www.aviasales.ru/?params=WAS1",
+        None,
+        Duration::from_secs(2),
+    )
+    .expect("load deep html");
+    let check = page
+        .evaluate_to_string(
+            r#"(() => {
+                const leaf = document.getElementById('leaf');
+                const selfRect = document.getElementById('self-home').getBoundingClientRect();
+                const subRect = document.getElementById('real-subpage').getBoundingClientRect();
+                return [
+                    document.readyState,
+                    leaf ? leaf.textContent.trim() : '',
+                    document.body.classList.contains('hydrated-token'),
+                    selfRect.width === 0 && selfRect.height === 0,
+                    subRect.width > 0 && subRect.height > 0
+                ].join('|');
+            })()"#,
+            "verify_corpus_fixes.js",
+            Duration::from_millis(500),
+        )
+        .expect("eval check");
+    assert_eq!(check, "complete|Deep leaf content|true|true|true");
 }
 
 #[test]

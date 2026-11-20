@@ -26,9 +26,15 @@ include!("inlines/ptr_32_nan_boxing.rs");
 
 include!("inlines/common.rs");
 
+// Common additions to the pre-generated target bindings.
 #[cfg(not(feature = "bindgen"))]
 extern "C" {
+    pub fn JS_CloneErrorStack(ctx: *mut JSContext, source: JSValue, prototype: JSValue) -> JSValue;
     pub fn JS_GetArrayBufferViewCloneLength(ctx: *mut JSContext, obj: JSValue) -> JSValue;
+}
+
+#[cfg(not(feature = "bindgen"))]
+extern "C" {
     pub fn JS_NewSharedWasmStorage(ctx: *mut JSContext, initial: u32, capacity: u32) -> JSValue;
     pub fn JS_NewSharedWasmView(ctx: *mut JSContext, owner: JSValue, len: u32) -> JSValue;
     pub fn JS_NewWasmMemoryBuffer(ctx: *mut JSContext, len: u32, previous: JSValue) -> JSValue;

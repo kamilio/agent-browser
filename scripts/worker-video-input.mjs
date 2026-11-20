@@ -1,3 +1,4 @@
+import { selfVideoFrames } from "./received-video-frames.mjs";
 import { cameraFrameSource } from "./camera-frame-source.mjs";
 import { startVideoClock } from "./video-clock.mjs";
 
@@ -10,6 +11,7 @@ export function installWorkerVideoInput() {
 	const stats = { frames: 0, skippedTicks: 0, repeatedFrames: 0, maxLateMs: 0,
 		maxSourceAgeMs: 0, maxFrameGapMs: 0, longestFrameGap: null, sourceFailed: false, lastFrameAt: 0,
 		intervals: 0, activeMs: 0, releasedBuffers: 0 };
+	let preview;
 	let source, stopClock, configuration, enabled = false, encoding = false, lastFrame, lastSample, lastFrameAt, lastError;
 	const publish = () => emit({ __agentBrowserVideoInputStats: { ...stats, enabled } });
 	const stopEncoding = (resetClock = true) => {
@@ -33,6 +35,7 @@ export function installWorkerVideoInput() {
 				dispatch({ command: "startVideoEncode", ...configuration });
 				encoding = true;
 			}
+			preview?.(sample.rgba, configuration.width, configuration.height, sample.at);
 			ownedBuffers.add(sample.rgba.buffer);
 			dispatch({ command: "encodeVideoFrame", data: sample.rgba,
 				stride: configuration.width, x: 0, y: 0,
@@ -67,6 +70,7 @@ export function installWorkerVideoInput() {
 		if (control.configuration) {
 			stopEncoding(); stopClock?.(); source?.close();
 			configuration = control.configuration;
+			preview = control.snapshotPrefix ? selfVideoFrames(control.snapshotPrefix, (configuration.ssid & ~1023) >>> 0) : undefined;
 			source = control.source ? cameraFrameSource(control.source) : undefined;
 			if (source?.watch) source.watch(() => pump());
 			else if (source) stopClock = startVideoClock(pump, configuration.fps);

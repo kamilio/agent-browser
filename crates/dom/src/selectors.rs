@@ -27,7 +27,8 @@ thread_local! {
 // Cache syntax only. Matches always inspect the current tree and scope, so
 // DOM mutations and pseudo-class state never require invalidating this cache.
 fn cached_selector_list(selector: &str) -> Result<Rc<Vec<ComplexSelector>>, DomError> {
-    if let Some(parsed) = SELECTOR_CACHE.with(|cache| cache.borrow().entries.get(selector).cloned()) {
+    if let Some(parsed) = SELECTOR_CACHE.with(|cache| cache.borrow().entries.get(selector).cloned())
+    {
         return Ok(parsed);
     }
     let parsed = Rc::new(parse_selector_list(selector)?);
@@ -585,11 +586,9 @@ impl<'a> SelectorParser<'a> {
                 | "first-of-type" | "last-of-type" | "only-of-type" | "checked" | "disabled"
                 | "enabled" | "required" | "optional" | "read-only" | "read-write"
                 | "placeholder-shown" | "focus" | "focus-visible" | "focus-within" | "target"
-                | "any-link" | "link" | "open" | "modal" | "popover-open" | "valid"
-                | "invalid" | "in-range" | "out-of-range" | "indeterminate" | "default"
-                | "defined" | "hover" | "active" | "visited" | "autofill" => {
-                    Ok(SimpleSelector::Pseudo(name))
-                }
+                | "any-link" | "link" | "open" | "modal" | "popover-open" | "valid" | "invalid"
+                | "in-range" | "out-of-range" | "indeterminate" | "default" | "defined"
+                | "hover" | "active" | "visited" | "autofill" => Ok(SimpleSelector::Pseudo(name)),
                 other => Err(DomError::SyntaxError(format!(
                     "Unsupported pseudo-class :{other}"
                 ))),
@@ -825,6 +824,21 @@ impl DocumentQueries {
             .any(|complex| matches_complex(tree, element, element, complex)))
     }
 
+    pub fn matches_parsed(
+        tree: &DocumentTree,
+        element: NodeId,
+        list: &[ComplexSelector],
+    ) -> Result<bool, DomError> {
+        let node = tree.get(element)?;
+        if node.kind != NodeKind::Element {
+            return Ok(false);
+        }
+        let scope_root = tree.root();
+        Ok(list
+            .iter()
+            .any(|complex| matches_complex(tree, element, scope_root, complex)))
+    }
+
     pub fn closest(
         tree: &DocumentTree,
         mut element: NodeId,
@@ -877,28 +891,43 @@ impl DocumentQueries {
         root: NodeId,
         qualified_name: &str,
     ) -> Result<Vec<NodeId>, DomError> {
-        tree.get(root)?;
-        let match_all = qualified_name == "*";
         let lower = qualified_name.to_ascii_lowercase();
+        Self::matching_descendants(tree, root, |node| {
+            qualified_name == "*"
+                || node.qualified_name()
+                    == if node.in_html_document && node.is_html_element() {
+                        &lower
+                    } else {
+                        qualified_name
+                    }
+        })
+    }
+
+    pub fn get_elements_by_tag_name_ns(
+        tree: &DocumentTree,
+        root: NodeId,
+        namespace: &str,
+        local: &str,
+    ) -> Result<Vec<NodeId>, DomError> {
+        Self::matching_descendants(tree, root, |node| {
+            (namespace == "*" || node.namespace_uri.as_deref().unwrap_or("") == namespace)
+                && (local == "*" || node.tag_name == local)
+        })
+    }
+
+    fn matching_descendants(
+        tree: &DocumentTree,
+        root: NodeId,
+        matches: impl Fn(&DocumentNode) -> bool,
+    ) -> Result<Vec<NodeId>, DomError> {
         let mut out = Vec::new();
         let mut stack: Vec<NodeId> = tree.children_of(root)?.iter().copied().rev().collect();
         while let Some(node_id) = stack.pop() {
             let node = tree.get(node_id)?;
-            if node.kind == NodeKind::Element {
-                let matched = if match_all {
-                    true
-                } else if node.in_html_document && node.is_html_element() {
-                    node.qualified_name() == lower
-                } else {
-                    node.qualified_name() == qualified_name
-                };
-                if matched {
-                    out.push(node_id);
-                }
+            if node.kind == NodeKind::Element && matches(node) {
+                out.push(node_id);
             }
-            for &child in node.children.iter().rev() {
-                stack.push(child);
-            }
+            stack.extend(node.children.iter().rev().copied());
         }
         Ok(out)
     }
@@ -914,32 +943,19 @@ impl DocumentQueries {
             return Ok(Vec::new());
         }
         let is_quirks = tree.mode() == crate::tree::DocumentMode::Quirks;
-        let mut out = Vec::new();
-        let mut stack: Vec<NodeId> = tree.children_of(root)?.iter().copied().rev().collect();
-        while let Some(node_id) = stack.pop() {
-            let node = tree.get(node_id)?;
-            if node.kind == NodeKind::Element
-                && let Some(attr) = node.get_attribute("class")
-            {
-                let tokens: Vec<&str> = attr.split_ascii_whitespace().collect();
-                let all_match = classes.iter().all(|target| {
-                    tokens.iter().any(|tok| {
+        Self::matching_descendants(tree, root, |node| {
+            node.input_attribute("class").is_some_and(|attr| {
+                classes.iter().all(|target| {
+                    attr.split_ascii_whitespace().any(|token| {
                         if is_quirks {
-                            tok.eq_ignore_ascii_case(target)
+                            token.eq_ignore_ascii_case(target)
                         } else {
-                            tok == target
+                            token == *target
                         }
                     })
-                });
-                if all_match {
-                    out.push(node_id);
-                }
-            }
-            for &child in node.children.iter().rev() {
-                stack.push(child);
-            }
-        }
-        Ok(out)
+                })
+            })
+        })
     }
 }
 

@@ -14,3 +14,14 @@ export function audioReadiness(notify) {
 		decodedFrame() { decoder = true; update(); },
 	};
 }
+
+/** Roster/socket updates can arrive while a codec is still loading WASM.
+ * Read the latest configuration once its session exists; never send commands
+ * into an uninitialized codec or accumulate stale participant/key snapshots. */
+export function codecConfiguration(apply) {
+	let started = false;
+	return {
+		update() { if (started) apply(); },
+		start() { started = true; apply(); },
+	};
+}
