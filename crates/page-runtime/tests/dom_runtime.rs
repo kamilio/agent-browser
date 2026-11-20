@@ -4437,3 +4437,32 @@ fn parser_runs_shadow_scripts_only_after_their_root_attaches() {
     ).unwrap();
     eval(&mut page, "if (seen.join() !== 'true' || !document.querySelector('no-shadow template')) throw Error(seen)").unwrap();
 }
+
+#[test]
+fn clone_and_import_use_internal_node_identity_and_attribute_state() {
+    let mut page = PageRuntime::from_html(default_limits(), "<div a='hello'></div>", "about:blank", None).unwrap();
+    eval(&mut page, r#"
+        const el = document.querySelector('div'), attr = el.attributes[0];
+        const target = document.implementation.createHTMLDocument();
+        attr.cloneNode = () => { throw Error('called author code'); };
+        Object.defineProperty(attr, 'ownerDocument', { get() { throw Error('read author getter'); } });
+        el.setAttribute('a','updated');
+        target.adoptNode(el);
+        for (const [doc, copy] of [[target, Node.prototype.cloneNode.call(attr)], [document, document.importNode(attr)]]) {
+            if (copy.ownerElement || copy.ownerDocument !== doc || copy.value !== 'updated')
+                throw Error('attribute clone lost ownership or value');
+        }
+        for (const f of [() => Node.prototype.cloneNode.call(Object.create(el)),
+                         () => target.importNode(Object.create(el))]) {
+            try { f(); throw Error('accepted inherited identity'); } catch (e) { if (!(e instanceof TypeError)) throw e; }
+        }
+        let connected = 0;
+        class Item extends HTMLElement {
+            get isConnected() { throw Error('read author getter'); }
+            connectedCallback() { connected++; }
+        }
+        customElements.define('x-cloned', Item);
+        const copy = document.createElement('x-cloned').cloneNode();
+        if (!(copy instanceof Item) || connected) throw Error('incorrect detached upgrade');
+    "#).unwrap();
+}

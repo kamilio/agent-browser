@@ -136,3 +136,20 @@ fn writes_attach_shadow_roots_at_the_template_token_and_preserve_both_trees() {
         if (inert.body.firstChild.shadowRoot || !inert.querySelector('template')) throw Error('opted inert document in');
     "#);
 }
+
+#[test]
+fn cloned_documents_keep_the_sources_declarative_shadow_setting() {
+    run(r#"
+        const frame = document.querySelector('iframe').contentDocument;
+        const inert = new DOMParser().parseFromString('', 'text/html');
+        for (const [source, enabled] of [[document,true], [frame,true],
+                [Document.parseHTMLUnsafe(''),true], [inert,false]]) {
+            for (const deep of [true,false]) {
+                const doc = source.cloneNode(deep).cloneNode(false);
+                doc.write('<div><template shadowrootmode=open>x</template></div>');
+                doc.close();
+                if (!!doc.body.firstChild.shadowRoot !== enabled) throw Error('clone changed parser opt-in');
+            }
+        }
+    "#);
+}

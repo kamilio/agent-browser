@@ -1008,24 +1008,34 @@
             return oldChild;
         }
         cloneNode(deep = false) {
+            const source = requireNodeId(this);
+            if (!source) return cloneAttr(this);
             if (shadowHosts?.has(this)) throw new DOMException('Cannot clone a shadow root', 'NotSupportedError');
-            const shallow = !deep && !clonableShadows?.has(this[ID]);
-            const id = shallow ? host.cloneNode(this[ID], false) : cloneInto(this, Boolean(deep), null, null);
+            const shallow = !deep && !clonableShadows?.has(source);
+            const id = shallow ? host.cloneNode(source, false) : cloneInto(this, Boolean(deep), null, null);
             if (this === docObj || (hasSecondaryDocuments && secondaryTypes.has(this))) {
                 const type = this === docObj ? 'text/html' : secondaryTypes.get(this);
                 const proto = this instanceof XMLDocument ? XMLDocument.prototype : Document.prototype;
                 const copy = initDocument(cachedNode(id) ? Object.setPrototypeOf(cachedNode(id), proto) : Object.create(proto), type, id);
                 const encoding = this === docObj ? (mainEncoding ??= host.docStr('encoding')) : responseEncodings.get(this);
                 if (encoding) responseEncodings.set(copy, encoding);
+                if (this === docObj || streamFrames.has(this) || shadowParsingDocuments.has(this))
+                    shadowParsingDocuments.add(copy);
                 if (registeredTags.size) upgradeSubtree(copy);
                 return copy;
             }
             if (shallow && nodeRegistries.size) {
-                const registry = nodeRegistries.get(this[ID]);
+                const registry = nodeRegistries.get(source);
                 if (registry !== undefined) {
                     if (!registryData.get(registry)?.globalDocument) nodeRegistries.set(id, registry);
                     else if (!registryData.get(documentRegistry(this.ownerDocument))?.globalDocument) nodeRegistries.set(id, null);
                 }
+            }
+            if (shallow) {
+                const info = host.nodeInfo(source);
+                const copy = wrapFreshNode(id, info);
+                if (registeredTags.has(info)) upgradeElement(copy, info);
+                return copy;
             }
             const copy = wrapNode(id);
             if (registeredTags.size) upgradeSubtree(copy);
@@ -2475,10 +2485,6 @@
         get isConnected() { return false; }
         hasChildNodes() { return false; }
         contains(other) { return this === other; }
-        cloneNode() {
-            const d = currentAttr(this);
-            return makeAttr(this.ownerDocument, null, d.name, d.value, d.ns, d.local, d.prefix);
-        }
         isEqualNode(other) {
             const d = attrData.get(other);
             return !!d && this.namespaceURI === d.ns && this.localName === d.local && this.value === other.value;
@@ -2531,6 +2537,11 @@
         if (a && position === 20) return 4;
         if (b && position === 10) return 2;
         return position;
+    }
+    function cloneAttr(attr, doc) {
+        const d = currentAttr(attr);
+        doc ??= d.owner ? mutationNode(host.navOne(d.owner[ID], 'ownerDocument')) : d.doc;
+        return makeAttr(doc, null, d.name, d.value, d.ns, d.local, d.prefix);
     }
     function currentAttr(attr) {
         const d = attrData.get(attr);
@@ -5509,7 +5520,7 @@
         }
         importNode(node, options = false) {
             if (this !== docObj && !secondaryTypes.has(this)) throw new TypeError('Expected a Document');
-            if (!(node instanceof Node)) throw new TypeError('Expected a Node');
+            const source = requireNodeId(node);
             let deep, fallback = documentRegistry(this);
             if (typeof options === 'object' || typeof options === 'function') {
                 const registry = options?.customElementRegistry;
@@ -5519,12 +5530,8 @@
                 }
                 deep = !options?.selfOnly;
             } else deep = Boolean(options);
-            if (node instanceof Document || shadowHosts?.has(node)) throw new DOMException('Cannot import this node', 'NotSupportedError');
-            if (attrData.has(node)) {
-                const copy = node.cloneNode();
-                attrData.get(copy).doc = this;
-                return copy;
-            }
+            if (!source) return cloneAttr(node, this);
+            if (node === docObj || secondaryTypes.has(node) || shadowHosts?.has(node)) throw new DOMException('Cannot import this node', 'NotSupportedError');
             const copy = wrapNode(cloneInto(node, deep, this, fallback));
             if (registeredTags.size) upgradeSubtree(copy);
             return copy;
@@ -6287,8 +6294,8 @@
         const copies = clonableShadows || nodeRegistries.size || (target && fallback !== documentRegistry(target)) ? [null] : null;
         const id = host.cloneNode(source[ID], deep, target?.[ID] ?? 0, copies);
         if (!copies || !copies[0].length) return id;
-        const sourceDoc = source instanceof Document ? source : mutationNode(host.navOne(source[ID], 'ownerDocument'));
-        const targetId = target?.[ID] ?? (source instanceof Document ? id : sourceDoc[ID]);
+        const sourceDoc = source === docObj || secondaryTypes.has(source) ? source : mutationNode(host.navOne(source[ID], 'ownerDocument'));
+        const targetId = target?.[ID] ?? (source === sourceDoc ? id : sourceDoc[ID]);
         const sourceDefault = documentRegistry(sourceDoc);
         const targetDefault = targetId === docObj[ID] ? globalRegistry : nodeRegistries.get(targetId) ?? null;
         const targetGlobal = registryData.get(targetDefault)?.globalDocument ? targetDefault : null;
@@ -6474,13 +6481,13 @@
             if (def.observedAttributes.includes(local))
                 runAttrCallback(def.attributeChangedCallback, el, local, null, value, ns);
         }
-        if (el.isConnected && def.connectedCallback) {
+        if (def.connectedCallback && host.isConnected(el[ID])) {
             Reflect.apply(def.connectedCallback, el, []);
         }
     };
-    function upgradeElement(el) {
+    function upgradeElement(el, tag) {
         if (customStates.has(el)) return;
-        const tag = host.nodeInfo(el[ID]);
+        tag ??= host.nodeInfo(el[ID]);
         const registry = elementRegistry(el);
         if (!registry) return;
         const defs = registryData.get(registry).defs;
@@ -7139,8 +7146,10 @@
     htmlInterfaces.ul = htmlInterface('HTMLUListElement');
     htmlInterfaces.video = htmlInterface('HTMLVideoElement', mediaInterface);
 
+    const defineNodeProperty = Object.defineProperty, nodeIdDescriptor = {__proto__: null, value: 0};
     function registerNode(obj, id) {
-        Object.defineProperty(obj, ID, { value: id, enumerable: false, writable: false, configurable: false });
+        nodeIdDescriptor.value = id;
+        defineNodeProperty(obj, ID, nodeIdDescriptor);
         nodeCache.set(id, obj);
     }
     function wrapNode(id, htmlTag) {
@@ -7153,6 +7162,9 @@
         }
         const known = fresh && htmlInterfaces[htmlTag];
         const info = known ? htmlTag : fresh ? asciiLowerName(htmlTag) : host.nodeInfo(id);
+        return wrapFreshNode(id, info, known);
+    }
+    function wrapFreshNode(id, info, known) {
         const html = typeof info === 'string';
         const kindCode = html ? 1 : info[0];
         const ns = html ? htmlNS : info[2];
