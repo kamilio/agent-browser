@@ -4549,11 +4549,24 @@ fn handle_cdp_ws_rpc(
             )
         }
         "Page.printToPDF" => {
+            let error = |code, message: &str| {
+                let session = session_id_opt
+                    .as_deref()
+                    .map(|sid| format!(r#","sessionId":"{}""#, escape_json(sid)))
+                    .unwrap_or_default();
+                vec![format!(
+                    r#"{{"id":{id}{session},"error":{{"code":{code},"message":"{}"}}}}"#,
+                    escape_json(message),
+                )]
+            };
             let b64 = if let Some(target) = state.targets.get_mut(&target_id_from_path) {
-                let pdf = target.session.export_pdf().unwrap_or_default();
+                let pdf = match target.session.export_pdf() {
+                    Ok(pdf) => pdf,
+                    Err(_) => return error(-32000, "PDF rendering failed"),
+                };
                 base64_encode(&pdf)
             } else {
-                String::new()
+                return error(-32000, "PDF target is unavailable")
             };
             let stream_id = format!("pdf-stream-{}", state.next_script_num);
             state.next_script_num += 1;

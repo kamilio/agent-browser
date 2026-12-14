@@ -885,7 +885,7 @@ fn playwright_interface_accessibility_snapshot_markdown_server_browsh_and_zoom_p
     let pdf_bytes = page.pdf().expect("pdf");
     assert!(pdf_bytes.starts_with(b"%PDF-1.4\n"));
     let pdf_str = String::from_utf8_lossy(&pdf_bytes);
-    assert!(pdf_str.contains("Meeting Room Dashboard"));
+    assert!(pdf_str.contains("/Subtype /Image"));
 
     // 3. Browsh-style terminal preview renderer
     let browsh_frame = page.browsh_preview(80, 20).expect("browsh_preview");

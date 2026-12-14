@@ -971,47 +971,91 @@ pub fn bitmap_glyph(ch: char, bold: bool) -> [u8; 8] {
     }
 }
 
-pub fn render_page_to_pdf(tree: &DocumentTree, layout: &LayoutTree) -> Vec<u8> {
-    let text = crate::snapshot::extract_visible_text(tree, layout);
-    let mut stream_lines = Vec::new();
-    stream_lines.push("BT".to_owned());
-    stream_lines.push("/F1 12 Tf".to_owned());
-    let mut y = 760i32;
-    for line in text.lines().take(55) {
-        let escaped = line
-            .replace('\\', "\\\\")
-            .replace('(', "\\(")
-            .replace(')', "\\)");
-        stream_lines.push(format!("1 0 0 1 48 {y} Tm ({escaped}) Tj"));
-        y -= 14;
+/// Export painted pages, including SVG/canvas, with bounded raster pagination.
+/// Text uses the same glyph renderer as screenshots; this is a raster PDF.
+pub fn render_page_to_pdf(tree: &DocumentTree, layout: &LayoutTree) -> Result<Vec<u8>, String> {
+    let width = layout.viewport_width.ceil() as usize;
+    let height = layout.viewport_height.ceil() as usize;
+    if width == 0 || height == 0 || width > 2048 || height > 2048 {
+        return Err("PDF viewport exceeds raster limits".into());
     }
-    stream_lines.push("ET".to_owned());
-    let stream_body = stream_lines.join("\n");
-
-    let obj1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n".to_owned();
-    let obj2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n".to_owned();
-    let obj3 = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n".to_owned();
-    let obj4 = format!(
-        "4 0 obj\n<< /Length {} >>\nstream\n{}\nendstream\nendobj\n",
-        stream_body.len(),
-        stream_body
-    );
-    let obj5 =
-        "5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n".to_owned();
-
-    let mut pdf = String::from("%PDF-1.4\n");
+    let mut content_height = height as f64;
+    let mut lines = Vec::new();
+    for &id in layout.paint_order() {
+        if !layout.is_visible(id) {
+            continue;
+        }
+        let rect = layout.rect_of(id);
+        content_height = content_height.max(f64::from(rect.bottom()));
+        if tree.get(id).is_ok_and(|node| node.kind == NodeKind::Text) && rect.height > 0.0 {
+            lines.push((f64::from(rect.y), f64::from(rect.bottom())));
+        }
+    }
+    let clips = crate::paginate_document_pdf_clips(width, height, content_height, &lines)?;
+    let mut objects: Vec<Vec<u8>> = Vec::new();
+    objects.push(b"<< /Type /Catalog /Pages 2 0 R >>".to_vec());
+    let kids = (0..clips.len())
+        .map(|i| format!("{} 0 R", 3 + i * 3))
+        .collect::<Vec<_>>()
+        .join(" ");
+    objects.push(format!("<< /Type /Pages /Kids [{kids}] /Count {} >>", clips.len()).into_bytes());
+    // CSS pixels are 1/96 inch; PDF coordinates are 1/72 inch.
+    let page_width = width as f32 * 0.75;
+    let page_height = height as f32 * 0.75;
+    for (i, clip) in clips.iter().enumerate() {
+        let mut painted = layout.clone();
+        painted.transform_for_viewport(
+            tree,
+            0.0,
+            clip.y as f32,
+            0.0,
+            0.0,
+            1.0,
+            width as f32,
+            clip.height as f32,
+        );
+        painted.viewport_width = width as f32;
+        painted.viewport_height = clip.height as f32;
+        let framebuffer = render_page_to_framebuffer(tree, &painted);
+        let jpeg = framebuffer.to_jpeg_with_dimensions(width as u32, clip.height as u32);
+        let image_height = clip.height as f32 * 0.75;
+        let page_id = 3 + i * 3;
+        objects.push(format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {page_width} {page_height}] /Contents {} 0 R /Resources << /XObject << /Im0 {} 0 R >> >> >>", page_id + 1, page_id + 2).into_bytes());
+        let content = format!(
+            "q {page_width} 0 0 {image_height} 0 {} cm /Im0 Do Q\n",
+            page_height - image_height
+        );
+        objects.push(pdf_stream("", content.as_bytes()));
+        objects.push(pdf_stream(&format!("/Type /XObject /Subtype /Image /Width {width} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode", clip.height), &jpeg));
+    }
+    let mut pdf = b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = Vec::new();
-    for obj in [&obj1, &obj2, &obj3, &obj4, &obj5] {
+    for (i, object) in objects.iter().enumerate() {
         offsets.push(pdf.len());
-        pdf.push_str(obj);
+        pdf.extend_from_slice(format!("{} 0 obj\n", i + 1).as_bytes());
+        pdf.extend_from_slice(object);
+        pdf.extend_from_slice(b"\nendobj\n");
     }
     let xref_offset = pdf.len();
-    pdf.push_str("xref\n0 6\n0000000000 65535 f \n");
-    for off in offsets {
-        pdf.push_str(&format!("{off:010} 00000 n \n"));
+    pdf.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
     }
-    pdf.push_str(&format!(
-        "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n"
-    ));
-    pdf.into_bytes()
+    pdf.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    Ok(pdf)
+}
+
+fn pdf_stream(dictionary: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut object = format!("<< {dictionary} /Length {} >>\nstream\n", bytes.len()).into_bytes();
+    object.extend_from_slice(bytes);
+    object.extend_from_slice(b"\nendstream");
+    object
 }

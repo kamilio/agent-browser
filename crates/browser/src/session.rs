@@ -3691,9 +3691,10 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
     pub fn export_pdf(&self) -> Result<Vec<u8>, RuntimeError> {
         let page = self.page()?;
         page.with_tree(|tree| {
-            let layout = LayoutTree::compute(tree, 1280.0, 720.0);
+            let layout = LayoutTree::compute(tree, 816.0, 1056.0);
             render_page_to_pdf(tree, &layout)
-        })
+        })?
+        .map_err(RuntimeError::Engine)
     }
 
     pub fn audio_stats(&self) -> Result<Vec<ParticipantAudioStats>, RuntimeError> {
