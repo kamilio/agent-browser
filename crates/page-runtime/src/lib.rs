@@ -1782,6 +1782,10 @@ impl PageRuntime {
                     "Cannot set input value on a disabled or inert control".to_owned(),
                 ));
             }
+            let node = tree.get(element)?;
+            if matches!(node.tag_name.as_str(), "input" | "textarea") && node.get_attribute("readonly").is_some() {
+                return Err(DomError::InvalidInput("Cannot fill a readonly control".to_owned()));
+            }
             tree.set_active_element(Some(element))?;
             let is_editable = tree.is_content_editable(element);
             let tag = tree.get(element)?.tag_name.clone();
@@ -1805,40 +1809,6 @@ impl PageRuntime {
             } else {
                 tree.set_control_value(element, value)?;
                 let _ = tree.set_attribute(element, "value", value);
-            }
-            // Enable SSR-disabled submit buttons inside the same <form> (or document container for SPA div-forms) when user enters input
-            let mut found_form = false;
-            let mut cur = tree.get(element).ok().and_then(|n| n.parent);
-            while let Some(pid) = cur {
-                if let Ok(pnode) = tree.get(pid) {
-                    if pnode.tag_name.eq_ignore_ascii_case("form") {
-                        found_form = true;
-                        if let Ok(btns) = DocumentQueries::query_selector_all(
-                            tree,
-                            pid,
-                            "button[disabled], input[type=\"submit\"][disabled]",
-                        ) {
-                            for btn_id in btns {
-                                let _ = tree.remove_attribute(btn_id, "disabled");
-                            }
-                        }
-                        break;
-                    }
-                    cur = pnode.parent;
-                } else {
-                    break;
-                }
-            }
-            if !found_form {
-                if let Ok(btns) = DocumentQueries::query_selector_all(
-                    tree,
-                    tree.root(),
-                    "button[disabled], input[type=\"submit\"][disabled]",
-                ) {
-                    for btn_id in btns {
-                        let _ = tree.remove_attribute(btn_id, "disabled");
-                    }
-                }
             }
             Ok(())
         })??;

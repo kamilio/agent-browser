@@ -1953,22 +1953,11 @@ pub fn serialize_form(tree: &DocumentTree, form_or_control_id: NodeId) -> Option
     let mut fields = Vec::new();
     collect_form_controls(
         tree,
+        tree.root(),
         form_id,
-        if form_or_control_id != form_id {
-            Some(form_or_control_id)
-        } else {
-            None
-        },
+        if form_or_control_id != form_id { Some(form_or_control_id) } else { None },
         &mut fields,
     );
-    if form_or_control_id != form_id && !is_descendant_of(tree, form_or_control_id, form_id) {
-        collect_form_controls(
-            tree,
-            form_or_control_id,
-            Some(form_or_control_id),
-            &mut fields,
-        );
-    }
 
     Some(FormSubmission {
         form_id,
@@ -1979,28 +1968,12 @@ pub fn serialize_form(tree: &DocumentTree, form_or_control_id: NodeId) -> Option
     })
 }
 
-fn is_descendant_of(tree: &DocumentTree, node_id: NodeId, ancestor_id: NodeId) -> bool {
-    let mut cur = tree.get(node_id).ok().and_then(|n| n.parent);
-    while let Some(pid) = cur {
-        if pid == ancestor_id {
-            return true;
-        }
-        cur = tree.get(pid).ok().and_then(|n| n.parent);
-    }
-    false
-}
-
 fn find_enclosing_form(tree: &DocumentTree, start: NodeId) -> Option<NodeId> {
     if let Ok(start_node) = tree.get(start)
         && let Some(form_attr) = start_node.get_attribute("form")
-        && !form_attr.trim().is_empty()
-        && let Ok(Some(target_form)) = agent_browser_dom::DocumentQueries::get_element_by_id(
-            tree,
-            tree.root(),
-            form_attr.trim(),
-        )
     {
-        return Some(target_form);
+        let target = agent_browser_dom::DocumentQueries::get_element_by_id(tree, tree.root(), form_attr).ok()??;
+        return tree.get(target).ok().filter(|node| node.tag_name.eq_ignore_ascii_case("form")).map(|_| target);
     }
     let mut cur = Some(start);
     while let Some(id) = cur {
@@ -2019,6 +1992,7 @@ fn find_enclosing_form(tree: &DocumentTree, start: NodeId) -> Option<NodeId> {
 fn collect_form_controls(
     tree: &DocumentTree,
     node_id: NodeId,
+    form_id: NodeId,
     submitter: Option<NodeId>,
     fields: &mut Vec<(String, String)>,
 ) {
@@ -2029,34 +2003,9 @@ fn collect_form_controls(
         let tag = node.tag_name.to_ascii_lowercase();
         let disabled = tree.is_disabled(node_id);
         if !disabled {
-            let fallback_name = node
-                .get_attribute("name")
-                .map(str::trim)
-                .filter(|n| !n.is_empty())
-                .or_else(|| {
-                    let has_val = tree
-                        .control_value(node_id)
-                        .ok()
-                        .is_some_and(|v| !v.is_empty());
-                    if has_val && matches!(tag.as_str(), "input" | "textarea" | "select") {
-                        node.get_attribute("id")
-                            .map(str::trim)
-                            .filter(|s| !s.is_empty())
-                            .or_else(|| {
-                                node.get_attribute("autocomplete")
-                                    .map(str::trim)
-                                    .filter(|s| !s.is_empty())
-                            })
-                            .or_else(|| {
-                                node.get_attribute("type")
-                                    .map(str::trim)
-                                    .filter(|s| !s.is_empty())
-                            })
-                    } else {
-                        None
-                    }
-                });
-            if let Some(name) = fallback_name {
+            if let Some(name) = node.get_attribute("name").filter(|name| !name.is_empty())
+                && find_enclosing_form(tree, node_id) == Some(form_id)
+            {
                 match tag.as_str() {
                     "input" => {
                         let input_type = node
@@ -2102,7 +2051,7 @@ fn collect_form_controls(
     }
     let children = node.children.clone();
     for child in children {
-        collect_form_controls(tree, child, submitter, fields);
+        collect_form_controls(tree, child, form_id, submitter, fields);
     }
 }
 
