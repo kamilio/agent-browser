@@ -16,18 +16,19 @@ Live testing is authorized in `https://quora.zoom.us/j/7982110526`.
 
 - [ ] Pass a continuous 30-minute native call under normal scheduling with
   bidirectional received audio and video throughout, beyond the initial gallery
-  photo. Resolve codec delays under CPU contention: a 153 ms delivery gap occurred
-  with camera frames produced 33 ms apart; a 95 ms codec callback used 9 ms of CPU.
-  Correlate worker thread IDs with scheduling counters. Pin the intended Bun on
-  the browser's PATH; keep the existing timing thresholds. CPU affinity
-  experiments have not established a solution.
+  photo. Resolve worker scheduling starvation: a 136 ms codec callback used 4 ms
+  of CPU and spent about 132 ms runnable but waiting to execute. Qualify normal
+  CPU sharing for the media processes, with the intended Bun on the browser's
+  PATH and the existing timing thresholds. CPU affinity experiments have not
+  established a solution.
 - [ ] Verify received speech through independent transcription: counting,
   memory/recall after idle, interruption and concurrent video. Compare source
   speech when words are missing so generation and transport failures remain
   distinguishable. Include microphone/camera toggles and recording-storage load.
-- [ ] Live-test participant audio receipt/acknowledgement, retry after lost
-  replies, decoder replacement and final-tail flushing. Confirm durable capture
-  without duplicates or dropped samples, including simultaneous participant bursts.
+- [ ] Live-test decoder replacement and receipt retries while new participant
+  audio is arriving. Simultaneous sources, durable writes, drain/ACK retries after
+  capture, independent source tones and final partial-tail flushing pass; retain
+  those checks while verifying replacement without duplicates or dropped samples.
 - [ ] Measure active-call memory for microphone, camera and gallery combinations
   over the endurance run; idle codec-startup measurements do not bound it.
 - [ ] Close the notetaker acceptance gate on the final candidate: admission,
