@@ -461,24 +461,13 @@ pub fn sha256_base64(bytes: &[u8]) -> String {
     crate::encode_base64_standard(digest::digest(&SHA256, bytes).as_ref())
 }
 
-/// Verifies W3C Subresource Integrity (`integrity="sha256-..."`) against resource bytes.
+/// Verifies W3C Subresource Integrity against resource bytes.
 pub fn verify_subresource_integrity(bytes: &[u8], integrity_attr: &str) -> bool {
-    let trimmed = integrity_attr.trim();
-    if trimmed.is_empty() {
-        return true;
-    }
-    let mut expected_sha256 = Vec::new();
-    for token in trimmed.split_ascii_whitespace() {
-        let metadata_stripped = token.split('?').next().unwrap_or(token);
-        if let Some(digest_b64) = metadata_stripped.strip_prefix("sha256-") {
-            if !digest_b64.is_empty() {
-                expected_sha256.push(digest_b64);
-            }
+    match crate::parse_integrity_metadata(integrity_attr) {
+        Ok(Some(metadata)) => {
+            crate::verify_integrity(bytes, &metadata, bytes.len()).unwrap_or(false)
         }
+        Ok(None) => true,
+        Err(_) => false,
     }
-    if expected_sha256.is_empty() {
-        return true;
-    }
-    let actual = sha256_base64(bytes);
-    expected_sha256.into_iter().any(|exp| exp == actual)
 }

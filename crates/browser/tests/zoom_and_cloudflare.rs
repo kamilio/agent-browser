@@ -2217,16 +2217,14 @@ fn pcm_capture_resampler_route_glob_retry_after_and_replaced_box_integrate() {
 fn subresource_integrity_shrink_to_fit_and_select_owner_integrate() {
     use agent_browser_dom::{DocumentQueries, nearest_select_owner, parse_html_document};
     use agent_browser_layout::{resolve_shrink_to_fit_box_width, word_spacing_advance};
-    use agent_browser_net::{
-        IntegrityAlgorithm, parse_integrity_metadata, verify_sha256_integrity,
-    };
+    use agent_browser_net::{IntegrityAlgorithm, parse_integrity_metadata, verify_integrity};
 
     let sri = parse_integrity_metadata("sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0=")
         .unwrap()
         .unwrap();
     assert_eq!(sri.algorithm, IntegrityAlgorithm::Sha256);
-    assert!(verify_sha256_integrity(b"abc", &sri, 1024).unwrap());
-    assert!(!verify_sha256_integrity(b"abd", &sri, 1024).unwrap());
+    assert!(verify_integrity(b"abc", &sri, 1024).unwrap());
+    assert!(!verify_integrity(b"abd", &sri, 1024).unwrap());
 
     let doc = parse_html_document(
         r#"<select id="speaker"><optgroup><option id="out1">Headphones</option></optgroup></select>"#,

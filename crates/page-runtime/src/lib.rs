@@ -2981,7 +2981,7 @@ fn data_script_source(
         DecodeError::InvalidBase64(_) => NetError::InvalidUrl("Invalid base64 script".into()),
     })?;
     if let Some(hash) = integrity
-        && !agent_browser_net::verify_sha256_integrity(&bytes, hash, limit).unwrap_or(false)
+        && !agent_browser_net::verify_integrity(&bytes, hash, limit).unwrap_or(false)
     {
         return Err(NetError::InvalidUrl("Script integrity mismatch".into()));
     }

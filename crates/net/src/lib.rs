@@ -498,7 +498,7 @@ pub fn parse_integrity_metadata(value: &str) -> Result<Option<IntegrityMetadata>
     if value.len() > 16_384 {
         return Err("Subresource integrity metadata limit exceeded".to_owned());
     }
-    let items: Vec<&str> = value.split(' ').collect();
+    let items: Vec<&str> = value.split_ascii_whitespace().collect();
     if items.len() > 128 {
         return Err("Subresource integrity metadata limit exceeded".to_owned());
     }
@@ -549,8 +549,8 @@ fn encode_base64_standard(bytes: &[u8]) -> String {
     out
 }
 
-/// Verifies SHA-256 `IntegrityMetadata` against `bytes` within `max_bytes` (`src/subresource-integrity.ts`).
-pub fn verify_sha256_integrity(
+/// Verifies the strongest supported SRI digest within `max_bytes`.
+pub fn verify_integrity(
     bytes: &[u8],
     metadata: &IntegrityMetadata,
     max_bytes: usize,
@@ -558,14 +558,19 @@ pub fn verify_sha256_integrity(
     if bytes.len() > max_bytes {
         return Err("Subresource integrity byte limit exceeded".to_owned());
     }
-    if metadata.algorithm != IntegrityAlgorithm::Sha256 {
-        return Ok(false);
-    }
-    let actual_b64 = encode_base64_standard(&sha256(bytes));
-    Ok(metadata
-        .values
-        .iter()
-        .any(|expected| expected == &actual_b64))
+    let algorithm = match metadata.algorithm {
+        IntegrityAlgorithm::Sha256 => &ring::digest::SHA256,
+        IntegrityAlgorithm::Sha384 => &ring::digest::SHA384,
+        IntegrityAlgorithm::Sha512 => &ring::digest::SHA512,
+    };
+    let actual_b64 = encode_base64_standard(ring::digest::digest(algorithm, bytes).as_ref());
+    Ok(metadata.values.iter().any(|expected| {
+        expected
+            .replace('-', "+")
+            .replace('_', "/")
+            .trim_end_matches('=')
+            == actual_b64.trim_end_matches('=')
+    }))
 }
 
 /// Supported RFC 6455 WebSocket frame opcodes (`src/websocket-frames.ts`).

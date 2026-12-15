@@ -4,7 +4,7 @@ use super::DomState;
 use agent_browser_dom::NodeId;
 use agent_browser_net::{
     FetchCredentials, IntegrityMetadata, LiveSocketTransport, ParsedUrl, RawHttpExchange,
-    check_cors, parse_integrity_metadata, verify_sha256_integrity,
+    check_cors, parse_integrity_metadata, verify_integrity,
 };
 use std::{
     sync::mpsc::{Receiver, TryRecvError, sync_channel},
@@ -545,7 +545,7 @@ impl ScriptRequest {
             return None;
         }
         if let Some(hash) = &self.integrity
-            && (self.opaque || !verify_sha256_integrity(bytes, hash, limit).unwrap_or(false))
+            && (self.opaque || !verify_integrity(bytes, hash, limit).unwrap_or(false))
         {
             return None;
         }
