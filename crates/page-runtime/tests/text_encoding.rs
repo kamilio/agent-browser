@@ -33,6 +33,62 @@ fn encode_into_respects_view_bounds_and_complete_scalars() {
 }
 
 #[test]
+fn fatal_decode_resets_stream_state_and_bom_handling() {
+    let timeout = Duration::from_secs(2);
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 1 << 20,
+            source_bytes: 1 << 20,
+        },
+        "<!doctype html>",
+        "https://encoding.test/",
+        None,
+    )
+    .unwrap();
+    // Encoding Standard decode() step 5.4 resets even a streaming decoder on error.
+    page.evaluate(
+        r#"
+        function fails(decoder, bytes, stream = true) {
+            try { decoder.decode(Uint8Array.from(bytes), {stream}); }
+            catch (error) { if (error instanceof TypeError) return; throw error; }
+            throw Error('Malformed bytes were accepted');
+        }
+        for (const [encoding, bad, next, expected] of [
+            ['iso-2022-jp', [0x1b,0x28,0x4a,0xff], [0x7e], '~'],
+            ['iso-2022-jp', [0x1b,0x28,0x49,0xff], [0x42], 'B'],
+            ['euc-jp', [0x8f,0xa2,0x20], [0xa1,0xa1], '\u3000'],
+            ['utf-8', [0xfd,0xef], [], ''],
+        ]) {
+            const decoder = new TextDecoder(encoding, {fatal:true});
+            fails(decoder, bad);
+            if (decoder.decode(Uint8Array.from(next)) !== expected) throw Error(encoding);
+        }
+        for (const [encoding, bom, text] of [
+            ['utf-8', [0xef,0xbb,0xbf], [0x41]],
+            ['utf-16le', [0xff,0xfe], [0x41,0]],
+            ['utf-16be', [0xfe,0xff], [0,0x41]],
+        ]) {
+            const decoder = new TextDecoder(encoding, {fatal:true});
+            if (decoder.decode(Uint8Array.from([...bom, ...text]), {stream:true}) !== 'A')
+                throw Error('Initial BOM');
+            fails(decoder, encoding === 'utf-8' ? [0xff] :
+                encoding === 'utf-16le' ? [0,0xdc] : [0xdc,0]);
+            if (decoder.decode(Uint8Array.from([...bom, ...text])) !== 'A')
+                throw Error('BOM state survived error: ' + encoding);
+        }
+        const decoder = new TextDecoder('iso-2022-jp', {fatal:true});
+        decoder.decode(Uint8Array.of(0x1b,0x28,0x4a), {stream:true});
+        if (decoder.decode(Uint8Array.of(0x7e)) !== '\u203e')
+            throw Error('Successful stream lost state');
+    "#,
+        "fatal-stream.js",
+        timeout,
+    )
+    .unwrap();
+}
+
+#[test]
 fn blob_response_and_codec_streams_share_the_same_pipe_protocol() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html(

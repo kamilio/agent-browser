@@ -1726,7 +1726,7 @@ fn text_decoder<'js>(
                 debug_assert_eq!(status, encoding_rs::CoderResult::InputEmpty);
                 false
             };
-            if stream {
+            if stream && !malformed {
                 pending = Some(decoder);
             }
             if malformed {

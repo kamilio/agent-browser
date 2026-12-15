@@ -64,8 +64,7 @@ support in the deployed browser.
 - [ ] Complete cross-realm stream/structured-clone transfer and shared-memory
   coverage, including worker/service-worker harnesses and WebIDL checks.
 - [ ] Close live HTTP revalidation, header-dependent fetch/XHR, streaming upload
-  and request-duplex gaps. Fix EUC-JP recovery after a fatal streaming error
-  without regressing UTF-8 recovery.
+  and request-duplex gaps.
 - [ ] Complete rich-text editing, clipboard, undo and collection behavior with
   upstream and WebDriver checks; preserve native input and selection handling.
 
@@ -88,8 +87,7 @@ support in the deployed browser.
 - [ ] Run the full upstream WPT suite with its required HTTP/HTTPS, worker,
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
   timeouts and pages producing no assertions remain coverage gaps.
-- [ ] Verify the status of the previously launched browser campaign before
-  starting another. Complete a 24-hour run through the Automations viewer on
+- [ ] Complete a 24-hour run through the Automations viewer on
   at least 1,000 distinct complex pages, with no failures or native process
   restarts. Keep failing native pages in the corpus.
 - [ ] Add application-specific acceptance to the viewer campaign: navigation,
