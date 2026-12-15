@@ -1,15 +1,87 @@
-# Agent browser
+<h1 align="center">Agent Browser</h1>
 
-An in-progress, standalone browser for agents, migrating to Rust with embedded
-QuickJS-NG through `rquickjs`. The native engine is independent of Chromium,
-Firefox and remote browsers. The existing TypeScript/SafeJS browser remains the
-behavior reference during the port.
+<p align="center"><strong>Zoom automation. Passkeys you control.</strong></p>
+<p align="center">A standalone browser built in Rust, with JavaScript powered by QuickJS-NG.</p>
+<p align="center">
+  <a href="#zoom-authentication">Zoom authentication</a> ·
+  <a href="#bring-your-passkey-provider">Passkey API</a> ·
+  <a href="#build">Build</a> ·
+  <a href="CLI.md">CLI reference</a> ·
+  <a href="TASKS.md">Project status</a>
+</p>
 
-The Rust workspace includes the browser CLI, CDP adapter, DOM, networking,
-WebAssembly workers and Zoom media transport. Compatibility remains partial;
-see `TASKS.md` for current acceptance results and outstanding limitations.
+Run the Zoom SSO flow, handle password forms, and answer WebAuthn challenges
+with a passkey provider supplied by your application. The native browser runs
+without Chromium, Firefox, or a remote browser service.
 
-Rust callers can supply an in-process passkey provider:
+- **Working Zoom login:** fresh Okta password + passkey authentication has reached
+  Zoom and returned a valid Hub token without existing cookies or user interaction.
+- **Your credential provider:** inject a Rust signer, import an enrolled ES256
+  passkey into memory, or use the built-in persistent software authenticator.
+- **Built for agents:** embed a browser session in Rust or use the CLI and CDP
+  adapter. The workspace also includes Zoom audio/video transport and capture.
+
+## Zoom authentication
+
+```mermaid
+flowchart LR
+    A[Your application] --> B[Zoom SSO]
+    B --> C[Okta password form]
+    C --> D[Passkey provider signs challenge]
+    D --> E[Zoom cookies + Hub token]
+    E --> F[Caller validates identity and saves session]
+```
+
+The included `zoom-okta-login` worker drives the real login pages using the
+native browser. Its current integration targets `quora.zoom.us` and
+`quora.okta.com`, with an enrolled passkey imported from 1Password.
+
+**Verified live:** login from an empty cookie jar, renewal from a separate native
+process, and recovery after Zoom rejected a deliberately invalid session cookie.
+The companion Automations integration renews authentication every 15 minutes;
+on an authentication rejection it runs the worker, checks the expected Zoom
+user/account and token expiry, and atomically saves refreshed cookies.
+
+Passwords and signing keys travel through a private stdin pipe and stay in
+process memory. The worker returns credentials through stdout for its caller to
+consume. Its login path needs no temporary credential file or browser profile.
+
+The observed Okta policy requests **preferred** user verification, which permits
+this unattended flow. The imported passkey provider rejects **required** PIN or
+biometric verification. Revoked credentials or a changed policy can still require
+operator action.
+
+<details>
+<summary><strong>Login worker protocol and caller responsibilities</strong></summary>
+
+Build the helper using the command in [Build](#build). Both stdin and stdout must
+be pipes. The input is seven byte strings, each prefixed with its length as a
+big-endian `u32`, followed by EOF:
+
+1. Username (UTF-8).
+2. Password (UTF-8).
+3. RP ID (UTF-8).
+4. Credential ID (raw bytes).
+5. User handle (raw bytes).
+6. P-256 private scalar (32 bytes).
+7. Uncompressed public point (65 bytes).
+
+Output is a version-1 JSON envelope containing Zoom cookies and a Hub token.
+**Treat stdout as credentials; never send it to a terminal or log.** Errors are
+fixed codes on stderr. The caller must supervise the process group, bound the
+full attempt, and validate token expiry and the expected Zoom identity before
+publishing cookies. Automations provides that supervision and the vault JSON
+adapter; raw vault JSON is not the worker's input format.
+
+The worker has a 90-second login deadline. Its supervisor must also enforce an
+external deadline for blocked transports and credential input. Password rejection
+is not retried inside the worker; the caller owns retry policy and backoff.
+
+</details>
+
+## Bring your passkey provider
+
+Attach your signer directly to a Rust browser session:
 
 ```rust
 use agent_browser::{BrowserSession, PasskeyProvider};
@@ -23,46 +95,246 @@ fn connect(provider: Rc<dyn PasskeyProvider>) -> Result<BrowserSession, Box<dyn 
 }
 ```
 
-`PasskeyProvider::create` enrolls a credential; `get` signs a fresh request.
-`PasskeyRequest` carries the browser-validated origin, RP ID, client-data hash and
-`UserVerification::{Required, Preferred, Discouraged}`. The provider retains its
-private keys and returns WebAuthn response bytes. Provider calls are synchronous;
-external I/O must have its own deadline. The same provider survives navigation and
-reload, and replacing it also updates the current page.
+The provider retains its private keys. The browser supplies the validated origin,
+RP ID, client-data hash, and requested verification level. Your provider returns
+WebAuthn response bytes; the page never receives the signing key. The provider
+survives navigation and reload, and replacing it updates the current page.
 
-The built-in `SoftwareAuthenticator` implements this interface; the convenience
-method `enable_software_authenticator(path)` opens its private persistent store.
-Current support is ES256 platform credentials with exact-host RP IDs. Capability
-reporting alone never satisfies required user verification: the response must
-carry the verified-user flag. The built-in store performs no PIN or biometric
-verification and rejects that requirement.
+- **Custom signer:** implement `PasskeyProvider::create` for enrollment and `get`
+  for assertions. Calls are synchronous; external I/O needs its own deadline.
+- **Existing vault passkey:** use
+  `ImportedPasskey::from_private_key_and_public_key(rp_id, id, user_handle, private_key, public_key)`.
+  It validates matching P-256 key parts and holds them in memory without writing
+  files. Supply the decoded 32-byte scalar and 65-byte uncompressed public point
+  from the enrolled credential's JWK. Import does not enroll a new credential.
+- **Persistent software authenticator:** call
+  `browser.enable_software_authenticator(path)` to open the built-in private
+  credential store, or supply `SoftwareAuthenticator` through the same interface.
 
-`ImportedPasskey::from_private_key_and_public_key(rp_id, id, user_handle,
-private_key, public_key)` imports an existing backed-up ES256 vault credential.
-Pass the 32-byte P-256 scalar and 65-byte uncompressed public point decoded from
-the vault's JWK. The importer checks that the key parts match, retains them in
-memory, and never writes a credential file. Assertions report backup eligibility
-and state, but do not claim PIN/biometric verification.
+Current support covers **ES256 platform credentials with exact-host RP IDs**.
+The built-in providers do not perform PIN or biometric verification and reject
+requests requiring it. A custom provider must actually perform verification
+before reporting it; capability reporting alone does not satisfy the browser.
 
-The `zoom-okta-login` worker completes Quora Zoom SSO with the vault's password
-and enrolled passkey, then checks the real Hub token endpoint. Fresh processes
-have completed this flow without cookies or user interaction. The observed Okta
-challenge requests preferred user verification; a policy change requiring actual
-user verification fails explicitly.
+See the [provider interface](crates/net/src/authenticator.rs),
+[provider integration tests](crates/browser/tests/passkey_provider.rs), and
+[imported passkey tests](crates/net/tests/imported_passkey.rs).
 
-Build with `cargo build --release -p agent-browser --bin zoom-okta-login`.
-The worker requires piped stdin and stdout. Its private stdin protocol is seven
-big-endian u32-length byte strings: username, password, RP ID, credential ID,
-user handle, private scalar, public point. It emits a version-1 JSON envelope with
-Zoom cookies and a Hub token; treat stdout as credentials. Errors are fixed codes
-on stderr. The caller must supervise its process group and validate token expiry
-and the expected Zoom identity before publishing cookies. Automations supplies
-that supervisor and the vault JSON adapter.
+## Build
 
-Ordinary HTTPS redirects/reloads do not require a prior click. Cross-origin
-frames expose a restricted window object while keeping their documents
-inaccessible. Separate cross-origin child execution remains incomplete; no
-message acknowledgement is synthesized for an unloaded frame.
+Requires Rust/Cargo, a C compiler for QuickJS, and a C++20 compiler for the bundled
+Ada URL parser. From the repository root:
+
+```bash
+# Standalone browser
+cargo build --release --locked -p agent-browser --bin agent-browser
+
+# Native Zoom + Okta login worker
+cargo build --release --locked -p agent-browser --bin zoom-okta-login
+```
+
+Cargo writes the executables to `target/release/` by default. See the
+[CLI reference](CLI.md) for browser commands and service usage. For programmatic
+use, embed the `agent-browser` crate from this workspace.
+
+## What works today
+
+The native engine includes DOM, layout, networking, JavaScript, WebAssembly
+workers, browser automation, and Zoom media transport. The authenticated Zoom
+flow above is live-tested. General web compatibility is still in progress;
+[TASKS.md](TASKS.md) records current acceptance results and outstanding gates.
+
+Ordinary HTTPS redirects and reloads work without a prior click. Cross-origin
+iframes expose restricted window objects while protecting their documents.
+Separate cross-origin child execution remains incomplete. Bitmap text, dynamic
+stylesheets, CSS imports, and webfonts also have outstanding limitations.
+
+Zoom audio/video transport, participant capture, and playout diagnostics have
+separate test gates. A successful login or meeting admission does not establish
+that another participant can hear or see the agent. The native Rust engine is
+the development target; TypeScript/SafeJS remains a historical behavior reference.
+
+## Developer reference
+
+<details>
+<summary><strong>Build and test gates</strong></summary>
+
+## Development
+
+Native builds need a C compiler for QuickJS and a C++20 compiler for the bundled Ada URL parser.
+Cargo precompiles the DOM and [Web Streams 4.3.0](https://www.npmjs.com/package/web-streams-polyfill/v/4.3.0) for native builds. Cross builds use the same JavaScript source.
+
+```bash
+cargo build --release --locked -p agent-browser --bin agent-browser
+cargo test --workspace --locked
+```
+
+The Zoom media gate also runs as part of Cargo tests and requires Bun:
+
+```bash
+cargo test --locked -p agent-browser --lib --test zoom_audio_gate
+```
+
+It exercises delayed PCM packets, exact sample continuity, partial replies,
+interruption, delayed stream completion, pipe fragmentation/backpressure, video timer stalls,
+blocked diagnostic writes, worker transport and the bundled Rust/JS handoff.
+The old 40 ms audio buffer is a fault-injection control which must reproduce gaps.
+Live websites, SafeJS, sockets and TTY/PTY checks are separate acceptance gates.
+
+To check codec initialization with already cached Zoom assets, including roster
+updates arriving before WASM finishes loading:
+
+```bash
+ZOOM_CODEC_ASSETS="$HOME/.cache/agent-browser/zoom-media" bun test scripts/zoom-audio-startup.test.mjs
+```
+
+This test runs the actual codec with network access disabled. It is skipped when
+`ZOOM_CODEC_ASSETS` is unset; the normal media gate still tests update ordering.
+
+</details>
+
+<details>
+<summary><strong>Zoom media operation and diagnostics</strong></summary>
+
+## Zoom media operation
+
+The release binary bundles its matching publisher scripts. Source checkout edits
+cannot alter a running release's speech protocol; rebuild the binary to apply
+media changes. On Linux, each browser uses a private directory under `/dev/shm`
+for bundled scripts and low-frequency signaling state. Live PCM, video state and
+playout statistics use anonymous stdin/stdout pipes with bounded buffers; they
+do not read, append, or poll media files. Normal shutdown and the publisher's parent watch
+remove it. Zoom's public codec assets are cached in `~/.cache/agent-browser/zoom-media`.
+
+Microphone signaling starts muted and stays muted while audio initializes.
+Each audio codec receives participant/key updates only after its own session
+starts, using the latest roster at that point. Meeting admission can precede
+audio readiness; seeing the bot in the room does not establish that capture has
+started.
+
+The WebSocket transport answers server keepalive pings with masked pongs before
+returning control to callers. Unexpected Zoom signaling or media-publisher loss
+is reported through the capture binding after buffered PCM drains, including
+the last partial block. These failures preserve their transport cause instead
+of waiting for the consumer's generic capture-stall timeout.
+
+PCM streams carry explicit start, sample rate, volume, finish and cancellation
+commands after page evaluation succeeds. The encoder prebuffers 400 ms and
+restores that margin during sustained silence before beginning the next word.
+This accommodates the producer's omitted silence without stopping mid-word to
+refill. Genuine starvation remains a reported fault. Streaming backlog is bounded to six seconds; complete
+standalone replies are limited to five minutes. Streaming camera frames drive
+video encoding directly from the producer's clock; legacy frame files use a
+monotonic 30 fps sampler that skips obsolete frames after stalls. Disk diagnostic writes are
+asynchronous and bounded. Older browser binaries are accepted through the raw
+PCM adapter, whose reply boundaries are inferred and less precise. Camera frames
+arrive over the existing local WebSocket stream from the renderer stdout pipe;
+a single latest frame replaces obsolete video. Absolute frame-file sources
+remain supported for older callers.
+
+`Zoom.getAudioPlayoutStats` returns `{available, stats}`. Check `stats.at` for
+freshness (normally updated every 250 ms), `protocol`, `sourceFailed`, `errors`,
+`underruns`, `gapMs`, `lateTicks`, sample accounting and queued duration. Raw
+underruns include deliberately suppressed source silence. `audibleUnderruns`
+and `audibleGapMs` count gaps without at least 100 ms below 0.002 RMS preceding
+them; use the received-audio gate as well, since quiet speech can fall below that
+threshold. The `video` counters report frames, skipped ticks, repeated source frames, maximum
+frame gap and source age. `transportFailed` reports broken pipes or queue overflow;
+`captureOverrunSamples` reports a capture consumer falling behind the 30-second
+ring buffer. `Zoom.startAudioCapture` connects a private Unix socket supplied by
+an authorized Zoom target to a dedicated PCM delivery thread, independent of
+CDP evaluation and rendering. The framed stream uses the media pipe header:
+18 = `pcm16-v1` readiness, 16 = little-endian f64 sample-end epoch milliseconds
+followed by PCM16 at 16 kHz, 20 = little-endian u64 missing samples, 22 = one-byte
+pause state/heartbeat, 19 = clean end, and 21 = a bounded failure code. Client
+control bytes are 0 = stop/drain, 1 = pause, 2 = resume. Overruns report a gap and
+resume retained audio without failing Zoom media. Legacy page capture retains
+its existing failure behavior. `cdpDelays` retains eight sanitized operations
+whose queue or processing time exceeded one second; CDP input queues are bounded
+to 128 commands. `pendingGapMs` is provisional until PCM resumes; `trailingWaitMs`
+counts quiet time discarded when the reply finishes. `silenceRebuffers` records
+margin restored during existing pauses. Video `sourceFailed` and `lastFrameAt`
+expose a disconnected or stalled frame stream; `frameRate` measures frame delivery
+over active encoding intervals, excluding time with the camera off. These measure handoff to the codec workers. They do
+not prove what another Zoom participant hears or sees; fresh live acceptance
+must verify received audio and video before declaring the regression fixed.
+
+`Zoom.participantAudio` uses an owner-scoped receipt protocol. `start` returns
+`acknowledged: true`; `drain` returns up to 16 chunks with a stable `receipt`
+until `ack` confirms durable storage. Repeating `start` or `ack` is safe.
+The native queue retains 64 MiB; exhaustion preserves queued chunks and reports
+failure after they drain. `finish` flushes decoded partial chunks and reports
+`finished: true` only after the final batch is acknowledged. `stop` aborts and
+releases the owner. Use matching browser and notetaker releases. Publisher pipe
+buffering allows a burst from all 16 supported participant decoders, with a
+1 MiB bound. These buffers do not survive process death.
+
+The publisher reads legacy roster/chat/control files asynchronously, with only
+one poll in flight. Audio and video timers use cached control state; mute signals
+retain only the latest pending value if their asynchronous writer stalls. This
+keeps control-file I/O out of the PCM clock without building an unbounded queue.
+
+</details>
+
+<details>
+<summary><strong>Browser compatibility campaigns</strong></summary>
+
+## Reference corpus profiling
+
+`scripts/corpus-profile.mjs` measures public candidate pages with an independent
+Chromium reference from the Automations checkout. Native compatibility does not
+affect selection. The input is JSON with a `source` URL and a `candidates` array
+of `{ "rank": 1, "url": "https://example.org/" }` entries. Keep downloaded inputs
+and profiling output in ignored temporary storage. Live probes require explicit
+authorization; the offline selection tests run with
+`bun test scripts/corpus-profile.test.mjs`.
+
+```bash
+TMPDIR=/tmp bun scripts/corpus-profile.mjs --mode profile --allow-network yes --input tmp/browser-campaign/candidates.json --output tmp/browser-campaign/profiles.jsonl --limit 5000 --workers 2 --settle-ms 5000
+bun scripts/corpus-profile.mjs --mode select --input tmp/browser-campaign/profiles.jsonl --output tmp/browser-campaign/corpus.json --count 1000
+```
+
+Selection requires a completed profile, deduplicates redirect destinations, and
+ranks reference DOM, script, control, frame, graphics and resource measurements.
+The ranking applies to that candidate pool. Error/challenge pages remain in the
+raw results. Neither successful profiling nor selection proves native browser
+support or application-specific interaction correctness. Output files are never
+silently overwritten or resumed; check the actual process before starting
+another run. `--automations` selects a different Automations checkout.
+
+## Native viewer campaign
+
+`scripts/browser-campaign.mjs` pins a copy of the native executable and exercises
+the selected pages through the real Automations service and viewer. Chromium
+only observes the viewer. Each visit checks fetched content, JPEG and PNG decoding,
+scrolling, viewport changes, available search editing, and a same-origin link with
+Back navigation. It records failures, completed checks, reconnects, native memory,
+process identity, and hashes of the binary, corpus, and runner in an exclusive
+temporary output directory.
+
+```bash
+TMPDIR=/tmp AUTOMATIONS_VIEWER_TEST=1 bun test scripts/browser-campaign.test.mjs
+TMPDIR=/tmp bun scripts/browser-campaign.mjs --allow-network yes --corpus tmp/browser-campaign/corpus.json --output tmp/browser-campaign/native-24h --duration-seconds 86400
+```
+
+The integration test accepts `AGENT_BROWSER_TEST_BINARY` and `AUTOMATIONS_REPO`.
+The campaign defaults to `target/release/agent-browser` and `../../automations`;
+override them with `--binary` and `--automations`. For a short pilot, supply a
+JSON object with a `pages` array of `{ "url": "https://example.org/" }` entries
+and set `--max-visits 5 --duration-seconds 300 --dwell-ms 5000`.
+
+The broad coverage gate requires a completed run of at least 24 hours, at least
+1,000 distinct pages passing, and no failures or native process restarts. Failed
+pages stay in the results. A short pilot cannot satisfy this gate. Application
+specific acceptance remains unverified: these broad interactions do not exercise
+every application workflow. This command does not switch the public viewer's
+backend. Check the live process and status before launching another campaign,
+and remove obsolete pilot artifacts after recording their outcome in `TASKS.md`.
+
+</details>
+
+<details>
+<summary><strong>Historical TypeScript runtime and audio APIs</strong></summary>
 
 The following API notes describe the historical TypeScript implementation.
 
@@ -143,168 +415,4 @@ looping, variable playback rates, full audio EventTarget behavior, hardware medi
 WebRTC, AudioWorklet, feedback graphs and other oscillator types remain unsupported.
 This graph does not establish working Zoom microphone audio.
 
-## Development
-
-Native builds need a C compiler for QuickJS and a C++20 compiler for the bundled Ada URL parser.
-Cargo precompiles the DOM and [Web Streams 4.3.0](https://www.npmjs.com/package/web-streams-polyfill/v/4.3.0) for native builds. Cross builds use the same JavaScript source.
-
-```bash
-cargo build --release --locked -p agent-browser --bin agent-browser
-cargo test --workspace --locked
-```
-
-The Zoom media gate also runs as part of Cargo tests and requires Bun:
-
-```bash
-cargo test --locked -p agent-browser --lib --test zoom_audio_gate
-```
-
-It exercises delayed PCM packets, exact sample continuity, partial replies,
-interruption, delayed stream completion, pipe fragmentation/backpressure, video timer stalls,
-blocked diagnostic writes, worker transport and the bundled Rust/JS handoff.
-The old 40 ms audio buffer is a fault-injection control which must reproduce gaps.
-Live websites, SafeJS, sockets and TTY/PTY checks are separate acceptance gates.
-
-To check codec initialization with already cached Zoom assets, including roster
-updates arriving before WASM finishes loading:
-
-```bash
-ZOOM_CODEC_ASSETS="$HOME/.cache/agent-browser/zoom-media" bun test scripts/zoom-audio-startup.test.mjs
-```
-
-This test runs the actual codec with network access disabled. It is skipped when
-`ZOOM_CODEC_ASSETS` is unset; the normal media gate still tests update ordering.
-
-## Reference corpus profiling
-
-`scripts/corpus-profile.mjs` measures public candidate pages with an independent
-Chromium reference from the Automations checkout. Native compatibility does not
-affect selection. The input is JSON with a `source` URL and a `candidates` array
-of `{ "rank": 1, "url": "https://example.org/" }` entries. Keep downloaded inputs
-and profiling output in ignored temporary storage. Live probes require explicit
-authorization; the offline selection tests run with
-`bun test scripts/corpus-profile.test.mjs`.
-
-```bash
-TMPDIR=/tmp bun scripts/corpus-profile.mjs --mode profile --allow-network yes --input tmp/browser-campaign/candidates.json --output tmp/browser-campaign/profiles.jsonl --limit 5000 --workers 2 --settle-ms 5000
-bun scripts/corpus-profile.mjs --mode select --input tmp/browser-campaign/profiles.jsonl --output tmp/browser-campaign/corpus.json --count 1000
-```
-
-Selection requires a completed profile, deduplicates redirect destinations, and
-ranks reference DOM, script, control, frame, graphics and resource measurements.
-The ranking applies to that candidate pool. Error/challenge pages remain in the
-raw results. Neither successful profiling nor selection proves native browser
-support or application-specific interaction correctness. Output files are never
-silently overwritten or resumed; check the actual process before starting
-another run. `--automations` selects a different Automations checkout.
-
-## Native viewer campaign
-
-`scripts/browser-campaign.mjs` pins a copy of the native executable and exercises
-the selected pages through the real Automations service and viewer. Chromium
-only observes the viewer. Each visit checks fetched content, JPEG and PNG decoding,
-scrolling, viewport changes, available search editing, and a same-origin link with
-Back navigation. It records failures, completed checks, reconnects, native memory,
-process identity, and hashes of the binary, corpus, and runner in an exclusive
-temporary output directory.
-
-```bash
-TMPDIR=/tmp AUTOMATIONS_VIEWER_TEST=1 bun test scripts/browser-campaign.test.mjs
-TMPDIR=/tmp bun scripts/browser-campaign.mjs --allow-network yes --corpus tmp/browser-campaign/corpus.json --output tmp/browser-campaign/native-24h --duration-seconds 86400
-```
-
-The integration test accepts `AGENT_BROWSER_TEST_BINARY` and `AUTOMATIONS_REPO`.
-The campaign defaults to `target/release/agent-browser` and `../../automations`;
-override them with `--binary` and `--automations`. For a short pilot, supply a
-JSON object with a `pages` array of `{ "url": "https://example.org/" }` entries
-and set `--max-visits 5 --duration-seconds 300 --dwell-ms 5000`.
-
-The broad coverage gate requires a completed run of at least 24 hours, at least
-1,000 distinct pages passing, and no failures or native process restarts. Failed
-pages stay in the results. A short pilot cannot satisfy this gate. Application
-specific acceptance remains unverified: these broad interactions do not exercise
-every application workflow. This command does not switch the public viewer's
-backend. Check the live process and status before launching another campaign,
-and remove obsolete pilot artifacts after recording their outcome in `TASKS.md`.
-
-## Zoom media operation
-
-The release binary bundles its matching publisher scripts. Source checkout edits
-cannot alter a running release's speech protocol; rebuild the binary to apply
-media changes. On Linux, each browser uses a private directory under `/dev/shm`
-for bundled scripts and low-frequency signaling state. Live PCM, video state and
-playout statistics use anonymous stdin/stdout pipes with bounded buffers; they
-do not read, append, or poll media files. Normal shutdown and the publisher's parent watch
-remove it. Zoom's public codec assets are cached in `~/.cache/agent-browser/zoom-media`.
-
-Microphone signaling starts muted and stays muted while audio initializes.
-Each audio codec receives participant/key updates only after its own session
-starts, using the latest roster at that point. Meeting admission can precede
-audio readiness; seeing the bot in the room does not establish that capture has
-started.
-
-The WebSocket transport answers server keepalive pings with masked pongs before
-returning control to callers. Unexpected Zoom signaling or media-publisher loss
-is reported through the capture binding after buffered PCM drains, including
-the last partial block. These failures preserve their transport cause instead
-of waiting for the consumer's generic capture-stall timeout.
-
-PCM streams carry explicit start, sample rate, volume, finish and cancellation
-commands after page evaluation succeeds. The encoder prebuffers 400 ms and
-restores that margin during sustained silence before beginning the next word.
-This accommodates the producer's omitted silence without stopping mid-word to
-refill. Genuine starvation remains a reported fault. Streaming backlog is bounded to six seconds; complete
-standalone replies are limited to five minutes. Streaming camera frames drive
-video encoding directly from the producer's clock; legacy frame files use a
-monotonic 30 fps sampler that skips obsolete frames after stalls. Disk diagnostic writes are
-asynchronous and bounded. Older browser binaries are accepted through the raw
-PCM adapter, whose reply boundaries are inferred and less precise. Camera frames
-arrive over the existing local WebSocket stream from the renderer stdout pipe;
-a single latest frame replaces obsolete video. Absolute frame-file sources
-remain supported for older callers.
-
-`Zoom.getAudioPlayoutStats` returns `{available, stats}`. Check `stats.at` for
-freshness (normally updated every 250 ms), `protocol`, `sourceFailed`, `errors`,
-`underruns`, `gapMs`, `lateTicks`, sample accounting and queued duration. Raw
-underruns include deliberately suppressed source silence. `audibleUnderruns`
-and `audibleGapMs` count gaps without at least 100 ms below 0.002 RMS preceding
-them; use the received-audio gate as well, since quiet speech can fall below that
-threshold. The `video` counters report frames, skipped ticks, repeated source frames, maximum
-frame gap and source age. `transportFailed` reports broken pipes or queue overflow;
-`captureOverrunSamples` reports a capture consumer falling behind the 30-second
-ring buffer. `Zoom.startAudioCapture` connects a private Unix socket supplied by
-an authorized Zoom target to a dedicated PCM delivery thread, independent of
-CDP evaluation and rendering. The framed stream uses the media pipe header:
-18 = `pcm16-v1` readiness, 16 = little-endian f64 sample-end epoch milliseconds
-followed by PCM16 at 16 kHz, 20 = little-endian u64 missing samples, 22 = one-byte
-pause state/heartbeat, 19 = clean end, and 21 = a bounded failure code. Client
-control bytes are 0 = stop/drain, 1 = pause, 2 = resume. Overruns report a gap and
-resume retained audio without failing Zoom media. Legacy page capture retains
-its existing failure behavior. `cdpDelays` retains eight sanitized operations
-whose queue or processing time exceeded one second; CDP input queues are bounded
-to 128 commands. `pendingGapMs` is provisional until PCM resumes; `trailingWaitMs`
-counts quiet time discarded when the reply finishes. `silenceRebuffers` records
-margin restored during existing pauses. Video `sourceFailed` and `lastFrameAt`
-expose a disconnected or stalled frame stream; `frameRate` measures frame delivery
-over active encoding intervals, excluding time with the camera off. These measure handoff to the codec workers. They do
-not prove what another Zoom participant hears or sees; fresh live acceptance
-must verify received audio and video before declaring the regression fixed.
-
-`Zoom.participantAudio` uses an owner-scoped receipt protocol. `start` returns
-`acknowledged: true`; `drain` returns up to 16 chunks with a stable `receipt`
-until `ack` confirms durable storage. Repeating `start` or `ack` is safe.
-The native queue retains 64 MiB; exhaustion preserves queued chunks and reports
-failure after they drain. `finish` flushes decoded partial chunks and reports
-`finished: true` only after the final batch is acknowledged. `stop` aborts and
-releases the owner. Use matching browser and notetaker releases. Publisher pipe
-buffering allows a burst from all 16 supported participant decoders, with a
-1 MiB bound. These buffers do not survive process death.
-
-The publisher reads legacy roster/chat/control files asynchronously, with only
-one poll in flight. Audio and video timers use cached control state; mute signals
-retain only the latest pending value if their asynchronous writer stalls. This
-keeps control-file I/O out of the PCM clock without building an unbounded queue.
-
-See `CLI.md` for service usage and `TASKS.md` for current priorities. Preserve
-existing source changes, keep validation artifacts temporary, and do not accumulate
-run logs, research inventories or per-change documents.
+</details>
