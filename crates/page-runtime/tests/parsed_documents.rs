@@ -662,8 +662,10 @@ fn javascript_navigation_reports_in_the_initiator_and_retains_the_active_documen
             old.body.textContent !== 'original' || old.URL !== 'https://example.test/child')
             throw Error('blocked navigation replaced the active child');
         opaque.src = url;
-        if (opaque.contentDocument !== null || opaque.contentWindow !== null)
-            throw Error('an opaque target became readable');
+        if (opaque.contentDocument !== null || !opaque.contentWindow)
+            throw Error('missing opaque window');
+        try { opaque.contentWindow.document; throw Error('an opaque target became readable'); }
+        catch (e) { if (e.name !== 'SecurityError') throw e; }
         const a = document.createElement('a'); a.href = url;
         a.addEventListener('click', e => e.preventDefault());
         document.body.appendChild(a); a.click();

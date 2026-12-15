@@ -12190,12 +12190,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const hostStr = String((globalThis.location && globalThis.location.host) || '');
         const hostnameStr = String((globalThis.location && globalThis.location.hostname) || '');
         const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr);
-        if (!globalThis.__userActivated && !globalThis.__trustedInputDepth && (isLivePublicHttps || /\/promo\/.*interstitial|mc_interstitial/i.test(String(rawTarget ?? '')))) {
-            return;
-        }
-        if (isLivePublicHttps) {
-            replace = false;
-        }
         const oldURL = host.docStr('url');
         const next = new URL(String(rawTarget ?? ''), oldURL).href;
         if (next.startsWith('javascript:')) { host.checkJavascriptNavigation(host.rangeNodeId(document), next, true); return; }
@@ -12296,13 +12290,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             applyLocationChange(u, true);
         },
         reload() {
-            const protoStr = String((globalThis.location && globalThis.location.protocol) || '');
-            const hostStr = String((globalThis.location && globalThis.location.host) || '');
-            const hostnameStr = String((globalThis.location && globalThis.location.hostname) || '');
-            const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr);
-            if (!globalThis.__userActivated && !globalThis.__trustedInputDepth && isLivePublicHttps) {
-                return;
-            }
             globalThis.__pendingPageNavigation = { method: 'RELOAD', url: host.docStr('url') };
         },
         toString() { return host.docStr('url'); },
@@ -12823,6 +12810,44 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     }
     globalThis.postMessage = function(data, options, transfer) {
         postToWindow(data, options, transfer, globalThis, host.docStr('url'));
+    };
+
+    // A connected cross-origin frame has a WindowProxy even when its document
+    // cannot be hydrated in this realm. Do not expose its DOM or run its scripts
+    // in the parent's realm. With no child receiver, messages have no recipient;
+    // in particular, never synthesize an acknowledgement for optional widgets.
+    const opaqueFrameWindows = new WeakMap();
+    host.opaqueFrameWindow = function(frame) {
+        if (!frame.isConnected || frame.ownerDocument !== document) return null;
+        let win = opaqueFrameWindows.get(frame);
+        if (win) return win;
+        const denied = () => { throw new DOMException('Cross-origin frame access denied', 'SecurityError'); };
+        const postMessage = function(data, options, transfer) {
+            const dictionary = options == null || typeof options === 'object' || typeof options === 'function';
+            const requested = dictionary ? options?.targetOrigin : options;
+            const target = requested === undefined ? '/' : String(requested);
+            if (target !== '/' && target !== '*' && !host.parseURL(target, null))
+                throw new DOMException('Invalid target origin', 'SyntaxError');
+            // Cloning and transfer validation happen even if no receiver exists.
+            cloneForMessage(data, dictionary ? options?.transfer : transfer, []);
+        };
+        win = new Proxy(Object.create(null), {
+            get(_, key) {
+                if (key === 'postMessage') return postMessage;
+                if (key === 'window' || key === 'self' || key === 'frames') return win;
+                if (key === 'parent' || key === 'top') return globalThis;
+                if (key === 'closed') return !frame.isConnected;
+                if (key === 'length') return 0;
+                if (key === 'opener' || key === 'frameElement') return null;
+                if (key === 'then' || key === Symbol.toStringTag) return undefined;
+                return denied();
+            },
+            set: denied,
+            defineProperty: denied,
+            deleteProperty: denied,
+        });
+        opaqueFrameWindows.set(frame, win);
+        return win;
     };
 
     host.loadFrame = function(iframeEl, parentBaseUrl) {

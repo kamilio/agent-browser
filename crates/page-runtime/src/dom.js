@@ -5214,7 +5214,7 @@
     }
     globalThis.__ensureIframeLoaded = frameState;
     class HTMLIFrameElement extends HTMLElement {
-        get contentWindow() { return frameState(this)?.window ?? null; }
+        get contentWindow() { return frameState(this)?.window ?? host.opaqueFrameWindow(this); }
         get contentDocument() { return frameState(this)?.document ?? null; }
         get srcdoc() { return this.getAttribute('srcdoc') ?? ''; }
         set srcdoc(value) { this.setAttribute('srcdoc', value); }
