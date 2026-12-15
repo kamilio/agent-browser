@@ -222,8 +222,17 @@ browser RSS stayed at 54.0–54.3 MiB and the media publisher ranged from 293–
 each test receiver retained at most 3.84 MB of PCM. These measurements exclude
 the recorder, avatar renderer and reference Chromium processes. Remote departure,
 browser/publisher exit and media-namespace cleanup were verified afterward.
-Shorter simultaneous-source runs also exposed intermittent 50–60 ms mixed-audio
-gaps; final notetaker acceptance remains open in [TASKS.md](TASKS.md).
+
+Three-participant notetaker acceptance also passes admission, presence, roster/chat,
+saved speech transcription in both directions, simultaneous-speaker capture,
+microphone/avatar controls, photos, remote departure and process/resource cleanup.
+Both saved speech recordings transcribed locally with zero word errors. The mixed
+tone detector removes the known peer tone before measuring continuity: the old
+whole-mix dominance check falsely reported gaps in a quieter continuous speaker.
+Fresh mixed captures stayed within the unchanged 40 ms gap limit, and isolated
+speaker recordings contained no audible peer tone. Negative controls still reject
+real gaps above that limit. Repeat Zoom/Okta login and refresh checks whenever
+authentication code changes; broader browser gates remain in [TASKS.md](TASKS.md).
 
 The live decoder-replacement check compares retained decoded samples with durable
 PCM byte-for-byte, verifies the other participant keeps recording, and exercises

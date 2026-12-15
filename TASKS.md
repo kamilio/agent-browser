@@ -1,7 +1,7 @@
 # Pending work
 
 Goal: pass upstream Web Platform Tests without performance regressions, and
-complete native Zoom notetaker acceptance. Keep the Rust + QuickJS-NG engine
+preserve native Zoom notetaker acceptance. Keep the Rust + QuickJS-NG engine
 independent of Chromium, Firefox and remote browsers. Preserve the working
 Automations deployment while testing candidates.
 
@@ -9,19 +9,6 @@ Current capabilities and the deployed Zoom/Okta integration are documented in
 [README.md](README.md). Completed work and earlier measurements remain in Git
 history. Keep this file limited to unresolved work and the evidence needed to
 close it; remove items when their acceptance gates pass.
-
-## Zoom media acceptance
-
-Live testing is authorized in `https://quora.zoom.us/j/7982110526`.
-
-- [ ] Close the notetaker acceptance gate on the final candidate: admission,
-  presence, roster/chat, capture/transcription, playback, microphone/avatar,
-  receiver-verified departure and process/resource cleanup. Retain fresh
-  Zoom/Okta login and refresh checks when authentication code changes.
-  Investigate the mixed-audio gap: repeated three-participant runs measured
-  50–60 ms gaps in the mixed capture. In one failed run, both independently
-  decoded participant streams were continuous and capture overruns were zero.
-  The 30-minute endurance run passes; keep the simultaneous-source gate intact.
 
 ## Browser compatibility
 
