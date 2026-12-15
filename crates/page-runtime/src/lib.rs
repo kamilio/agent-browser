@@ -1713,36 +1713,9 @@ impl PageRuntime {
             return Ok(false);
         }
         let mut toggled_details: Option<NodeId> = None;
-        let mut enclosing_form: Option<NodeId> = None;
         self.with_tree_mut(|tree| -> Result<(), DomError> {
             let _ = tree.set_active_element(Some(element));
             let node = tree.get(element)?;
-            let tag_lower = node.tag_name.to_ascii_lowercase();
-            let is_submit_control = (tag_lower == "button"
-                && node
-                    .get_attribute("type")
-                    .is_none_or(|t| t.eq_ignore_ascii_case("submit")))
-                || (tag_lower == "input"
-                    && node
-                        .get_attribute("type")
-                        .is_some_and(|t| t.eq_ignore_ascii_case("submit")))
-                || node
-                    .get_attribute("role")
-                    .is_some_and(|r| r.eq_ignore_ascii_case("button"));
-            if is_submit_control {
-                let mut cur = node.parent;
-                while let Some(pid) = cur {
-                    if let Ok(pnode) = tree.get(pid) {
-                        if pnode.is_html_element() && pnode.tag_name.eq_ignore_ascii_case("form") {
-                            enclosing_form = Some(pid);
-                            break;
-                        }
-                        cur = pnode.parent;
-                    } else {
-                        break;
-                    }
-                }
-            }
             if node.is_html_element() && node.tag_name == "input" {
                 let input_type = node
                     .get_attribute("type")
@@ -1772,14 +1745,20 @@ impl PageRuntime {
         })??;
         let res =
             self.dispatch_event(EventTargetId::Node(element), "click", true, true, timeout)?;
-        let mut final_res = res;
-        if res
-            && let Some(form_id) = enclosing_form
-            && let Ok(submit_res) =
-                self.dispatch_event(EventTargetId::Node(form_id), "submit", true, true, timeout)
-        {
-            final_res = submit_res;
-        }
+        let final_res = if res {
+            self.evaluate_to_string(&format!(r#"(() => {{
+                const el = __ab_getNodeById({});
+                if (!el || !['button','input'].includes(el.localName) || !['submit','image'].includes(el.type) || !el.form) return 'true';
+                const form = el.form;
+                let submitted;
+                const capture = event => {{ submitted = event; }};
+                form.addEventListener('submit', capture, true);
+                try {{ form.requestSubmit(el); }} finally {{ form.removeEventListener('submit', capture, true); }}
+                return submitted && !submitted.defaultPrevented ? 'true' : 'false';
+            }})()"#, element.0), "click-submit.js", timeout)? == "true"
+        } else {
+            false
+        };
         if let Some(details_id) = toggled_details {
             let _ = self.dispatch_event(
                 EventTargetId::Node(details_id),

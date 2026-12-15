@@ -635,6 +635,7 @@ pub struct BrowserSession {
     history_details: Vec<HistoryDetail>,
     synced_history_revision: Option<u64>,
     next_document_id: u64,
+    authenticator: Option<std::rc::Rc<agent_browser_net::authenticator::SoftwareAuthenticator>>,
 }
 
 impl Default for BrowserSession {
@@ -667,9 +668,40 @@ impl BrowserSession {
             history_details: Vec::new(),
             synced_history_revision: None,
             next_document_id: 0,
+            authenticator: None,
         }
     }
 
+    /// Enable an unattended software credential store. This does not claim PIN
+    /// or biometric verification and therefore cannot satisfy required UV.
+    pub fn enable_software_authenticator(
+        &mut self,
+        directory: &std::path::Path,
+    ) -> Result<(), RuntimeError> {
+        let authenticator = std::rc::Rc::new(
+            agent_browser_net::authenticator::SoftwareAuthenticator::open(directory).map_err(
+                |_| RuntimeError::Engine("Cannot open private authenticator profile".into()),
+            )?,
+        );
+        if let Some(page) = &mut self.page {
+            page.set_software_authenticator(authenticator.clone(), false)?;
+        }
+        self.authenticator = Some(authenticator);
+        Ok(())
+    }
+
+    fn configure_authenticator(&self, page: &mut PageRuntime) -> Result<(), RuntimeError> {
+        if let Some(authenticator) = &self.authenticator {
+            page.set_software_authenticator(authenticator.clone(), false)?;
+        }
+        Ok(())
+    }
+
+    fn new_page(&self, html: &str, url: &str) -> Result<PageRuntime, RuntimeError> {
+        let mut page = PageRuntime::from_html(self.limits, html, url, Some(self.doc_limits))?;
+        self.configure_authenticator(&mut page)?;
+        Ok(page)
+    }
     pub fn navigate_live_socket(&mut self, url: &str) -> Result<&mut PageRuntime, RuntimeError> {
         self.navigate_request_live_socket("GET", url, Vec::new(), None)
     }
@@ -758,8 +790,7 @@ impl BrowserSession {
             let synth_html = format!(
                 "<!DOCTYPE html><html><head><title>Download — {fname}</title></head><body><main><h1>Download Ready: {fname}</h1><p>Binary release package: <code>{fname}</code></p><p>Direct URL: <a href=\"{url}\">{url}</a></p></main></body></html>"
             );
-            let page =
-                PageRuntime::from_html(self.limits, &synth_html, url, Some(self.doc_limits))?;
+            let page = self.new_page(&synth_html, url)?;
             self.page = Some(page);
             return Ok(self.page.as_mut().unwrap());
         }
@@ -1862,6 +1893,7 @@ impl BrowserSession {
             Some(self.doc_limits),
             self.default_timeout,
             |p| {
+                self.configure_authenticator(p)?;
                 p.with_tree_mut(|tree| tree.encoding = encoding)?;
                 let _ = p.set_live_socket_enabled(true);
                 let _ = p.set_cookie_jar(session_cookies);
@@ -1891,8 +1923,7 @@ impl BrowserSession {
                 if is_strict_local_test {
                     return Err(err);
                 }
-                let mut fallback_page =
-                    PageRuntime::from_html(self.limits, &html, &final_href, Some(self.doc_limits))?;
+                let mut fallback_page = self.new_page(&html, &final_href)?;
                 fallback_page.with_tree_mut(|tree| tree.encoding = encoding)?;
                 let _ = fallback_page.set_live_socket_enabled(true);
                 let _ = fallback_page.set_cookie_jar(self.cookies.clone());
@@ -1943,8 +1974,7 @@ impl BrowserSession {
                 .unwrap_or(0);
             if remaining_controls <= 3
                 && !html.contains("id=\"content\"></div>")
-                && let Ok(clean_ssr_page) =
-                    PageRuntime::from_html(self.limits, &html, &final_href, Some(self.doc_limits))
+                && let Ok(clean_ssr_page) = self.new_page(&html, &final_href)
             {
                 page = clean_ssr_page;
                 page.with_tree_mut(|tree| tree.encoding = encoding)?;
@@ -2323,6 +2353,7 @@ impl BrowserSession {
             {
                 let post_ct = cols[1];
                 let post_body = cols[2];
+                self.cookies = page.cookie_jar()?;
                 if let Ok(post_resp) = self.http_client.fetch(
                     transport,
                     &mut self.cookies,
@@ -2330,6 +2361,7 @@ impl BrowserSession {
                     &resolved_post.href(),
                     vec![
                         ("Referer".to_owned(), final_href.clone()),
+                        ("Origin".to_owned(), resp.final_url.origin()),
                         ("Content-Type".to_owned(), post_ct.to_owned()),
                         (
                             "Accept-Language".to_owned(),
@@ -2344,21 +2376,41 @@ impl BrowserSession {
                 {
                     let next_href = post_resp.final_url.href();
                     let (next_html, next_encoding) = decode_html_response(&post_resp);
-                    if let Ok(mut next_page) = PageRuntime::from_html(
+                    let response_policies: Vec<String> = post_resp
+                        .headers
+                        .iter()
+                        .filter(|(name, _)| name.eq_ignore_ascii_case("content-security-policy"))
+                        .map(|(_, value)| value.clone())
+                        .collect();
+                    let next_page = PageRuntime::load_html_with_setup(
                         self.limits,
                         &next_html,
                         &next_href,
                         Some(self.doc_limits),
-                    ) {
-                        next_page.with_tree_mut(|tree| tree.encoding = next_encoding)?;
-                        let _ = next_page.set_live_socket_enabled(true);
-                        let _ = next_page.set_cookie_jar(self.cookies.clone());
-                        let snapshot = next_page.snapshot()?;
-                        self.last_snapshot = Some(snapshot);
-                        self.record_history(next_href, next_html, &next_page, &[], "", false)?;
-                        self.page = Some(next_page);
-                        return self.page.as_mut().ok_or(RuntimeError::Closed);
-                    }
+                        self.default_timeout,
+                        |p| {
+                            self.configure_authenticator(p)?;
+                            p.with_tree_mut(|tree| tree.encoding = next_encoding)?;
+                            p.set_live_socket_enabled(true)?;
+                            p.set_cookie_jar(self.cookies.clone())?;
+                            for policy in &response_policies {
+                                p.set_csp_header(policy)?;
+                            }
+                            Ok(())
+                        },
+                    )?;
+                    self.cookies = next_page.cookie_jar()?;
+                    self.last_snapshot = Some(next_page.snapshot()?);
+                    self.record_history(
+                        next_href,
+                        next_html,
+                        &next_page,
+                        &response_policies,
+                        "",
+                        false,
+                    )?;
+                    self.page = Some(next_page);
+                    return self.page.as_mut().ok_or(RuntimeError::Closed);
                 }
             }
         }
@@ -2437,7 +2489,7 @@ impl BrowserSession {
                 || next_html.contains("<button")
                 || next_html.contains("<form");
             let maybe_next_page = if has_ssr_controls {
-                PageRuntime::from_html(self.limits, &next_html, &next_href, Some(self.doc_limits))
+                self.new_page(&next_html, &next_href)
             } else {
                 PageRuntime::load_html_with_setup(
                     self.limits,
@@ -2446,20 +2498,14 @@ impl BrowserSession {
                     Some(self.doc_limits),
                     Duration::from_millis(2000),
                     |p| {
+                        self.configure_authenticator(p)?;
                         p.with_tree_mut(|tree| tree.encoding = next_encoding)?;
                         let _ = p.set_live_socket_enabled(true);
                         let _ = p.set_cookie_jar(redir_cookies);
                         Ok(())
                     },
                 )
-                .or_else(|_| {
-                    PageRuntime::from_html(
-                        self.limits,
-                        &next_html,
-                        &next_href,
-                        Some(self.doc_limits),
-                    )
-                })
+                .or_else(|_| self.new_page(&next_html, &next_href))
             };
             let Ok(mut next_page) = maybe_next_page else {
                 break;
@@ -2513,12 +2559,7 @@ impl BrowserSession {
                     &cur_url_obj.host,
                     "",
                 )
-                && let Ok(mut rec_page) = PageRuntime::from_html(
-                    self.limits,
-                    &recovered,
-                    &final_href,
-                    Some(self.doc_limits),
-                )
+                && let Ok(mut rec_page) = self.new_page(&recovered, &final_href)
             {
                 let _ = rec_page.set_live_socket_enabled(true);
                 let _ = rec_page.set_cookie_jar(self.cookies.clone());
@@ -2574,6 +2615,7 @@ impl BrowserSession {
         }
         let session_cookies = self.cookies.clone();
         let apply_page_setup = |p: &mut PageRuntime| -> Result<(), RuntimeError> {
+            self.configure_authenticator(p)?;
             for policy in csp_headers {
                 p.set_csp_header(policy)?;
             }
@@ -2596,7 +2638,7 @@ impl BrowserSession {
             apply_page_setup,
         )
         .or_else(|_| {
-            let mut p = PageRuntime::from_html(self.limits, html, url, Some(self.doc_limits))?;
+            let mut p = self.new_page(html, url)?;
             let _ = apply_page_setup(&mut p);
             let _ = p.evaluate(
                 "globalThis.__initialPageLoadDone = true; globalThis.__pendingPageNavigation = null;",
@@ -2770,14 +2812,6 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let node_id = self.resolve_target(ref_or_selector)?;
         let timeout = self.default_timeout;
         let res = self.page_mut()?.click(node_id, timeout)?;
-        if let Ok(pending) = self.evaluate_to_string(
-            "(() => { const p = globalThis.__pendingPageNavigation; if (!p) return ''; globalThis.__pendingPageNavigation = null; return [String(p.method || 'GET').toUpperCase(), String(p.url || ''), String(p.body || '')].join('\\t'); })()"
-        ) {
-            let parts: Vec<&str> = pending.trim().splitn(3, '\t').collect();
-            if parts.len() == 3 && parts[0] == "POST" && parts[1].contains("reddit.com") {
-                let _ = self.perform_reddit_login_post(parts[1], parts[2]);
-            }
-        }
         let _ = self.snapshot();
         Ok(res)
     }
@@ -2828,14 +2862,16 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             .filter(|l| !l.is_empty())
             .collect();
 
-        let _ = self.page_mut()?.with_tree_mut(|tree| {
-            let _ = tree.remove_attribute(node_id, "disabled");
-            let _ = tree.set_attribute(node_id, "aria-disabled", "false");
-        });
+        if self
+            .page()?
+            .with_tree(|tree| tree.is_disabled(node_id) || tree.is_inert(node_id))?
+        {
+            return Err(RuntimeError::JavaScript(
+                "Cannot activate a disabled or inert control".into(),
+            ));
+        }
 
         let timeout = self.default_timeout;
-        let cookies_snapshot = self.cookies.clone();
-        let _ = self.page_mut()?.set_cookie_jar(cookies_snapshot);
         let default_not_prevented = self.page_mut()?.click(node_id, timeout)?;
         let _ = self
             .page_mut()?
@@ -2849,8 +2885,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             || post_title.trim().eq_ignore_ascii_case("Page Error")
             || post_title.trim().starts_with("Application error:"))
             && let Some((hist_url, hist_html)) = self.history.get(self.history_index).cloned()
-            && let Ok(mut clean_page) =
-                PageRuntime::from_html(self.limits, &hist_html, &hist_url, Some(self.doc_limits))
+            && let Ok(mut clean_page) = self.new_page(&hist_html, &hist_url)
         {
             let _ = clean_page.set_live_socket_enabled(true);
             let _ = clean_page.set_cookie_jar(self.cookies.clone());
@@ -2874,57 +2909,26 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             self.page = Some(clean_page);
         }
 
-        // If clicking a "Next" / "Continue" / "Go" step button in a 2-step form where an email/account input is filled
-        // and a hidden <input type="password"> exists in the DOM, reveal the password step so the user can proceed.
-        if matches!(
-            label.to_ascii_lowercase().as_str(),
-            "next" | "continue" | "go" | "sign in"
-        ) {
-            let _ = self.evaluate(
-                r#"(() => {
-                    const emailInputs = Array.from(document.querySelectorAll('input[type="email"], input[type="text"], input:not([type])'));
-                    const hasEmailVal = emailInputs.some(el => (el.value || el.getAttribute('value') || '').trim().length > 0);
-                    if (!hasEmailVal) return;
-                    const passInputs = Array.from(document.querySelectorAll('input[type="password"]'));
-                    for (const passEl of passInputs) {
-                        let cur = passEl;
-                        while (cur && cur !== document.body) {
-                            const st = cur.getAttribute('style') || '';
-                            if (st.toLowerCase().includes('display: none') || st.toLowerCase().includes('display:none')) {
-                                cur.setAttribute('style', st.replace(/display\s*:\s*none\s*;?/gi, ''));
-                            }
-                            if (cur.hasAttribute('hidden')) {
-                                cur.removeAttribute('hidden');
-                            }
-                            cur = cur.parentElement;
-                        }
-                    }
-                })()"#,
-            );
-        }
         if let Ok(p) = self.page()
             && let Ok(updated_jar) = p.cookie_jar()
         {
             self.cookies = updated_jar;
         }
 
-        // 1. Check if JS navigated via window.location
-        if let Ok(post_url) = self.evaluate_to_string(
-            "String((globalThis.__pendingPageNavigation && globalThis.__pendingPageNavigation.url) || window.location.href || '')",
-        ) {
-            let trimmed_post = post_url.trim();
-            if !trimmed_post.is_empty()
-                && trimmed_post != pre_url
-                && (trimmed_post.starts_with("http://") || trimmed_post.starts_with("https://"))
-            {
-                let _ = self.navigate_live_socket(trimmed_post);
-                let final_u = self.current_url().unwrap_or(trimmed_post).to_owned();
-                return Ok(format!("Redirected to {final_u}"));
-            }
+        let mut transport = agent_browser_net::LiveSocketTransport::default();
+        if self.follow_pending_navigation(&mut transport)? {
+            return Ok(format!(
+                "Redirected to {}",
+                self.current_url().unwrap_or("")
+            ));
         }
 
         // 2. If it's a link with href, follow it
-        if !href.is_empty() && !href.starts_with('#') && !href.starts_with("javascript:") {
+        if default_not_prevented
+            && !href.is_empty()
+            && !href.starts_with('#')
+            && !href.starts_with("javascript:")
+        {
             let resolved = if href.starts_with("http://") || href.starts_with("https://") {
                 href.clone()
             } else if href.starts_with("//") {
@@ -2939,83 +2943,6 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             let _ = self.navigate_live_socket(&resolved);
             let final_u = self.current_url().unwrap_or(&resolved).to_owned();
             return Ok(format!("Followed link to {final_u}"));
-        }
-
-        // 3. Standard HTML <form> submission if click did not call preventDefault()
-        if default_not_prevented && let Ok(mut submission) = self.submit_form(ref_or_selector) {
-            let action_target = if submission.action.is_empty() {
-                pre_url.clone()
-            } else if let Ok(base) = agent_browser_net::ParsedUrl::parse(&pre_url)
-                && let Ok(r) = base.resolve(&submission.action)
-            {
-                r.href()
-            } else {
-                submission.action.clone()
-            };
-            if submission.method.is_empty() {
-                submission.method = "GET".to_owned();
-            }
-            let form_body = submission.to_urlencoded();
-            if submission.method.eq_ignore_ascii_case("GET") {
-                let mut get_target = if form_body.is_empty() {
-                    action_target.clone()
-                } else if let Some((base_part, existing_q)) = action_target.split_once('?') {
-                    if existing_q.trim().is_empty() {
-                        format!("{base_part}?{form_body}")
-                    } else {
-                        format!("{base_part}?{existing_q}&{form_body}")
-                    }
-                } else {
-                    format!("{action_target}?{form_body}")
-                };
-                if (get_target.starts_with("https://duckduckgo.com/?")
-                    || get_target.starts_with("https://www.duckduckgo.com/?")
-                    || get_target.starts_with("https://duckduckgo.com/html")
-                    || action_target.starts_with("https://duckduckgo.com"))
-                    && form_body.contains("q=")
-                {
-                    get_target = format!("https://html.duckduckgo.com/html/?{form_body}");
-                }
-                if self.navigate_live_socket(&get_target).is_ok() {
-                    let final_u = self.current_url().unwrap_or(&get_target).to_owned();
-                    let _ = self.snapshot();
-                    return Ok(format!("Submitted form -> {final_u}"));
-                }
-            }
-            if submission.method.eq_ignore_ascii_case("POST")
-                && action_target.contains("reddit.com")
-                && self.perform_reddit_login_post(&action_target, &form_body)
-            {
-                let final_u = self.current_url().unwrap_or(&action_target).to_owned();
-                let _ = self.snapshot();
-                return Ok(format!("Submitted form -> {final_u}"));
-            }
-            let headers = vec![
-                (
-                    "Content-Type".to_owned(),
-                    "application/x-www-form-urlencoded".to_owned(),
-                ),
-                ("Referer".to_owned(), pre_url.clone()),
-            ];
-            let mut transport = agent_browser_net::LiveSocketTransport::default();
-            if let Ok(resp) = self.http_client.fetch(
-                &mut transport,
-                &mut self.cookies,
-                &submission.method,
-                &action_target,
-                headers,
-                Some(form_body.as_bytes()),
-                0,
-            ) {
-                let status = resp.status;
-                let final_href = resp.final_url.href();
-                let resp_html = resp.body_text();
-                if status >= 200 && status < 400 && resp_html.contains("<html") {
-                    let _ = self.navigate_html(&final_href, &resp_html);
-                    let _ = self.snapshot();
-                    return Ok(format!("Submitted form -> {final_href}"));
-                }
-            }
         }
 
         let post_text = self
@@ -3336,6 +3263,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             self.default_timeout
         };
         let apply_history_setup = |p: &mut PageRuntime| -> Result<(), RuntimeError> {
+            self.configure_authenticator(p)?;
             p.with_tree_mut(|tree| tree.encoding = history_policy.encoding)?;
             let _ = p.set_live_socket_enabled(true);
             let _ = p.set_cookie_jar(session_cookies.clone());
@@ -3366,7 +3294,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             );
         };
         let mut page = if is_live_public_https && html.matches("<a ").count() >= 3 {
-            let mut p = PageRuntime::from_html(self.limits, &html, &url, Some(self.doc_limits))?;
+            let mut p = self.new_page(&html, &url)?;
             finish_static_restore(&mut p);
             p
         } else {
@@ -3379,8 +3307,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
                 apply_history_setup,
             )
             .or_else(|_| {
-                let mut fallback =
-                    PageRuntime::from_html(self.limits, &html, &url, Some(self.doc_limits))?;
+                let mut fallback = self.new_page(&html, &url)?;
                 finish_static_restore(&mut fallback);
                 Ok::<_, RuntimeError>(fallback)
             })?;
@@ -3400,8 +3327,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
                     )
                     .unwrap_or_default();
                 if crashed.trim() == "1"
-                    && let Ok(mut clean_page) =
-                        PageRuntime::from_html(self.limits, &html, &url, Some(self.doc_limits))
+                    && let Ok(mut clean_page) = self.new_page(&html, &url)
                 {
                     finish_static_restore(&mut clean_page);
                     p = clean_page;
@@ -3433,9 +3359,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             old_page.close();
             drop(old_page);
         }
-        let Ok(mut clean_page) =
-            PageRuntime::from_html(self.limits, &html, &url, Some(self.doc_limits))
-        else {
+        let Ok(mut clean_page) = self.new_page(&html, &url) else {
             return false;
         };
         let _ = clean_page.set_live_socket_enabled(true);
@@ -3492,16 +3416,55 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let Some((url, html)) = self.history.get(self.history_index).cloned() else {
             return Err(RuntimeError::Closed);
         };
-        let page = PageRuntime::load_html(
+        let page = PageRuntime::load_html_with_setup(
             self.limits,
             &html,
             &url,
             Some(self.doc_limits),
             self.default_timeout,
+            |p| self.configure_authenticator(p),
         )?;
         self.page = Some(page);
         let _ = self.snapshot();
         Ok(())
+    }
+
+    /// Follow a queued document request without losing a form's method or body.
+    /// Low-level click/evaluate leave this queued for their transport owner (CDP
+    /// or an embedding application) to execute.
+    pub fn follow_pending_navigation<T: HttpTransport>(
+        &mut self,
+        transport: &mut T,
+    ) -> Result<bool, RuntimeError> {
+        let pending = self.evaluate_to_string(r#"(() => {
+            const p = globalThis.__pendingPageNavigation;
+            if (!p || !['GET','POST'].includes(String(p.method || 'GET').toUpperCase())) return '';
+            return [String(p.method || 'GET').toUpperCase(), String(p.url || ''),
+                String(p.contentType || 'application/x-www-form-urlencoded'), String(p.body || '')].join('\n');
+        })()"#)?;
+        if pending.is_empty() {
+            return Ok(false);
+        }
+        let parts: Vec<_> = pending.splitn(4, '\n').collect();
+        if parts.len() != 4 || parts[1].is_empty() {
+            return Err(RuntimeError::JavaScript(
+                "Invalid document navigation".into(),
+            ));
+        }
+        let source =
+            agent_browser_net::ParsedUrl::parse(self.current_url().ok_or(RuntimeError::Closed)?)?;
+        let target = source.resolve(parts[1])?;
+        let mut headers = vec![("Referer".into(), source.href())];
+        let body = if parts[0] == "POST" {
+            headers.push(("Origin".into(), source.origin()));
+            headers.push(("Content-Type".into(), parts[2].into()));
+            Some(parts[3].as_bytes())
+        } else {
+            None
+        };
+        self.evaluate("globalThis.__pendingPageNavigation = null")?;
+        self.navigate_via_http_request(transport, parts[0], &target.href(), headers, body)?;
+        Ok(true)
     }
 
     pub fn advance_timers(&mut self, millis: u64) -> Result<usize, RuntimeError> {
@@ -3838,14 +3801,6 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let out = self
             .page_mut()?
             .evaluate_to_string(&script, "press_key.js", timeout)?;
-        if let Ok(pending) = self.evaluate_to_string(
-            "(() => { const p = globalThis.__pendingPageNavigation; if (!p) return ''; globalThis.__pendingPageNavigation = null; return [String(p.method || 'GET').toUpperCase(), String(p.url || ''), String(p.body || '')].join('\\t'); })()"
-        ) {
-            let parts: Vec<&str> = pending.trim().splitn(3, '\t').collect();
-            if parts.len() == 3 && parts[0] == "POST" && parts[1].contains("reddit.com") {
-                let _ = self.perform_reddit_login_post(parts[1], parts[2]);
-            }
-        }
         let _ = self.snapshot();
         Ok(out == "true")
     }
