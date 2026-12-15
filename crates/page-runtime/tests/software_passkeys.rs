@@ -28,11 +28,8 @@ impl Profile {
             None,
         )
         .unwrap();
-        page.set_software_authenticator(
-            Rc::new(SoftwareAuthenticator::open(&self.0).unwrap()),
-            false,
-        )
-        .unwrap();
+        page.set_passkey_provider(Rc::new(SoftwareAuthenticator::open(&self.0).unwrap()))
+            .unwrap();
         page
     }
 }

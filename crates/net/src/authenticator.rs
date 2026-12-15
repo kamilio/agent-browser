@@ -1,4 +1,5 @@
-//! Persistent software WebAuthn authenticator. Keys never enter the page runtime.
+//! WebAuthn provider interface and persistent software authenticator.
+//! Private keys stay with the provider and never enter the page runtime.
 //!
 //! Each credential is an immutable private file, atomically published after fsync.
 //! The signature counter is zero (unsupported), as permitted by WebAuthn. This
@@ -47,6 +48,80 @@ pub struct Assertion {
     pub authenticator_data: Vec<u8>,
     pub signature: Vec<u8>,
     pub user_handle: Vec<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UserVerification {
+    Required,
+    Preferred,
+    Discouraged,
+}
+
+/// Browser-validated context for an ES256 platform credential operation.
+/// Sign assertions over authenticatorData || client_data_hash. The browser owns
+/// clientDataJSON so web content cannot supply a different origin to the signer.
+pub struct PasskeyRequest<'a> {
+    pub origin: &'a str,
+    pub rp_id: &'a str,
+    pub client_data_hash: [u8; 32],
+    pub user_verification: UserVerification,
+}
+
+/// A trusted, caller-supplied signer. Calls are synchronous on the browser thread.
+/// Implementations retain their private keys and report verification in the
+/// returned authenticator data only when they actually perform it.
+/// Implementations using external I/O must bound their own waits. Errors contain
+/// no provider diagnostics or secrets and are mapped to WebAuthn DOM exceptions.
+pub trait PasskeyProvider {
+    /// Enroll an ES256 platform credential. Honor the exclusion list and bind the
+    /// registration's RP hash and user handle to this request. Return WebAuthn
+    /// wire bytes, including CBOR attestation and a DER SPKI public key.
+    fn create(
+        &self,
+        request: PasskeyRequest<'_>,
+        user_handle: &[u8],
+        excluded: &[Vec<u8>],
+    ) -> Result<Registration, AuthenticatorError>;
+
+    /// Sign authenticatorData || client_data_hash for an allowed credential.
+    /// An empty list permits discovery; ambiguous users must not be silently
+    /// selected. Return the credential ID, authenticator data, DER ECDSA
+    /// signature and user handle. Set UV only after actual user verification.
+    fn get(
+        &self,
+        request: PasskeyRequest<'_>,
+        allowed: &[Vec<u8>],
+    ) -> Result<Assertion, AuthenticatorError>;
+
+    /// Capability only; this does not assert that an operation verified a user.
+    fn is_user_verifying(&self) -> bool {
+        false
+    }
+}
+
+impl PasskeyProvider for SoftwareAuthenticator {
+    fn create(
+        &self,
+        request: PasskeyRequest<'_>,
+        user_handle: &[u8],
+        excluded: &[Vec<u8>],
+    ) -> Result<Registration, AuthenticatorError> {
+        if request.user_verification == UserVerification::Required {
+            return Err(AuthenticatorError::NotAllowed);
+        }
+        self.create(request.rp_id, user_handle, excluded, false)
+    }
+
+    fn get(
+        &self,
+        request: PasskeyRequest<'_>,
+        allowed: &[Vec<u8>],
+    ) -> Result<Assertion, AuthenticatorError> {
+        if request.user_verification == UserVerification::Required {
+            return Err(AuthenticatorError::NotAllowed);
+        }
+        self.get(request.rp_id, allowed, &request.client_data_hash, false)
+    }
 }
 
 impl SoftwareAuthenticator {

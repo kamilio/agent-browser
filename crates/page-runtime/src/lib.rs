@@ -429,14 +429,13 @@ impl PageRuntime {
         Ok(page)
     }
 
-    /// Attach an explicitly enabled software authenticator. The embedding caller
-    /// owns user consent and verification; web content cannot enable either.
-    pub fn set_software_authenticator(
+    /// Attach a trusted signer. The provider owns consent and user verification;
+    /// web content cannot replace the provider or enable verification itself.
+    pub fn set_passkey_provider(
         &mut self,
-        authenticator: Rc<agent_browser_net::authenticator::SoftwareAuthenticator>,
-        user_verified: bool,
+        provider: Rc<dyn agent_browser_net::authenticator::PasskeyProvider>,
     ) -> Result<(), RuntimeError> {
-        self.with_dom_mut(|dom| dom.authenticator = Some((authenticator, user_verified)))
+        self.with_dom_mut(|dom| dom.authenticator = Some(provider))
     }
 
     /// Parse an HTML document and create a page runtime attached to its `DocumentTree`.

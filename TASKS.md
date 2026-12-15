@@ -25,7 +25,11 @@
   encoded POST bodies; SAML destinations execute their scripts.
 - Software WebAuthn now generates per-credential ES256 keys in private 0700/0600
   storage, produces real attestation/assertion data, and verifies across a separate
-  process. Browser navigation/reload retain the authenticator. Exact-host RPs and
+  process. Rust callers can inject a synchronous `PasskeyProvider` with
+  `BrowserSession::set_passkey_provider`; navigation/reload retain it. The browser
+  validates request context and checks returned RP/presence/verification data.
+  Required, preferred and discouraged verification reach the provider distinctly.
+  Exact-host RPs and
   ES256 only; no PIN/biometric verification, hardware attestation or conditional
   mediation. Required user verification fails explicitly. Bitmap text, dynamic
   stylesheets, CSS imports and webfonts remain rendering gaps.
@@ -36,7 +40,7 @@
   Browser attachment is unavailable and the password store has only unrelated
   Zoom test-account entries. The native enrollment helper is built and ready. The
   installed release and Automations cookie refresher have not been changed.
-- Latest full Rust run: 2,865 passed, one existing iframe conformance failure
+- Latest full Rust run: 2,869 passed, one existing iframe conformance failure
   (127.0.0.1 parent directly accesses a localhost child). Same-origin checks remain
   enforced. Clippy passes with existing warnings; repository-wide rustfmt still
   reports existing drift. The referenced TypeScript package/native test manifest

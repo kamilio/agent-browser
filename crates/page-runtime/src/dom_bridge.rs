@@ -272,10 +272,7 @@ pub struct DomState {
     pub import_map: HashMap<String, String>,
     scoped_imports: BTreeMap<String, HashMap<String, String>>,
     pub(crate) source_url: String,
-    pub(crate) authenticator: Option<(
-        Rc<agent_browser_net::authenticator::SoftwareAuthenticator>,
-        bool,
-    )>,
+    pub(crate) authenticator: Option<Rc<dyn agent_browser_net::authenticator::PasskeyProvider>>,
     cross_origin_redirects: std::collections::HashSet<String>,
     pub(crate) unstarted_scripts: HashSet<NodeId>,
     pub(crate) pending_scripts: Vec<inserted_scripts::PendingScript>,
@@ -7491,15 +7488,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (globalThis.__webAuthnProxyAttached) {
                     return Promise.resolve(Boolean(globalThis.__webAuthnProxyClientConnected && globalThis.__webAuthnProxyUvpaa));
                 }
-                return Promise.resolve(host.authenticatorVerified());
+                return Promise.resolve(host.authenticatorUserVerificationAvailable());
             }
             static isConditionalMediationAvailable() { return Promise.resolve(false); }
             static isPasskeyPlatformAuthenticatorAvailable() { return this.isUserVerifyingPlatformAuthenticatorAvailable(); }
             static getClientCapabilities() {
                 return Promise.resolve({conditionalCreate:false, conditionalGet:false, hybridTransport:false,
-                    passkeyPlatformAuthenticator:host.authenticatorVerified(), relatedOrigins:false,
+                    passkeyPlatformAuthenticator:host.authenticatorUserVerificationAvailable(), relatedOrigins:false,
                     signalAllAcceptedCredentials:false, signalCurrentUserDetails:false,
-                    signalUnknownCredential:false, userVerifyingPlatformAuthenticator:host.authenticatorVerified()});
+                    signalUnknownCredential:false, userVerifyingPlatformAuthenticator:host.authenticatorUserVerificationAvailable()});
             }
             static parseRequestOptionsFromJSON(json) {
                 if (!json || typeof json !== 'object') throw new TypeError('Invalid PublicKeyCredentialRequestOptionsJSON');
@@ -12637,7 +12634,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const ids = descriptors.filter(c => c.type === 'public-key').map(c => bytes(c.id));
             if (descriptors.length && !ids.length) throw new DOMException('No supported credentials', 'NotAllowedError');
             const verification = (kind === 'get' ? pk.userVerification : (pk.authenticatorSelection || {}).userVerification) || 'preferred';
-            const result = host.authenticatorCall(kind, rpId, challenge, user, ids, verification === 'required');
+            const result = host.authenticatorCall(kind, rpId, challenge, user, ids, verification);
             if (result.error) {
                 if (result.error === 'TypeError') throw new TypeError('Invalid authenticator request');
                 throw new DOMException('The authenticator request could not be completed', result.error);

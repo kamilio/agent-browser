@@ -9,6 +9,35 @@ The Rust workspace includes the browser CLI, CDP adapter, DOM, networking,
 WebAssembly workers and Zoom media transport. Compatibility remains partial;
 see `TASKS.md` for current acceptance results and outstanding limitations.
 
+Rust callers can supply an in-process passkey provider:
+
+```rust
+use agent_browser::{BrowserSession, PasskeyProvider};
+use std::rc::Rc;
+
+fn connect(provider: Rc<dyn PasskeyProvider>) -> Result<BrowserSession, Box<dyn std::error::Error>> {
+    let mut browser = BrowserSession::default();
+    browser.set_passkey_provider(provider)?;
+    browser.navigate_live_socket("https://quora.zoom.us/signin")?;
+    Ok(browser)
+}
+```
+
+`PasskeyProvider::create` enrolls a credential; `get` signs a fresh request.
+`PasskeyRequest` carries the browser-validated origin, RP ID, client-data hash and
+`UserVerification::{Required, Preferred, Discouraged}`. The provider retains its
+private keys and returns WebAuthn response bytes. Provider calls are synchronous;
+external I/O must have its own deadline. The same provider survives navigation and
+reload, and replacing it also updates the current page.
+
+The built-in `SoftwareAuthenticator` implements this interface; the convenience
+method `enable_software_authenticator(path)` opens its private persistent store.
+Current support is ES256 platform credentials with exact-host RP IDs. Capability
+reporting alone never satisfies required user verification: the response must
+carry the verified-user flag. The built-in store performs no PIN or biometric
+verification and rejects that requirement. Real Okta policy compatibility and
+unattended Zoom authentication remain unverified.
+
 The following API notes describe the historical TypeScript implementation.
 
 The TypeScript extension page runtime can opt into bounded WebAssembly with

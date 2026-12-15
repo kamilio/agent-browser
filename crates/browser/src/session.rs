@@ -635,7 +635,7 @@ pub struct BrowserSession {
     history_details: Vec<HistoryDetail>,
     synced_history_revision: Option<u64>,
     next_document_id: u64,
-    authenticator: Option<std::rc::Rc<agent_browser_net::authenticator::SoftwareAuthenticator>>,
+    authenticator: Option<std::rc::Rc<dyn agent_browser_net::authenticator::PasskeyProvider>>,
 }
 
 impl Default for BrowserSession {
@@ -683,16 +683,37 @@ impl BrowserSession {
                 |_| RuntimeError::Engine("Cannot open private authenticator profile".into()),
             )?,
         );
+        self.set_passkey_provider(authenticator)
+    }
+
+    /// Supply an in-process passkey signer, retained across navigation and reload.
+    /// The browser never receives the provider's private keys.
+    ///
+    /// ```no_run
+    /// use agent_browser::{BrowserSession, PasskeyProvider};
+    /// use std::rc::Rc;
+    ///
+    /// fn connect(provider: Rc<dyn PasskeyProvider>) -> Result<BrowserSession, Box<dyn std::error::Error>> {
+    ///     let mut browser = BrowserSession::default();
+    ///     browser.set_passkey_provider(provider)?;
+    ///     browser.navigate_live_socket("https://quora.zoom.us/signin")?;
+    ///     Ok(browser)
+    /// }
+    /// ```
+    pub fn set_passkey_provider(
+        &mut self,
+        provider: std::rc::Rc<dyn agent_browser_net::authenticator::PasskeyProvider>,
+    ) -> Result<(), RuntimeError> {
         if let Some(page) = &mut self.page {
-            page.set_software_authenticator(authenticator.clone(), false)?;
+            page.set_passkey_provider(provider.clone())?;
         }
-        self.authenticator = Some(authenticator);
+        self.authenticator = Some(provider);
         Ok(())
     }
 
     fn configure_authenticator(&self, page: &mut PageRuntime) -> Result<(), RuntimeError> {
         if let Some(authenticator) = &self.authenticator {
-            page.set_software_authenticator(authenticator.clone(), false)?;
+            page.set_passkey_provider(authenticator.clone())?;
         }
         Ok(())
     }
