@@ -189,6 +189,11 @@ Automations verifier `scripts/test-agent-browser-zoom.ts` accepts
 This keeps the reference browser sandbox enabled and tests the native candidate
 without replacing the deployed executable.
 
+Add `--participant-audio` to test simultaneous source isolation, durable receipt
+writes, retries while audio arrives, and partial final chunks. Add
+`--incoming-video --video-latency --soak-minutes=30` for the separate endurance
+gate with bidirectional audio and received video.
+
 Put the intended Bun executable on the browser process's `PATH`, including when
 launching through systemd. Starting the verifier with an absolute Bun path does
 not select the Bun used by its descendants. Bun 1.4.2 and newer select direct
@@ -284,7 +289,9 @@ These counts include frames omitted from the throttled gallery snapshots.
 until `ack` confirms durable storage. Repeating `start` or `ack` is safe.
 The native queue retains 64 MiB; exhaustion preserves queued chunks and reports
 failure after they drain. `finish` flushes decoded partial chunks and reports
-`finished: true` only after the final batch is acknowledged. `stop` aborts and
+`finished: true` only after the final batch is acknowledged. Call it after the
+receiver has obtained the desired audio: remote playback completion does not
+mean its final network packets have arrived. `stop` aborts and
 releases the owner. Use matching browser and notetaker releases. Publisher pipe
 buffering allows a burst from all 16 supported participant decoders, with a
 1 MiB bound. These buffers do not survive process death.
