@@ -28,9 +28,11 @@
   fabricated. Bitmap text, dynamic stylesheets, CSS imports and webfonts remain.
 - The bounded `zoom-okta-login` pipe worker is built and live-tested. Automations
   recovery integration now preserves identity, cookie-store ownership and
-  cancellation; final activation and deployed-state verification remain in progress.
-  No password/private-key files were created. The temporary live cookie fixture
-  was removed after fresh recovery and renewal.
+  cancellation. Release workers are installed; the managed scheduler reloaded
+  onto the installed binary and production login health reports logged in.
+  Fresh login, separate-process renewal and recovery from a server-rejected
+  cookie passed. No password/private-key files were created; both private live
+  cookie fixtures and temporary build logs were removed.
 - Latest full Rust run: 2,875 passed, two failures. The timing-sensitive timer test
   passed on isolated rerun; the existing iframe fixture still directly accesses
   a localhost child from a 127.0.0.1 parent. Same-origin checks remain enforced.
