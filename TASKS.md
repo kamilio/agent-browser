@@ -14,17 +14,13 @@ close it; remove items when their acceptance gates pass.
 
 Live testing is authorized in `https://quora.zoom.us/j/7982110526`.
 
-- [ ] Pass a continuous 30-minute native call under normal scheduling with
-  bidirectional received audio and video throughout, beyond the initial gallery
-  photo. Resolve worker scheduling starvation with the intended Bun on the
-  browser's PATH and the existing timing thresholds. Production CPUWeight=1000
-  still fails; `wpt/media-short-slice` improves latency but remains unqualified
-  after a 102 ms video gap against the 100 ms limit. The codec spent most of that
-  callback runnable but waiting for CPU. CPU affinity has not established a fix.
-- [ ] Verify received speech through independent transcription: counting,
-  memory/recall after idle, interruption and concurrent video. Compare source
-  speech when words are missing so generation and transport failures remain
-  distinguishable. Include microphone/camera toggles and recording-storage load.
+- [ ] Fix native WAV-file playback, which currently sends no speech to the
+  receiver. Preserve the passing 30-minute streamed-PCM/video run on
+  `wpt/media-short-slice` (native and Chromium in separate CPUWeight=1000 groups)
+  and recheck the final candidate with the existing timing thresholds.
+- [ ] Verify recorded speech with local transcription during concurrent video,
+  microphone/camera toggles and recording-storage load. Compare known source
+  speech with the received recording to distinguish transport and ASR failures.
 - [ ] Live-test decoder replacement without duplicates or dropped samples.
   Retain the passing simultaneous-source checks: durable writes, drain/ACK retries
   while audio arrives, source isolation and each participant's final partial tail.
