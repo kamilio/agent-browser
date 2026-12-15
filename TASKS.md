@@ -15,9 +15,10 @@ close it; remove items when their acceptance gates pass.
 Live testing is authorized in `https://quora.zoom.us/j/7982110526`.
 
 - [ ] Pass a continuous 30-minute native call under normal scheduling with
-  bidirectional received audio and video. Investigate encoder scheduling delays,
-  video-input stalls and intermittent receive pauses. Keep the existing timing
-  thresholds; CPU affinity experiments have not established a solution.
+  bidirectional received audio and video throughout, beyond the initial gallery
+  photo. Separate camera-production stalls from late transport/encoder delivery,
+  and record process/cgroup CPU pressure alongside host load. Keep the existing
+  timing thresholds; CPU affinity experiments have not established a solution.
 - [ ] Verify received speech through independent transcription: counting,
   memory/recall after idle, interruption and concurrent video. Compare source
   speech when words are missing so generation and transport failures remain
