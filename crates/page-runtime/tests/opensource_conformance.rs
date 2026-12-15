@@ -2810,7 +2810,6 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
         r#"
         (() => {
             globalThis.receivedMessages = [];
-            const clickedPaths = [];
             window.addEventListener('message', (ev) => {
                 receivedMessages.push({ origin: ev.origin, data: ev.data });
             });
@@ -2905,27 +2904,9 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
         "messages.js", Duration::from_secs(5)
     ).unwrap();
 
-    assert!(
-        eval_res.contains(r#"http://127.0.0.1:9999"#),
-        "got: {eval_res}"
-    );
-    assert!(
-        eval_res.contains(r#""x":60"#)
-            && eval_res.contains(r#""y":70"#)
-            && eval_res.contains(r#""modifiers":15"#),
-        "got: {eval_res}"
-    );
-    assert!(
-        eval_res.contains(r#""clickedPath":"/child""#),
-        "got: {eval_res}"
-    );
-    assert!(
-        eval_res.contains(r#""clickedPath":"/nested""#),
-        "got: {eval_res}"
-    );
-    assert!(
-        eval_res.contains(r#""screenCursor":"auto""#),
-        "got: {eval_res}"
+    assert_eq!(
+        eval_res,
+        r#"{"receivedMessages":[{"origin":"http://127.0.0.1:9999","data":{"x":60,"y":70,"buttons":0,"trusted":true,"modifiers":15}},{"origin":"http://127.0.0.1:9999","data":{"clickedPath":"/child","trusted":true}},{"origin":"http://127.0.0.1:9999","data":{"clickedPath":"/nested","trusted":true}}],"screenCursor":"auto"}"#
     );
 }
 

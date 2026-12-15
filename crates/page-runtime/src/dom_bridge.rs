@@ -13416,10 +13416,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
                 iframeEl.dispatchEvent(new PointerEvent('click', { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, bubbles: true, cancelable: true, __trusted: true }));
             }
             if (mType === 'mouseReleased' && hitChild) {
-                const clickEv = fireFrameEvent('click', globalThis.MouseEvent);
-                if (typeof hitChild.onclick === 'function') {
-                    try { hitChild.onclick.call(hitChild, clickEv); } catch (_) {}
-                }
+                fireFrameEvent('click', globalThis.MouseEvent);
                 const rawHref = (typeof hitChild.getAttribute === 'function' && hitChild.getAttribute('href')) || '';
                 if (hitChild.localName === 'a' && rawHref) {
                     let resolvedHref = rawHref;
