@@ -974,7 +974,7 @@
             while (cur.parentNode) {
                 cur = cur.parentNode;
             }
-            if (options && options.composed && cur && cur.host) {
+            if (options && options.composed && cur.nodeType === 11 && cur.host?._attachedShadow === cur) {
                 return cur.host.getRootNode(options);
             }
             return cur;
