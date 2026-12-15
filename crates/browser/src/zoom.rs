@@ -68270,50 +68270,53 @@ impl LiveWssWasmZoomMeetingEngine {
                                                     route.meeting_number,
                                                     Self::url_encode_component(&con_id)
                                                 );
-                                                if let Ok(mut child) = std::process::Command::new(
-                                                    "bun",
-                                                )
-                                                .args([
-                                                    crate::zoom_media_ipc::publisher_script()
-                                                        .to_str()
-                                                        .expect("UTF-8 publisher path"),
-                                                    "--ws-url",
-                                                    &v_ws_url,
-                                                    "--node-id",
-                                                    &my_node_id.to_string(),
-                                                    "--ssrc",
-                                                    &ssrc_to_use.to_string(),
-                                                    "--audio-ssrc",
-                                                    &audio_ssrc.to_string(),
-                                                    "--audio-key-type",
-                                                    &audio_key_type.to_string(),
-                                                    "--audio-encrypt-key",
-                                                    &audio_encrypt_key,
-                                                    "--e2e-encrypt",
-                                                    if e2e_encrypt { "true" } else { "false" },
-                                                    "--meeting-number",
-                                                    &route.meeting_number,
-                                                    "--zoom-id",
-                                                    &my_zoom_id,
-                                                    "--encrypt-key",
-                                                    &encrypt_key,
-                                                    "--gateway-key",
-                                                    &gateway_key,
-                                                    "--file-prefix",
-                                                    &file_prefix,
-                                                    "--speech-protocol",
-                                                    "pipe-v1",
-                                                    "--parent-pid",
-                                                    &std::process::id().to_string(),
-                                                    "--primary",
-                                                    "true",
-                                                    "--camera-frame",
-                                                    &camera_frame_source(),
-                                                ])
-                                                .stdin(std::process::Stdio::piped())
-                                                .stdout(std::process::Stdio::piped())
-                                                .stderr(std::process::Stdio::null())
-                                                .spawn()
+                                                let mut publisher =
+                                                    std::process::Command::new("bun");
+                                                crate::zoom_media_ipc::configure_publisher(
+                                                    &mut publisher,
+                                                );
+                                                if let Ok(mut child) = publisher
+                                                    .args([
+                                                        crate::zoom_media_ipc::publisher_script()
+                                                            .to_str()
+                                                            .expect("UTF-8 publisher path"),
+                                                        "--ws-url",
+                                                        &v_ws_url,
+                                                        "--node-id",
+                                                        &my_node_id.to_string(),
+                                                        "--ssrc",
+                                                        &ssrc_to_use.to_string(),
+                                                        "--audio-ssrc",
+                                                        &audio_ssrc.to_string(),
+                                                        "--audio-key-type",
+                                                        &audio_key_type.to_string(),
+                                                        "--audio-encrypt-key",
+                                                        &audio_encrypt_key,
+                                                        "--e2e-encrypt",
+                                                        if e2e_encrypt { "true" } else { "false" },
+                                                        "--meeting-number",
+                                                        &route.meeting_number,
+                                                        "--zoom-id",
+                                                        &my_zoom_id,
+                                                        "--encrypt-key",
+                                                        &encrypt_key,
+                                                        "--gateway-key",
+                                                        &gateway_key,
+                                                        "--file-prefix",
+                                                        &file_prefix,
+                                                        "--speech-protocol",
+                                                        "pipe-v1",
+                                                        "--parent-pid",
+                                                        &std::process::id().to_string(),
+                                                        "--primary",
+                                                        "true",
+                                                        "--camera-frame",
+                                                        &camera_frame_source(),
+                                                    ])
+                                                    .stdin(std::process::Stdio::piped())
+                                                    .stdout(std::process::Stdio::piped())
+                                                    .stderr(std::process::Stdio::null())
+                                                    .spawn()
                                                 {
                                                     if crate::zoom_media_pipe::attach(&mut child)
                                                         .is_err()
