@@ -8568,13 +8568,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         reqHeaders += (reqHeaders ? '\n' : '') + 'sec-ch-ua-platform: ' + JSON.stringify(uad.platform);
                     }
                 }
-                const protoStr = String((globalThis.location && globalThis.location.protocol) || '');
-                const hostStr = String((globalThis.location && globalThis.location.host) || '');
-                const hostnameStr = String((globalThis.location && globalThis.location.hostname) || '');
-                const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr) && !/reddit\.com|zoom\.us/i.test(hostnameStr);
-                globalThis.__liveFetchCount = (globalThis.__liveFetchCount || 0) + 1;
-                const skipLiveFetch = isLivePublicHttps && !rawUrl.startsWith('blob:') && Boolean(globalThis.__initialPageLoadDone);
-                const asyncReqId = (!skipLiveFetch && typeof host.startAsyncFetch === 'function')
+                const asyncReqId = typeof host.startAsyncFetch === 'function'
                     ? host.startAsyncFetch(rawUrl, reqMethod, wireBody, reqHeaders)
                     : 0;
                 if (asyncReqId > 0) {
@@ -8605,8 +8599,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                             globalThis.setTimeout(pollFetch, 5);
                         });
                     }
-                } else if (skipLiveFetch) {
-                    resTuple = [rawUrl, '200', '{}', '', '', 'content-type: application/json; charset=utf-8'];
                 } else {
                     resTuple = host.resolveAndCheckConnect(rawUrl, reqMethod, wireBody, reqHeaders);
                 }
@@ -11160,7 +11152,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (observed.get('load')?.length) this.#progress('load',loaded,total);
             if (observed.get('loadend')?.length) this.#progress('loadend',loaded,total);
         }
-        #receiveAvailable(req,route,data,headers,skipLiveXhr) {
+        #receiveAvailable(req,route,data,headers) {
             let res;
             try {
                 if (req.ticket) {
@@ -11170,7 +11162,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     if (res[0]==='__ERR__') throw new Error(res[1]);
                 } else res=route ? [this._url,String(route.status||200),String(route.body??''),'','',
                     'content-type: '+(route.contentType||'application/json')] :
-                    skipLiveXhr ? [this._url,'200','{}','','','content-type: application/json; charset=utf-8'] :
                     this.#blob ? this.#blob(this._url,this._method,headers) :
                     host.resolveAndCheckConnect(this._url,this._method,data,headers);
             } catch {
@@ -11205,19 +11196,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (!this.#blob && data !== undefined && type && this.#headers?.['content-type'] === undefined)
                     headers += (headers ? '\n' : '') + 'Content-Type: ' + type;
             }
-            const {protocol:protoStr,host:hostStr,hostname:hostnameStr}=__getParsedDocLocation();
-            const isLivePublicHttps = protoStr === 'https:' && Boolean(hostnameStr) && !/^(localhost\.?|127\.0\.0\.1|\[::1\]|example\.com)(:|$)/i.test(hostStr) && !/\.(test|example|local|invalid)\.?$/i.test(hostnameStr) && !/reddit\.com|zoom\.us/i.test(hostnameStr);
-            globalThis.__liveXhrCount = (globalThis.__liveXhrCount || 0) + 1;
-            const skipLiveXhr = !route && isLivePublicHttps && !this._url.startsWith('blob:') && (globalThis.__initialPageLoadDone || globalThis.__liveXhrCount > 4);
             if (this._async) {
-                try { if (!this.#blob && !route && !skipLiveXhr) req.ticket=host.startAsyncFetch(this._url,this._method,data,headers); }
+                try { if (!this.#blob && !route) req.ticket=host.startAsyncFetch(this._url,this._method,data,headers); }
                 catch { req.timer=setTimeout(()=>{ if (this.#pending===req) this.#fail('error'); },0); return; }
                 const receive=() => {
-                    if (this.#pending===req && !this.#receiveAvailable(req,route,data,headers,skipLiveXhr))
+                    if (this.#pending===req && !this.#receiveAvailable(req,route,data,headers))
                         req.timer=setTimeout(receive,10);
                 };
                 req.timer=setTimeout(receive,0);
-            } else this.#receiveAvailable(req,route,data,headers,skipLiveXhr);
+            } else this.#receiveAvailable(req,route,data,headers);
         }
     }
     for (const [i,key] of ['UNSENT','OPENED','HEADERS_RECEIVED','LOADING','DONE'].entries()) {
