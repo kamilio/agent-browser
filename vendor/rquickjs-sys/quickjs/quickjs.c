@@ -2291,6 +2291,7 @@ typedef struct {
     uint64_t document;
     JSContext *child;
     JSValue builtins, reporter;
+    int8_t extra_intrinsics; /* 0=deferred, 1=ready, -1=initialization failed */
 } JSFrameWindow;
 
 static void js_frame_window_free(JSRuntime *rt, JSValueConst obj)
@@ -9270,10 +9271,15 @@ static JSContext *js_frame_context(JSContext *ctx, JSObject *window)
 {
     JSFrameWindow *f = window->u.opaque;
     if (!f->child) {
-        JSContext *child = JS_NewContext(ctx->rt);
+        JSContext *child = JS_NewContextRaw(ctx->rt);
         if (!child)
             return NULL;
-        if (JS_AddIntrinsicDOMException(child) < 0) {
+        /* Literals, functions, generators and async code need their own
+           prototypes even before a global constructor is read. The remaining
+           libraries can wait until one of their globals is requested. */
+        if (JS_AddIntrinsicBaseObjects(child) || JS_AddIntrinsicEval(child) ||
+            JS_AddIntrinsicRegExp(child) || JS_AddIntrinsicPromise(child) ||
+            JS_AddIntrinsicDOMException(child)) {
             JS_FreeContext(child);
             return NULL;
         }
@@ -9284,6 +9290,29 @@ static JSContext *js_frame_context(JSContext *ctx, JSObject *window)
         f->child = child;
     }
     return f->child;
+}
+
+static JSValue js_frame_intrinsic(JSContext *child, JSFrameWindow *f, JSAtom atom)
+{
+    if (!find_own_property1(JS_VALUE_GET_OBJ(f->builtins), atom) && !f->extra_intrinsics) {
+        /* Initialize the hidden intrinsic table, preserving edits and deletions
+           on the actual Window. Keep both objects rooted if allocation runs GC. */
+        JSValue window = child->global_obj;
+        child->global_obj = js_dup(f->builtins);
+        f->extra_intrinsics = -1;
+        int failed = JS_AddIntrinsicDate(child) || JS_AddIntrinsicJSON(child) ||
+            JS_AddIntrinsicProxy(child) || JS_AddIntrinsicMapSet(child) ||
+            JS_AddIntrinsicTypedArrays(child) || JS_AddIntrinsicWeakRef(child) ||
+            JS_AddIntrinsicAToB(child) || JS_AddPerformance(child);
+        JS_FreeValue(child, child->global_obj);
+        child->global_obj = window;
+        if (failed)
+            return JS_EXCEPTION;
+        f->extra_intrinsics = 1;
+    }
+    if (f->extra_intrinsics < 0)
+        return JS_ThrowOutOfMemory(child);
+    return JS_GetProperty(child, f->builtins, atom);
 }
 
 static JSValue js_builtin_autoinit(JSContext *ctx, JSObject *p, JSAtom atom,
@@ -9299,7 +9328,7 @@ static JSValue js_builtin_autoinit(JSContext *ctx, JSObject *p, JSAtom atom,
         if (!child)
             return JS_EXCEPTION;
         JSFrameWindow *f = p->u.opaque;
-        return JS_GetProperty(child, f->builtins, atom);
+        return js_frame_intrinsic(child, f, atom);
     }
     case JS_BUILTIN_ARRAY_FROMASYNC:
         {
@@ -21447,7 +21476,12 @@ JSValue JS_GetFrameIntrinsic(JSContext *ctx, JSValueConst win, uint64_t document
     if (!child)
         return JS_EXCEPTION;
     JSFrameWindow *f = JS_VALUE_GET_OBJ(win)->u.opaque;
-    return JS_GetPropertyStr(child, f->builtins, name);
+    JSAtom atom = JS_NewAtom(child, name);
+    if (!atom)
+        return JS_EXCEPTION;
+    JSValue result = js_frame_intrinsic(child, f, atom);
+    JS_FreeAtom(child, atom);
+    return result;
 }
 
 JSValue JS_GetCallbackGlobal(JSContext *ctx, JSValueConst fn)

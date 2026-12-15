@@ -377,3 +377,73 @@ fn unqualified_frame_event_methods_use_their_window_and_honor_explicit_receivers
     )
     .unwrap();
 }
+
+#[test]
+fn frame_literals_and_optional_libraries_keep_independent_intrinsics() {
+    let mut page = page("<body></body>");
+    page.evaluate(
+        r#"
+        const probes = [
+            `new Date(0).getUTCFullYear() === 1970`,
+            `Object.getPrototypeOf(JSON.parse('{"a":1}')) === Object.prototype`,
+            `new Proxy({a:1}, {}).a === 1`,
+            `new Map([[1, 2]]).get(1) === 2`,
+            `new Set([1,1]).size === 1`,
+            `new Uint16Array([5]).buffer instanceof ArrayBuffer`,
+            `new DataView(new ArrayBuffer(4)).getUint32(0) === 0`,
+            `new WeakRef(document).deref() === document`,
+            `typeof new FinalizationRegistry(() => {}) === 'object'`,
+            `atob(btoa('hello')) === 'hello'`,
+            `typeof performance.now() === 'number'`,
+        ];
+        for (const probe of probes) {
+            const f = document.createElement('iframe');
+            f.srcdoc = `<script>
+                window.literal = [1,2].map(x => x + 1).join() === '2,3' && /ab/.test('abc');
+                window.promise = (async () => 42)();
+                window.generated = [...(function*(){ yield 3 })()][0] === 3;
+                window.library = ${probe};
+            <` + `/script>`;
+            document.body.append(f);
+            const w = f.contentWindow;
+            if (!w.literal || !w.generated || !w.library || !(w.promise instanceof w.Promise))
+                throw Error('failed library: ' + probe);
+            if (w.Object === Object || w.Array === Array || w.Promise === Promise || w.RegExp === RegExp)
+                throw Error('shared prototypes');
+            f.remove();
+        }
+    "#,
+        "frame-intrinsics.js",
+        TIMEOUT,
+    )
+    .unwrap();
+}
+
+#[test]
+fn delayed_intrinsics_preserve_window_edits_and_existing_objects() {
+    let mut page = page("<iframe></iframe>");
+    page.evaluate(
+        r#"
+        const w = frames[0];
+        const object = w.eval('({a:1})');
+        const array = w.eval('[1,2]');
+        const objectPrototype = w.Object.prototype, arrayPrototype = w.Array.prototype;
+        delete w.Date;
+        delete w.Uint8Array;
+        const replacement = {};
+        w.Map = replacement;
+        const parsed = w.JSON.parse('{"b":2}');
+        if ('Date' in w || 'Uint8Array' in w || w.Map !== replacement)
+            throw Error('initialization overwrote window edits');
+        if (Object.getPrototypeOf(parsed) !== objectPrototype ||
+            Object.getPrototypeOf(object) !== objectPrototype ||
+            Object.getPrototypeOf(array) !== arrayPrototype || array.join() !== '1,2')
+            throw Error('initialization replaced existing prototypes');
+        if (w.Set === Set || w.ArrayBuffer === ArrayBuffer)
+            throw Error('shared optional intrinsics');
+    "#,
+        "frame-intrinsic-edits.js",
+        TIMEOUT,
+    )
+    .unwrap();
+}
