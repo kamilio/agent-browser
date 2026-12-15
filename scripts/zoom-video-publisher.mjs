@@ -270,7 +270,7 @@ if (pipeOutput) {
 const rosterState = new Map();
 const cameraStates = zoomVideoState();
 let processedVideoStateLines = 0;
-const retainVideoFrame = receivedVideoFrames(filePrefix, id => rosterState.has(id));
+const retainVideoFrame = receivedVideoFrames(filePrefix, id => rosterState.has(id), cameraStates);
 let processedRosterLines = 0;
 let processedBreakoutActionLines = 0;
 let lastBreakoutControlSeq = 0;
@@ -403,7 +403,7 @@ const breakoutState = {
 					videoReceiveConfiguration.start();
 				} else if (e.data?.status === 0 && e.data.data instanceof Uint8Array) {
 					const frame = e.data;
-					if (retainVideoFrame(frame)) cameraStates.received(frame.video_ssrc >>> 0); lastReceivedFrameAt = Date.now();
+					retainVideoFrame(frame); lastReceivedFrameAt = Date.now();
 					if (++videoReceiveFrames % 900 === 1) log(`[video-decode] frames=${videoReceiveFrames} ssrc=${frame.video_ssrc} width=${frame.video_width} height=${frame.video_height} bytes=${frame.data.length}`);
 				} else if (e.data?.status === 35 && typeof e.data.data === "string" && !/WSURL|wss?:|https?:|key|token|encrypt/i.test(e.data.data)) {
 					log(`[video-decode] ${e.data.data.slice(0, 200)}`);
@@ -1009,7 +1009,11 @@ const breakoutState = {
             while (processedVideoStateLines < videoLines.length) {
                 try {
                     const e = JSON.parse(videoLines[processedVideoStateLines++]);
-                    if (cameraStates.apply(e) && !needDecoder && e.body.bVideoOn && ((e.body.id & ~1023) >>> 0) !== nodeId) requestGallery();
+                    if (cameraStates.apply(e)) {
+                        const id = (e.body.id & ~1023) >>> 0;
+                        if (!e.body.bVideoOn) retainVideoFrame.pause(id);
+                        else if (!needDecoder && id !== nodeId) requestGallery();
+                    }
                 } catch {}
             }
 			const incomingText = await readOptionalText(`${filePrefix}-raw-in.jsonl`);

@@ -1,7 +1,7 @@
 import { latestTextFile } from "./media-files.mjs";
 
 // One replaceable snapshot per participant; never queue video behind audio.
-export function receivedVideoFrames(prefix, member, now = Date.now) {
+export function receivedVideoFrames(prefix, member, camera, now = Date.now) {
   const writers = new Map();
   const receive = frame => {
     const id = frame.video_ssrc >>> 0, width = frame.video_width, height = frame.video_height;
@@ -10,6 +10,8 @@ export function receivedVideoFrames(prefix, member, now = Date.now) {
         width < 1 || height < 1 || width > 4096 || height > 4096 || x < 0 || y < 0 ||
         w < 1 || h < 1 || x+w > width || y+h > height ||
         !(frame.data instanceof Uint8Array) || frame.data.length !== width*height + 2*Math.ceil(width/2)*Math.ceil(height/2)) return false;
+    camera.received(id);
+    if (!camera.get(id)) return false;
     const at = now(), tick = performance.now();
     let entry = writers.get(id);
     if (!entry) {
@@ -19,7 +21,7 @@ export function receivedVideoFrames(prefix, member, now = Date.now) {
     }
     // Count validated decoder output even when disk snapshots are throttled.
     // Keep each participant separate so a healthy camera cannot hide a stalled one.
-    entry.maxGapMs = Math.max(entry.maxGapMs, tick-entry.lastFrameTick);
+    if (entry.lastFrameTick !== undefined) entry.maxGapMs = Math.max(entry.maxGapMs, tick-entry.lastFrameTick);
     entry.lastFrameAt = at; entry.lastFrameTick = tick; entry.frames++;
     if (tick-entry.writtenAt < 200) return false;
     entry.writtenAt = tick;
@@ -31,9 +33,15 @@ export function receivedVideoFrames(prefix, member, now = Date.now) {
     for (const key of writers.keys()) if (!member(key)) writers.delete(key);
     return true;
   };
+  // Only an explicit camera-off signal ends a continuity interval. Keep the
+  // frame count and real stalls already observed; an on event cannot erase them.
+  receive.pause = id => {
+    const entry = writers.get(id);
+    if (entry) entry.lastFrameTick = undefined;
+  };
   receive.stats = () => {
     for (const id of writers.keys()) if (!member(id)) writers.delete(id);
-    return [...writers].map(([id, { frames, maxGapMs, lastFrameAt }]) => ({ id, frames, maxGapMs, lastFrameAt }));
+    return [...writers].filter(([id]) => camera.get(id)).map(([id, { frames, maxGapMs, lastFrameAt }]) => ({ id, frames, maxGapMs, lastFrameAt }));
   };
   return receive;
 }
