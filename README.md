@@ -35,8 +35,34 @@ method `enable_software_authenticator(path)` opens its private persistent store.
 Current support is ES256 platform credentials with exact-host RP IDs. Capability
 reporting alone never satisfies required user verification: the response must
 carry the verified-user flag. The built-in store performs no PIN or biometric
-verification and rejects that requirement. Real Okta policy compatibility and
-unattended Zoom authentication remain unverified.
+verification and rejects that requirement.
+
+`ImportedPasskey::from_private_key_and_public_key(rp_id, id, user_handle,
+private_key, public_key)` imports an existing backed-up ES256 vault credential.
+Pass the 32-byte P-256 scalar and 65-byte uncompressed public point decoded from
+the vault's JWK. The importer checks that the key parts match, retains them in
+memory, and never writes a credential file. Assertions report backup eligibility
+and state, but do not claim PIN/biometric verification.
+
+The `zoom-okta-login` worker completes Quora Zoom SSO with the vault's password
+and enrolled passkey, then checks the real Hub token endpoint. Fresh processes
+have completed this flow without cookies or user interaction. The observed Okta
+challenge requests preferred user verification; a policy change requiring actual
+user verification fails explicitly.
+
+Build with `cargo build --release -p agent-browser --bin zoom-okta-login`.
+The worker requires piped stdin and stdout. Its private stdin protocol is seven
+big-endian u32-length byte strings: username, password, RP ID, credential ID,
+user handle, private scalar, public point. It emits a version-1 JSON envelope with
+Zoom cookies and a Hub token; treat stdout as credentials. Errors are fixed codes
+on stderr. The caller must supervise its process group and validate token expiry
+and the expected Zoom identity before publishing cookies. Automations supplies
+that supervisor and the vault JSON adapter.
+
+Ordinary HTTPS redirects/reloads do not require a prior click. Cross-origin
+frames expose a restricted window object while keeping their documents
+inaccessible. Separate cross-origin child execution remains incomplete; no
+message acknowledgement is synthesized for an unloaded frame.
 
 The following API notes describe the historical TypeScript implementation.
 

@@ -15,36 +15,27 @@
 
 ## Current status
 
-- Zoom–Okta goal (blocked on the one-time authenticated session): recover the real
-  Zoom session unattended with this Rust /
-  QuickJS-NG browser and no Chromium runtime. The actual Quora Zoom SAML handoff
-  now initializes Okta's sign-in widget and its IDX request. Fixed SHA-384/512
-  script integrity, detached anchor roots, fabricated post-load HTTP responses,
-  linked CSS, device-width breakpoints, centered panels and inline/column links.
-  Password forms retain validation, disabled/hidden state, current cookies and
-  encoded POST bodies; SAML destinations execute their scripts.
-- Software WebAuthn now generates per-credential ES256 keys in private 0700/0600
-  storage, produces real attestation/assertion data, and verifies across a separate
-  process. Rust callers can inject a synchronous `PasskeyProvider` with
-  `BrowserSession::set_passkey_provider`; navigation/reload retain it. The browser
-  validates request context and checks returned RP/presence/verification data.
-  Required, preferred and discouraged verification reach the provider distinctly.
-  Exact-host RPs and
-  ES256 only; no PIN/biometric verification, hardware attestation or conditional
-  mediation. Required user verification fails explicitly. Bitmap text, dynamic
-  stylesheets, CSS imports and webfonts remain rendering gaps.
-- Real-account gates remain open: one authenticated Okta handoff, enrollment-policy
-  inspection and automation-key enrollment; fresh Okta→Zoom login with no cookies;
-  process-restart recovery; then fenced cookie-store integration and activation.
-  Repeated private session-input cards timed out; no real credential is enrolled.
-  Browser attachment is unavailable and the password store has only unrelated
-  Zoom test-account entries. The native enrollment helper is built and ready. The
-  installed release and Automations cookie refresher have not been changed.
-- Latest full Rust run: 2,869 passed, one existing iframe conformance failure
-  (127.0.0.1 parent directly accesses a localhost child). Same-origin checks remain
-  enforced. Clippy passes with existing warnings; repository-wide rustfmt still
-  reports existing drift. The referenced TypeScript package/native test manifest
-  is absent from this checkout. Local changes are committed without pushing.
+- Zoom–Okta: real fresh password + imported 1Password ES256 passkey login now
+  reaches Zoom and obtains an unexpired Hub token without Chromium or user input.
+  A separate native process renewed the recovered cookies. Zoom user/account
+  IDs match the existing saved session (compared in memory, never logged).
+- Rust callers inject `PasskeyProvider`; `ImportedPasskey` accepts validated P-256
+  key parts without writing files. Exact-host RPs and ES256 only. Required user
+  verification is rejected; the observed Okta challenge requests preferred UV.
+- Fixed public HTTPS redirect/reload activation gates and the null cross-origin
+  account-chooser window that broke Okta's success hook. Cross-origin documents
+  remain inaccessible; child execution is incomplete and no chooser reply is
+  fabricated. Bitmap text, dynamic stylesheets, CSS imports and webfonts remain.
+- The bounded `zoom-okta-login` pipe worker is built and live-tested. Automations
+  recovery integration now preserves identity, cookie-store ownership and
+  cancellation; final activation and deployed-state verification remain in progress.
+  No password/private-key files were created. The temporary live cookie fixture
+  was removed after fresh recovery and renewal.
+- Latest full Rust run: 2,875 passed, two failures. The timing-sensitive timer test
+  passed on isolated rerun; the existing iframe fixture still directly accesses
+  a localhost child from a 127.0.0.1 parent. Same-origin checks remain enforced.
+  Clippy passes with existing warnings. Repository-wide rustfmt has existing drift.
+  The historical TypeScript package/native test manifest is absent.
 
 - Full-meeting Zoom preset: with cameras off, median publisher RSS was 146 MiB
   vs 267 MiB eager (six offline launches each). Camera-only and gallery-only
