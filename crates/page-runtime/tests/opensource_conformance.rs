@@ -861,7 +861,7 @@ fn clipboard_item_webauthn_passkeys_and_dialog_details_conformance() {
 
     assert_eq!(
         out,
-        r#"{"clipText":"copied-passkey-token","textApi":"copied-passkey-token","uvpa":true,"cond":true,"beforeOpen":false,"duringOpen":true,"afterOpen":false,"returnValue":"confirmed","closeEventFired":true,"detailsOpen":true}"#
+        r#"{"clipText":"copied-passkey-token","textApi":"copied-passkey-token","uvpa":false,"cond":false,"beforeOpen":false,"duringOpen":true,"afterOpen":false,"returnValue":"confirmed","closeEventFired":true,"detailsOpen":true}"#
     );
 }
 
@@ -3148,7 +3148,7 @@ fn suite_27_shadow_root_and_iframe_active_element_select_and_wheel_conformance()
 }
 
 #[test]
-fn suite_28_webauthn_credentials_container_rsa_signature_and_proxy_conformance() {
+fn suite_28_webauthn_credentials_container_rejects_unenrolled_credentials() {
     let mut page = PageRuntime::load_html(
         test_limits(),
         "<!doctype html><html><body></body></html>",
@@ -3174,32 +3174,15 @@ fn suite_28_webauthn_credentials_container_rsa_signature_and_proxy_conformance()
                     pubKeyCredParams: [{ type: "public-key", alg: -7 }]
                 });
 
-                const regCred = await navigator.credentials.create({
-                    publicKey: {
-                        challenge: new Uint8Array(32).fill(1),
-                        rp: { id: "localhost", name: "Test" },
-                        user: { id: new Uint8Array([1, 2, 3]), name: "u", displayName: "U" },
-                        pubKeyCredParams: [{ type: "public-key", alg: -7 }]
-                    }
-                });
-                const regJson = regCred.toJSON();
-                const pubKeyByteLen = regCred.response.getPublicKey().byteLength;
-
-                const assertCred = await navigator.credentials.get({
-                    publicKey: {
-                        challenge: new Uint8Array(32).fill(2),
-                        rpId: "localhost"
-                    }
-                });
-                const assertJson = assertCred.toJSON();
-
+                const registrationError = await navigator.credentials.create({publicKey:parsedCreate}).then(()=>'unexpected', e=>e.name);
+                const assertionError = await navigator.credentials.get({publicKey:parsedReq}).then(()=>'unexpected', e=>e.name);
                 globalThis.__suite28Out = [
                     isInstance,
                     parsedReq.challenge instanceof ArrayBuffer,
                     parsedCreate.user.id instanceof ArrayBuffer,
-                    pubKeyByteLen > 100,
-                    regJson.type === "public-key",
-                    assertJson.response.signature.length > 100
+                    registrationError === 'NotAllowedError',
+                    assertionError === 'NotAllowedError',
+                    !(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())
                 ].join("|");
             })()
             "#,

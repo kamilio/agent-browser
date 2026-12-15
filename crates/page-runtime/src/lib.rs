@@ -6,6 +6,7 @@ pub mod dom_bridge;
 mod form_data;
 mod script_cache;
 mod canvas_pixels;
+mod software_authenticator;
 mod video_color;
 pub mod wasm_runtime;
 pub use wasm_runtime::{
@@ -425,6 +426,16 @@ impl PageRuntime {
         })?);
         page.dom = Some(dom_state);
         Ok(page)
+    }
+
+    /// Attach an explicitly enabled software authenticator. The embedding caller
+    /// owns user consent and verification; web content cannot enable either.
+    pub fn set_software_authenticator(
+        &mut self,
+        authenticator: Rc<agent_browser_net::authenticator::SoftwareAuthenticator>,
+        user_verified: bool,
+    ) -> Result<(), RuntimeError> {
+        self.with_dom_mut(|dom| dom.authenticator = Some((authenticator, user_verified)))
     }
 
     /// Parse an HTML document and create a page runtime attached to its `DocumentTree`.

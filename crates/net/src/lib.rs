@@ -31,10 +31,9 @@ pub use websocket::{
     inspect_server_frame_header,
 };
 
+pub mod authenticator;
 pub mod webauthn;
-pub use webauthn::{
-    CborValue, WebAuthnAttestation, decode_cbor, encode_cbor, synthesize_webauthn_credential,
-};
+pub use webauthn::{CborValue, decode_cbor, encode_cbor};
 
 pub use webauthn::{
     decode_ctap_hid_packets, encode_ctap_hid_packets, hmac_sha256, sha256, sha256_hex,

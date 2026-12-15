@@ -401,22 +401,19 @@ fn rejects_public_suffix_cookie_domains_and_resolves_multi_label_registrable_dom
 }
 
 #[test]
-fn encodes_and_decodes_ctap2_cbor_and_synthesizes_webauthn_credentials() {
-    use agent_browser_net::{CborValue, decode_cbor, encode_cbor, synthesize_webauthn_credential};
-
-    let cred = synthesize_webauthn_credential("app.zoom.us", b"user-42");
-    assert!(cred.credential_id.starts_with(b"cred-app.zoom.us-"));
-    assert_eq!(cred.authenticator_data.len(), 37);
-
-    let (decoded, consumed) = decode_cbor(&cred.attestation_object_cbor).unwrap();
-    assert_eq!(consumed, cred.attestation_object_cbor.len());
-    let reencoded = encode_cbor(&decoded);
-    assert_eq!(reencoded, cred.attestation_object_cbor);
-    if let CborValue::Map(entries) = decoded {
-        assert_eq!(entries.len(), 3);
-    } else {
-        panic!("Expected CBOR map for attestationObject");
-    }
+fn encodes_and_decodes_ctap2_cbor() {
+    use agent_browser_net::{CborValue, decode_cbor, encode_cbor};
+    let value = CborValue::Map(vec![
+        (CborValue::Unsigned(1), CborValue::Negative(-7)),
+        (
+            CborValue::Text("data".into()),
+            CborValue::Bytes(vec![0, 1, 255]),
+        ),
+    ]);
+    let bytes = encode_cbor(&value);
+    let (decoded, consumed) = decode_cbor(&bytes).unwrap();
+    assert_eq!(consumed, bytes.len());
+    assert_eq!(decoded, value);
 }
 
 #[test]

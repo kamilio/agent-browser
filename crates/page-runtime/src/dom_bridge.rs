@@ -104,9 +104,8 @@ pub struct VirtualResponse {
     pub body: Vec<u8>,
 }
 
-fn b64_encode(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+pub(crate) fn b64_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let b0 = u32::from(chunk[0]);
@@ -272,7 +271,11 @@ pub struct DomState {
     module_http_requests: usize,
     pub import_map: HashMap<String, String>,
     scoped_imports: BTreeMap<String, HashMap<String, String>>,
-    source_url: String,
+    pub(crate) source_url: String,
+    pub(crate) authenticator: Option<(
+        Rc<agent_browser_net::authenticator::SoftwareAuthenticator>,
+        bool,
+    )>,
     cross_origin_redirects: std::collections::HashSet<String>,
     pub(crate) unstarted_scripts: HashSet<NodeId>,
     pub(crate) pending_scripts: Vec<inserted_scripts::PendingScript>,
@@ -465,6 +468,7 @@ impl DomState {
             import_map: HashMap::new(),
             scoped_imports: BTreeMap::new(),
             source_url: initial_url.clone(),
+            authenticator: None,
             cross_origin_redirects: Default::default(),
             unstarted_scripts: HashSet::new(),
             pending_scripts: Vec::new(),
@@ -1946,6 +1950,7 @@ pub fn install_dom_bindings<'js>(
         return Err(JsError::Exception);
     }
     document_stream::install(ctx, &host, state.clone(), source_limit)?;
+    crate::software_authenticator::install(ctx, &host, state.clone())?;
     let error_state = state.clone();
     host.set("errorDetails", Function::new(ctx.clone(), move |ctx: Ctx<'js>, error: rquickjs::Value<'js>, caller: bool| {
         use rquickjs::qjs;
@@ -7435,85 +7440,49 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         [h0,h1,h2,h3,h4,h5,h6,h7].forEach((v, idx) => odv.setUint32(idx * 4, v, false));
         return out;
     };
-    const __WEBAUTHN_SPKI_DER = __fromB64Url('MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQDXhfqJuOBka7bcVJtII__RRYoOH06hlnVf1U9X9sF0M9XCfHckCdOpewuagcMh3F9N7oi9Q0HbbGqlTSPkpISruG24tHgOtYSXrI1nhz_kC7Gl0O3dw4uWRR9y9Qb5EisJ4qjJHNfegt_6zmwZEYQfznanjtAYG7Gk8q0YNbAvRwIDAQAB');
-    const __WEBAUTHN_RSA_N = BigInt('0xd785fa89b8e0646bb6dc549b4823ffd1458a0e1f4ea196755fd54f57f6c17433d5c27c772409d3a97b0b9a81c321dc5f4dee88bd4341db6c6aa54d23e4a484abb86db8b4780eb58497ac8d67873fe40bb1a5d0edddc38b96451f72f506f9122b09e2a8c91cd7de82dfface6c1911841fce76a78ed0181bb1a4f2ad1835b02f47');
-    const __WEBAUTHN_RSA_D = BigInt('0x13ac19084525c644c6b629cadab4de7edd98125ded3176a8540d06670310f96859d49cc3cb3852679fe19942caeae65094ae7730bf58dd8c71d790c8fbefc0643953d37e5fb003531bcdc359dc80e2330f3c69e9ca9c172795c2d51e1d3dcfe313b6a0ea9688207fe14a17243bafebf155344de242b95eb5e33668dc3c52b101');
-    const __rsaSignSha256 = (msgBytes) => {
-        const digest = __sha256Bytes(msgBytes);
-        const prefix = [0x30,0x31,0x30,0x0d,0x06,0x09,0x60,0x86,0x48,0x01,0x65,0x03,0x04,0x02,0x01,0x05,0x00,0x04,0x20];
-        const em = new Uint8Array(128);
-        em[0] = 0x00; em[1] = 0x01;
-        const psLen = 128 - 3 - prefix.length - 32;
-        for (let i = 0; i < psLen; i++) em[2 + i] = 0xff;
-        em[2 + psLen] = 0x00;
-        for (let i = 0; i < prefix.length; i++) em[3 + psLen + i] = prefix[i];
-        em.set(digest, 3 + psLen + prefix.length);
-        let hex = '';
-        for (let i = 0; i < 128; i++) hex += em[i].toString(16).padStart(2, '0');
-        let base = BigInt('0x' + hex) % __WEBAUTHN_RSA_N;
-        let exp = __WEBAUTHN_RSA_D;
-        let res = 1n;
-        while (exp > 0n) {
-            if (exp & 1n) res = (res * base) % __WEBAUTHN_RSA_N;
-            exp >>= 1n;
-            base = (base * base) % __WEBAUTHN_RSA_N;
-        }
-        const sigHex = res.toString(16).padStart(256, '0');
-        const sigBytes = new Uint8Array(128);
-        for (let i = 0; i < 128; i++) sigBytes[i] = parseInt(sigHex.slice(i * 2, i * 2 + 2), 16);
-        return sigBytes;
-    };
+    globalThis.AuthenticatorResponse = class AuthenticatorResponse { constructor() { throw new TypeError('Illegal constructor'); } };
+    globalThis.AuthenticatorAttestationResponse = class AuthenticatorAttestationResponse extends AuthenticatorResponse {};
+    globalThis.AuthenticatorAssertionResponse = class AuthenticatorAssertionResponse extends AuthenticatorResponse {};
     const __buildCredentialObject = (kind, rawData) => {
-        const idStr = rawData.id || 'Y3JlZC0x';
+        const idStr = rawData.id;
         const rawIdBytes = __fromB64Url(rawData.rawId || idStr);
         const clientBytes = __fromB64Url(rawData.response.clientDataJSON);
         const authDataBytes = __fromB64Url(rawData.response.authenticatorData || '');
-        const sigBytes = __fromB64Url(rawData.response.signature || '');
-        const attBytes = __fromB64Url(rawData.response.attestationObject || rawData.response.authenticatorData || '');
-        const pubKeyBytes = rawData.response.publicKey ? __fromB64Url(rawData.response.publicKey) : __WEBAUTHN_SPKI_DER;
-        const userHandleBytes = rawData.response.userHandle ? __fromB64Url(rawData.response.userHandle) : new Uint8Array([1, 2, 3]);
-        return {
-            id: idStr,
-            rawId: rawIdBytes.buffer,
-            type: 'public-key',
-            authenticatorAttachment: rawData.authenticatorAttachment || 'platform',
-            response: {
-                clientDataJSON: clientBytes.buffer,
-                authenticatorData: authDataBytes.buffer,
-                attestationObject: attBytes.buffer,
-                signature: sigBytes.buffer,
-                userHandle: userHandleBytes.buffer,
-                getPublicKey() { return pubKeyBytes.buffer; },
-                getPublicKeyAlgorithm() { return rawData.response.publicKeyAlgorithm ?? -257; },
+        const response = {clientDataJSON:clientBytes.buffer};
+        let jsonResponse;
+        if (kind === 'create') {
+            const attBytes = __fromB64Url(rawData.response.attestationObject);
+            const pubKeyBytes = rawData.response.publicKey ? __fromB64Url(rawData.response.publicKey) : null;
+            const algorithm = rawData.response.publicKeyAlgorithm ?? -7;
+            const transports = rawData.response.transports || ['internal'];
+            Object.assign(response, {
+                attestationObject:attBytes.buffer,
+                getPublicKey() { return pubKeyBytes ? pubKeyBytes.buffer : null; },
+                getPublicKeyAlgorithm() { return algorithm; },
                 getAuthenticatorData() { return authDataBytes.buffer; },
-                getTransports() { return rawData.response.transports || ['internal']; },
-            },
+                getTransports() { return transports.slice(); },
+            });
+            Object.setPrototypeOf(response, AuthenticatorAttestationResponse.prototype);
+            jsonResponse = {clientDataJSON:__toB64Url(clientBytes),authenticatorData:__toB64Url(authDataBytes),
+                attestationObject:__toB64Url(attBytes),publicKey:pubKeyBytes ? __toB64Url(pubKeyBytes) : null,
+                publicKeyAlgorithm:algorithm,transports};
+        } else {
+            const sigBytes = __fromB64Url(rawData.response.signature);
+            const userHandle = rawData.response.userHandle ? __fromB64Url(rawData.response.userHandle) : null;
+            Object.assign(response, {authenticatorData:authDataBytes.buffer, signature:sigBytes.buffer,
+                userHandle:userHandle ? userHandle.buffer : null});
+            Object.setPrototypeOf(response, AuthenticatorAssertionResponse.prototype);
+            jsonResponse = {clientDataJSON:__toB64Url(clientBytes),authenticatorData:__toB64Url(authDataBytes),
+                signature:__toB64Url(sigBytes),userHandle:userHandle ? __toB64Url(userHandle) : null};
+        }
+        return Object.assign(Object.create(PublicKeyCredential.prototype), {
+            id:idStr, rawId:rawIdBytes.buffer, type:'public-key',
+            authenticatorAttachment:rawData.authenticatorAttachment || 'platform', response,
             getClientExtensionResults() { return rawData.clientExtensionResults || {}; },
-            toJSON() {
-                return {
-                    id: idStr,
-                    rawId: idStr,
-                    type: 'public-key',
-                    authenticatorAttachment: rawData.authenticatorAttachment || 'platform',
-                    clientExtensionResults: rawData.clientExtensionResults || {},
-                    response: kind === 'get'
-                        ? {
-                            clientDataJSON: __toB64Url(clientBytes),
-                            authenticatorData: __toB64Url(authDataBytes),
-                            signature: __toB64Url(sigBytes),
-                            userHandle: __toB64Url(userHandleBytes),
-                        }
-                        : {
-                            clientDataJSON: __toB64Url(clientBytes),
-                            authenticatorData: __toB64Url(authDataBytes),
-                            attestationObject: __toB64Url(attBytes),
-                            publicKey: __toB64Url(pubKeyBytes),
-                            publicKeyAlgorithm: -257,
-                            transports: ['internal'],
-                        },
-                };
-            },
-        };
+            toJSON() { return {id:idStr,rawId:__toB64Url(rawIdBytes),type:'public-key',
+                authenticatorAttachment:this.authenticatorAttachment,
+                clientExtensionResults:this.getClientExtensionResults(),response:jsonResponse}; },
+        });
     };
     if (!globalThis.PublicKeyCredential) {
         globalThis.PublicKeyCredential = class PublicKeyCredential {
@@ -7522,26 +7491,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 if (globalThis.__webAuthnProxyAttached) {
                     return Promise.resolve(Boolean(globalThis.__webAuthnProxyClientConnected && globalThis.__webAuthnProxyUvpaa));
                 }
-                return Promise.resolve(true);
+                return Promise.resolve(host.authenticatorVerified());
             }
-            static isConditionalMediationAvailable() {
-                return Promise.resolve(true);
-            }
-            static isPasskeyPlatformAuthenticatorAvailable() {
-                return Promise.resolve(true);
-            }
+            static isConditionalMediationAvailable() { return Promise.resolve(false); }
+            static isPasskeyPlatformAuthenticatorAvailable() { return this.isUserVerifyingPlatformAuthenticatorAvailable(); }
             static getClientCapabilities() {
-                return Promise.resolve({
-                    conditionalCreate: true,
-                    conditionalGet: true,
-                    hybridTransport: true,
-                    passkeyPlatformAuthenticator: true,
-                    relatedOrigins: true,
-                    signalAllAcceptedCredentials: true,
-                    signalCurrentUserDetails: true,
-                    signalUnknownCredential: true,
-                    userVerifyingPlatformAuthenticator: true,
-                });
+                return Promise.resolve({conditionalCreate:false, conditionalGet:false, hybridTransport:false,
+                    passkeyPlatformAuthenticator:host.authenticatorVerified(), relatedOrigins:false,
+                    signalAllAcceptedCredentials:false, signalCurrentUserDetails:false,
+                    signalUnknownCredential:false, userVerifyingPlatformAuthenticator:host.authenticatorVerified()});
             }
             static parseRequestOptionsFromJSON(json) {
                 if (!json || typeof json !== 'object') throw new TypeError('Invalid PublicKeyCredentialRequestOptionsJSON');
@@ -12603,12 +12561,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             : 'http://localhost';
         const pageHostname = (globalThis.location && globalThis.location.hostname) || 'localhost';
         const rpId = (kind === 'get' ? pk.rpId : (pk.rp && pk.rp.id)) || pageHostname || 'localhost';
-        if (!globalThis.__webAuthnProxyAttached && rpId.endsWith('.example.test') && rpId !== pageHostname) {
-            return Promise.reject(new globalThis.DOMException('The relying party ID is not a registrable domain suffix of, nor equal to, the current domain.', 'SecurityError'));
-        }
-        const override = ext.remoteDesktopClientOverride;
-        const effectiveOrigin = (override && override.origin) || pageOrigin;
-        const crossOrigin = override ? !override.sameOriginWithAncestors : false;
         const challengeB64 = __toB64Url(pk.challenge || new Uint8Array(32));
 
         if (globalThis.__webAuthnProxyAttached) {
@@ -12662,44 +12614,41 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             });
         }
 
-        const clientJsonStr = JSON.stringify({
-            type: 'webauthn.' + kind,
-            challenge: challengeB64,
-            origin: effectiveOrigin,
-            crossOrigin,
-        });
-        const clientBytes = new globalThis.TextEncoder().encode(clientJsonStr);
-        const rpIdBytes = new globalThis.TextEncoder().encode(rpId);
-        const rpIdHash = __sha256Bytes(rpIdBytes);
-        const authData = new Uint8Array(37);
-        authData.set(rpIdHash, 0);
-        authData[32] = 0x05; // UP | UV
-        authData[36] = 0x01; // signCount = 1
-        const clientHash = __sha256Bytes(clientBytes);
-        const signedData = new Uint8Array(37 + 32);
-        signedData.set(authData, 0);
-        signedData.set(clientHash, 37);
-        const sigBytes = __rsaSignSha256(signedData);
-        const fallbackCredId = (kind === 'create' && (!pk || !pk.challenge) && pk && pk.rp && pk.rp.id) ? ('cred-' + pk.rp.id) : 'Y3JlZC0x';
-        return Promise.resolve(__buildCredentialObject(kind, {
-            id: fallbackCredId,
-            rawId: fallbackCredId,
-            authenticatorAttachment: 'platform',
-            clientExtensionResults: {},
-            response: {
-                clientDataJSON: __toB64Url(clientBytes),
-                authenticatorData: __toB64Url(authData),
-                attestationObject: __toB64Url(authData),
-                signature: __toB64Url(sigBytes),
-                publicKey: __toB64Url(__WEBAUTHN_SPKI_DER),
-                publicKeyAlgorithm: -257,
-                userHandle: __toB64Url(new Uint8Array([1, 2, 3])),
-            },
-        }));
+        try {
+            if (!options || !options.publicKey) throw new TypeError('publicKey options are required');
+            if (options.mediation === 'conditional' || ext.remoteDesktopClientOverride || pk.attestation === 'enterprise') {
+                throw new DOMException('Unsupported authenticator request', 'NotSupportedError');
+            }
+            const bytes = value => {
+                if (value instanceof ArrayBuffer) return Array.from(new Uint8Array(value));
+                if (ArrayBuffer.isView(value)) return Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
+                throw new TypeError('Expected a BufferSource');
+            };
+            const challenge = bytes(pk.challenge);
+            let user = [];
+            if (kind === 'create') {
+                if (!pk.rp || !pk.rp.name || !pk.user || !pk.user.name || !pk.user.displayName) throw new TypeError('RP and user are required');
+                user = bytes(pk.user.id);
+                if (!Array.isArray(pk.pubKeyCredParams)) throw new TypeError('pubKeyCredParams are required');
+                if (!pk.pubKeyCredParams.some(p => p.type === 'public-key' && p.alg === -7)) throw new DOMException('Only ES256 is supported', 'NotSupportedError');
+                if (pk.authenticatorSelection && pk.authenticatorSelection.authenticatorAttachment === 'cross-platform') throw new DOMException('No cross-platform authenticator is attached', 'NotAllowedError');
+            }
+            const descriptors = (kind === 'create' ? pk.excludeCredentials : pk.allowCredentials) || [];
+            const ids = descriptors.filter(c => c.type === 'public-key').map(c => bytes(c.id));
+            if (descriptors.length && !ids.length) throw new DOMException('No supported credentials', 'NotAllowedError');
+            const verification = (kind === 'get' ? pk.userVerification : (pk.authenticatorSelection || {}).userVerification) || 'preferred';
+            const result = host.authenticatorCall(kind, rpId, challenge, user, ids, verification === 'required');
+            if (result.error) {
+                if (result.error === 'TypeError') throw new TypeError('Invalid authenticator request');
+                throw new DOMException('The authenticator request could not be completed', result.error);
+            }
+            return Promise.resolve(__buildCredentialObject(kind, result));
+        } catch (error) { return Promise.reject(error); }
+
     };
     class CredentialsContainer {
-        create(options) { return __handleWebAuthnCall('create', options); }
-        get(options) { return __handleWebAuthnCall('get', options); }
+        create(options) { return Promise.resolve().then(() => __handleWebAuthnCall('create', options)); }
+        get(options) { return Promise.resolve().then(() => __handleWebAuthnCall('get', options)); }
     }
     globalThis.CredentialsContainer = CredentialsContainer;
     if (globalThis.navigator) {

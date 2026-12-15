@@ -2288,7 +2288,7 @@ fn supports_canvas_2d_details_toggle_dialog_modal_css_supports_matchmedia_and_we
         // 5. WebAuthn navigator.credentials.create
         navigator.credentials.create({ publicKey: { rp: { id: 'app.zoom.us' } } }).then((cred) => {
             window.createdCredentialId = cred.id;
-        });
+        }, error => { window.credentialError = error.name; });
         "#,
     )
     .unwrap();
@@ -2296,8 +2296,8 @@ fn supports_canvas_2d_details_toggle_dialog_modal_css_supports_matchmedia_and_we
     eval(
         &mut page,
         r#"
-        if (window.createdCredentialId !== 'cred-app.zoom.us') {
-            throw Error('Unexpected createdCredentialId: ' + window.createdCredentialId);
+        if (window.createdCredentialId !== undefined || window.credentialError !== 'TypeError') {
+            throw Error('Invalid credential options must not fabricate a credential');
         }
         "#,
     )

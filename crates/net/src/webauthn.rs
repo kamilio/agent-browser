@@ -1,4 +1,4 @@
-//! CTAP2 CBOR encoding/decoding and WebAuthn passkey credential synthesis (`src/ctap-*.ts`).
+//! CTAP2 CBOR encoding/decoding and hashing (`src/ctap-*.ts`).
 
 use crate::url::NetError;
 
@@ -186,49 +186,6 @@ fn decode_cbor_at(bytes: &[u8], pos: &mut usize) -> Result<CborValue, NetError> 
         _ => Err(NetError::InvalidUrl(
             "Unsupported CBOR major type".to_owned(),
         )),
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WebAuthnAttestation {
-    pub credential_id: Vec<u8>,
-    pub authenticator_data: Vec<u8>,
-    pub attestation_object_cbor: Vec<u8>,
-}
-
-pub fn synthesize_webauthn_credential(rp_id: &str, user_id: &[u8]) -> WebAuthnAttestation {
-    let mut credential_id = b"cred-".to_vec();
-    credential_id.extend_from_slice(rp_id.as_bytes());
-    credential_id.push(b'-');
-    credential_id.extend_from_slice(user_id);
-
-    // 32-byte RP ID hash placeholder + flags (UP|UV|AT = 0x45) + 4-byte signCount (1)
-    let mut auth_data = vec![0u8; 32];
-    for (i, b) in rp_id.as_bytes().iter().take(32).enumerate() {
-        auth_data[i] = *b;
-    }
-    auth_data.push(0x45);
-    auth_data.extend_from_slice(&1u32.to_be_bytes());
-
-    let cbor = encode_cbor(&CborValue::Map(vec![
-        (
-            CborValue::Text("fmt".to_owned()),
-            CborValue::Text("none".to_owned()),
-        ),
-        (
-            CborValue::Text("attStmt".to_owned()),
-            CborValue::Map(Vec::new()),
-        ),
-        (
-            CborValue::Text("authData".to_owned()),
-            CborValue::Bytes(auth_data.clone()),
-        ),
-    ]));
-
-    WebAuthnAttestation {
-        credential_id,
-        authenticator_data: auth_data,
-        attestation_object_cbor: cbor,
     }
 }
 
