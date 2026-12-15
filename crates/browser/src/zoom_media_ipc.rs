@@ -6,6 +6,122 @@ use std::sync::OnceLock;
 static DIRECTORY: OnceLock<PathBuf> = OnceLock::new();
 static PUBLISHER: OnceLock<PathBuf> = OnceLock::new();
 
+pub(crate) fn configure_publisher(command: &mut std::process::Command) {
+    #[cfg(all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
+    {
+        use std::os::unix::process::CommandExt;
+        // Only the child changes scheduler attributes. Its Bun workers inherit
+        // the slice; the browser and caller keep their scheduling configuration.
+        unsafe {
+            command.pre_exec(|| {
+                scheduling::short_slice();
+                Ok(())
+            });
+        }
+    }
+    let _ = command;
+}
+
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+mod scheduling {
+    use std::ffi::c_long;
+
+    #[repr(C)]
+    #[derive(Default, Debug, PartialEq)]
+    struct Attributes {
+        size: u32,
+        policy: u32,
+        flags: u64,
+        nice: i32,
+        priority: u32,
+        runtime: u64,
+        deadline: u64,
+        period: u64,
+        util_min: u32,
+        util_max: u32,
+    }
+
+    #[cfg(target_arch = "x86_64")]
+    const SET: c_long = 314;
+    #[cfg(target_arch = "aarch64")]
+    const SET: c_long = 274;
+    unsafe extern "C" {
+        fn syscall(number: c_long, ...) -> c_long;
+    }
+
+    fn current() -> Option<Attributes> {
+        let mut attr = Attributes::default();
+        let size = std::mem::size_of::<Attributes>() as u32;
+        // sched_getattr follows sched_setattr on both supported architectures.
+        let result = unsafe { syscall(SET + 1, 0_i32, &mut attr, size, 0_u32) };
+        (result == 0).then_some(attr)
+    }
+
+    pub(super) fn short_slice() {
+        let Some(mut attr) = current() else { return };
+        // Linux 6.12+ accepts a custom EEVDF slice for SCHED_OTHER. A short
+        // deadline helps sleeping media workers resume among CPU-bound tasks;
+        // it does not increase their CPU weight, nice level or policy. Older
+        // kernels and restricted hosts retain their existing scheduler setup.
+        if attr.policy == 0 && attr.runtime > 1_000_000 {
+            attr.size = std::mem::size_of::<Attributes>() as u32;
+            attr.runtime = 1_000_000;
+            unsafe { syscall(SET, 0_i32, &attr, 0_u32) };
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn publisher_slice_child() {
+            let Ok(expected_nice) = std::env::var("AGENT_BROWSER_SLICE_CHILD") else {
+                return;
+            };
+            let attr = current().unwrap();
+            assert_eq!(attr.policy, 0);
+            assert_eq!(attr.nice.to_string(), expected_nice);
+            let release = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap();
+            let mut version = release.split('.').filter_map(|v| v.parse::<u32>().ok());
+            if (version.next().unwrap(), version.next().unwrap()) >= (6, 12) {
+                assert!(attr.runtime > 0 && attr.runtime <= 1_000_000, "{attr:?}");
+            }
+            std::thread::spawn(move || assert_eq!(current().unwrap(), attr))
+                .join()
+                .unwrap();
+        }
+
+        #[test]
+        fn publisher_slice_is_inherited_without_changing_the_parent() {
+            let before = current().unwrap();
+            assert_eq!(before.policy, 0);
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "zoom_media_ipc::scheduling::tests::publisher_slice_child",
+                ])
+                .env("AGENT_BROWSER_SLICE_CHILD", before.nice.to_string());
+            super::super::configure_publisher(&mut command);
+            let output = command.output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed"));
+            assert_eq!(current().unwrap(), before);
+        }
+    }
+}
+
 // Compile the producer and consumer protocol into one release. Editing a source
 // checkout must never change the publisher loaded by an installed browser.
 const SCRIPTS: &[(&str, &str)] = &[

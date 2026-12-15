@@ -14,18 +14,12 @@ close it; remove items when their acceptance gates pass.
 
 Live testing is authorized in `https://quora.zoom.us/j/7982110526`.
 
-- [ ] Fix native WAV-file playback, which currently sends no speech to the
-  receiver. Preserve the passing 30-minute streamed-PCM/video run on
-  `wpt/media-short-slice` (native and Chromium in separate CPUWeight=1000 groups)
-  and recheck the final candidate with the existing timing thresholds.
-- [ ] Verify recorded speech with local transcription during concurrent video,
-  microphone/camera toggles and recording-storage load. Compare known source
-  speech with the received recording to distinguish transport and ASR failures.
 - [ ] Live-test decoder replacement without duplicates or dropped samples.
   Retain the passing simultaneous-source checks: durable writes, drain/ACK retries
   while audio arrives, source isolation and each participant's final partial tail.
 - [ ] Measure active-call memory for microphone, camera and gallery combinations
-  over the endurance run; idle codec-startup measurements do not bound it.
+  before and after the endurance run; the first eight-state sweep passes, but
+  idle codec-startup measurements and a single sweep do not bound growth.
 - [ ] Close the notetaker acceptance gate on the final candidate: admission,
   presence, roster/chat, capture/transcription, playback, microphone/avatar,
   receiver-verified departure and process/resource cleanup. Retain fresh

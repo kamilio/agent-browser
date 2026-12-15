@@ -201,6 +201,18 @@ worker MessageChannels; older releases use the publisher relay to avoid a
 known native-port race. Confirm `stats.workerTransport` is `message-channel`
 when testing that path (`publisher-relay` identifies the fallback).
 
+On Linux 6.12+ (x86-64 and AArch64), the media publisher requests a 1 ms normal
+scheduler slice, inherited by its workers. This reduces wake-up latency under
+CPU contention without changing CPU weight, nice value, or scheduling policy.
+Older kernels and restricted hosts keep their existing settings. The live timing
+gate remains required; a scheduling request does not guarantee timely execution.
+
+The Automations Zoom integration sends PCM16 WAV files through the same native
+PCM publisher, including mono/stereo files with metadata chunks. Its live speech
+check transcribes saved receiver recordings locally in both directions while
+toggling the camera; it does not require an external speech API credential.
+Generic page Web Audio decoding remains a separate compatibility task.
+
 To check codec initialization with already cached Zoom assets, including roster
 updates arriving before WASM finishes loading:
 
