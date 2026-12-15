@@ -29,6 +29,49 @@ pub struct SoftwareAuthenticator {
     directory: PathBuf,
 }
 
+/// An existing, backed-up multi-device ES256 passkey loaded from a vault.
+/// The key stays in memory; this provider never writes credential files and
+/// never claims PIN/biometric verification. It cannot enroll new credentials.
+pub struct ImportedPasskey {
+    rp_id: String,
+    id: Vec<u8>,
+    user_handle: Vec<u8>,
+    key: EcdsaKeyPair,
+}
+
+impl ImportedPasskey {
+    pub fn from_private_key_and_public_key(
+        rp_id: String,
+        id: Vec<u8>,
+        user_handle: Vec<u8>,
+        private_key: &[u8],
+        public_key: &[u8],
+    ) -> Result<Self, AuthenticatorError> {
+        if rp_id.is_empty()
+            || rp_id.len() > 253
+            || id.is_empty()
+            || id.len() > 1023
+            || user_handle.is_empty()
+            || user_handle.len() > 64
+        {
+            return Err(AuthenticatorError::InvalidInput);
+        }
+        let key = EcdsaKeyPair::from_private_key_and_public_key(
+            &ECDSA_P256_SHA256_ASN1_SIGNING,
+            private_key,
+            public_key,
+            &SystemRandom::new(),
+        )
+        .map_err(|_| AuthenticatorError::Crypto)?;
+        Ok(Self {
+            rp_id,
+            id,
+            user_handle,
+            key,
+        })
+    }
+}
+
 struct Credential {
     id: Vec<u8>,
     rp_id: String,
@@ -96,6 +139,47 @@ pub trait PasskeyProvider {
     /// Capability only; this does not assert that an operation verified a user.
     fn is_user_verifying(&self) -> bool {
         false
+    }
+}
+
+impl PasskeyProvider for ImportedPasskey {
+    fn create(
+        &self,
+        _: PasskeyRequest<'_>,
+        _: &[u8],
+        _: &[Vec<u8>],
+    ) -> Result<Registration, AuthenticatorError> {
+        Err(AuthenticatorError::NotAllowed)
+    }
+
+    fn get(
+        &self,
+        request: PasskeyRequest<'_>,
+        allowed: &[Vec<u8>],
+    ) -> Result<Assertion, AuthenticatorError> {
+        if request.rp_id != self.rp_id
+            || request.user_verification == UserVerification::Required
+            || (!allowed.is_empty() && !allowed.contains(&self.id))
+        {
+            return Err(AuthenticatorError::NotAllowed);
+        }
+        // UP + BE + BS: this is a backed-up multi-device credential. An assertion
+        // must retain the backup eligibility established by its original provider.
+        let auth = authenticator_data(&self.rp_id, 0x19);
+        let mut signed = auth.clone();
+        signed.extend_from_slice(&request.client_data_hash);
+        let signature = self
+            .key
+            .sign(&SystemRandom::new(), &signed)
+            .map_err(|_| AuthenticatorError::Crypto)?
+            .as_ref()
+            .to_vec();
+        Ok(Assertion {
+            id: self.id.clone(),
+            authenticator_data: auth,
+            signature,
+            user_handle: self.user_handle.clone(),
+        })
     }
 }
 

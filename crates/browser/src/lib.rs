@@ -4980,7 +4980,7 @@ pub use playwright::{
 pub use zoom::{LiveWssWasmZoomMeetingEngine, ProductionZoomMeetingArtifact};
 
 pub use agent_browser_net::authenticator::{
-    Assertion, AuthenticatorError, PasskeyProvider, PasskeyRequest, Registration,
+    Assertion, AuthenticatorError, ImportedPasskey, PasskeyProvider, PasskeyRequest, Registration,
     SoftwareAuthenticator, UserVerification,
 };
 pub use zoom::ProductionZoomFullLifecycleReport;
