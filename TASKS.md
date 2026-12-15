@@ -15,6 +15,30 @@
 
 ## Current status
 
+- Active Zoom–Okta goal: recover the real Zoom session unattended with this Rust /
+  QuickJS-NG browser and no Chromium runtime. The actual Quora Zoom SAML handoff
+  now initializes Okta's sign-in widget and its IDX request. Fixed SHA-384/512
+  script integrity, detached anchor roots, fabricated post-load HTTP responses,
+  linked CSS, device-width breakpoints, centered panels and inline/column links.
+  Password forms retain validation, disabled/hidden state, current cookies and
+  encoded POST bodies; SAML destinations execute their scripts.
+- Software WebAuthn now generates per-credential ES256 keys in private 0700/0600
+  storage, produces real attestation/assertion data, and verifies across a separate
+  process. Browser navigation/reload retain the authenticator. Exact-host RPs and
+  ES256 only; no PIN/biometric verification, hardware attestation or conditional
+  mediation. Required user verification fails explicitly. Bitmap text, dynamic
+  stylesheets, CSS imports and webfonts remain rendering gaps.
+- Real-account gates remain open: one authenticated Okta handoff, enrollment-policy
+  inspection and automation-key enrollment; fresh Okta→Zoom login with no cookies;
+  process-restart recovery; then fenced cookie-store integration and activation.
+  The private session-input card timed out; no real credential is enrolled. The
+  installed release and Automations cookie refresher have not been changed.
+- Latest full Rust run: 2,865 passed, one existing iframe conformance failure
+  (127.0.0.1 parent directly accesses a localhost child). Same-origin checks remain
+  enforced. Clippy passes with existing warnings; repository-wide rustfmt still
+  reports existing drift. The referenced TypeScript package/native test manifest
+  is absent from this checkout. Local changes are committed without pushing.
+
 - Full-meeting Zoom preset: with cameras off, median publisher RSS was 146 MiB
   vs 267 MiB eager (six offline launches each). Camera-only and gallery-only
   used five workers; enabling both used six. Roster and chat worked before
