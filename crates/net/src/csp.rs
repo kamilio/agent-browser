@@ -204,6 +204,20 @@ impl ContentSecurityPolicy {
         Ok(())
     }
 
+    pub fn allows_style_url(
+        &self,
+        document_url: &ParsedUrl,
+        target_url: &ParsedUrl,
+        nonce: Option<&str>,
+    ) -> Result<(), NetError> {
+        for policy in &self.policies {
+            if !policy.allows_url("style-src-elem", document_url, target_url, nonce) {
+                return Err(NetError::CspViolation("CSP blocked stylesheet".into()));
+            }
+        }
+        Ok(())
+    }
+
     pub fn allows_connect_url(
         &self,
         document_url: &ParsedUrl,
@@ -272,6 +286,7 @@ impl SinglePolicy {
             .get(directive)
             .or_else(|| match directive {
                 "script-src-elem" | "script-src-attr" => self.directives.get("script-src"),
+                "style-src-elem" | "style-src-attr" => self.directives.get("style-src"),
                 _ => None,
             })
             .or_else(|| self.directives.get("default-src"))

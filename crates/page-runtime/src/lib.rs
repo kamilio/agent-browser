@@ -7,6 +7,7 @@ mod form_data;
 mod script_cache;
 mod canvas_pixels;
 mod software_authenticator;
+mod stylesheets;
 mod video_color;
 pub mod wasm_runtime;
 pub use wasm_runtime::{
@@ -478,6 +479,8 @@ impl PageRuntime {
         let mut page = Self::with_document(limits, tree)?;
         let source_url = page.with_tree(|tree| tree.url().map(str::to_owned))??;
         setup(&mut page)?;
+        let stylesheet_events =
+            page.with_dom_mut(|dom| dom.load_linked_stylesheets(limits.source_bytes, timeout))??;
 
         // Collect scripts in document tree order
         #[derive(Debug)]
@@ -945,6 +948,15 @@ impl PageRuntime {
         } else {
             timeout
         };
+        for (id, loaded) in stylesheet_events {
+            let _ = page.dispatch_event(
+                EventTargetId::Node(id),
+                if loaded { "load" } else { "error" },
+                false,
+                false,
+                lifecycle_timeout,
+            );
+        }
         let doc_root = page.with_tree(|tree| tree.root())?;
         if let Err(err) = page.dispatch_event(
             EventTargetId::Node(doc_root),

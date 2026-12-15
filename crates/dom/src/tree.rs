@@ -415,6 +415,7 @@ pub struct DocumentTree {
     template_hosts: BTreeMap<NodeId, NodeId>,
     template_documents: BTreeMap<NodeId, NodeId>,
     nodes: BTreeMap<NodeId, DocumentNode>,
+    linked_stylesheets: BTreeMap<NodeId, (String, String)>,
     // Native rendering uses scalar text; the DOM also preserves unpaired UTF-16 units.
     unpaired_data: BTreeMap<NodeId, Vec<u16>>,
     // Retain original DOMStrings only where the scalar attribute value lost a surrogate.
@@ -509,6 +510,7 @@ impl DocumentTree {
             template_hosts: BTreeMap::new(),
             template_documents: BTreeMap::new(),
             nodes,
+            linked_stylesheets: BTreeMap::new(),
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
             iterators: Vec::new(),
@@ -522,6 +524,48 @@ impl DocumentTree {
             closed: false,
             close_callbacks: Vec::new(),
         })
+    }
+
+    /// Keep fetched CSS separate from the link's DOM children and attributes.
+    pub fn set_link_stylesheet(
+        &mut self,
+        id: NodeId,
+        href: String,
+        css: String,
+    ) -> Result<(), DomError> {
+        self.ensure_open()?;
+        if self.get(id)?.tag_name != "link" {
+            return Err(DomError::InvalidInput("Expected a stylesheet link".into()));
+        }
+        let old_units = self
+            .linked_stylesheets
+            .get(&id)
+            .map_or(0, |(_, old)| utf16_code_units(old));
+        let new_units = utf16_code_units(&css);
+        if self.text_code_units - old_units + new_units > self.limits.max_text_code_units {
+            return Err(DomError::ResourceLimit(
+                "Stylesheet text limit exceeded".into(),
+            ));
+        }
+        self.text_code_units = self.text_code_units - old_units + new_units;
+        self.linked_stylesheets.insert(id, (href, css));
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn link_stylesheet(&self, id: NodeId) -> Option<&str> {
+        let node = self.get(id).ok()?;
+        let (href, css) = self.linked_stylesheets.get(&id)?;
+        if node.get_attribute("href") != Some(href.as_str())
+            || node.get_attribute("disabled").is_some()
+            || !node
+                .get_attribute("rel")?
+                .split_ascii_whitespace()
+                .any(|rel| rel.eq_ignore_ascii_case("stylesheet"))
+        {
+            return None;
+        }
+        Some(css)
     }
 
     /// One-based position immediately after a parser-inserted script's opening tag.
@@ -628,6 +672,7 @@ impl DocumentTree {
         }
         self.closed = true;
         self.nodes.clear();
+        self.linked_stylesheets.clear();
         *self.order.get_mut() = Default::default();
         self.unpaired_data.clear();
         self.unpaired_attributes.clear();

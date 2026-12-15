@@ -586,7 +586,7 @@ fn cached_stylesheet_index(
         .as_deref()
         == Some("true");
     let style_ids =
-        DocumentQueries::get_elements_by_tag_name(tree, tree.root(), "style").unwrap_or_default();
+        DocumentQueries::query_selector_all(tree, tree.root(), "style, link").unwrap_or_default();
     let mut style_texts = Vec::with_capacity(style_ids.len());
     for id in style_ids {
         let mut inside_noscript = false;
@@ -605,8 +605,19 @@ fn cached_stylesheet_index(
         if inside_noscript {
             continue;
         }
-        if let Ok(css_text) = tree.text_content(id) {
-            style_texts.push(css_text);
+        let Ok(node) = tree.get(id) else { continue };
+        let css = if node.tag_name == "link" {
+            tree.link_stylesheet(id).map(str::to_owned)
+        } else {
+            tree.text_content(id).ok()
+        };
+        if let Some(css) = css {
+            let media = node.get_attribute("media").unwrap_or("").trim();
+            style_texts.push(if media.is_empty() {
+                css
+            } else {
+                format!("@media {media} {{{css}}}")
+            });
         }
     }
     if let Some(hit) = STYLESHEET_INDEX_CACHE.with(|cache| {
@@ -747,10 +758,10 @@ fn evaluate_media_conjunction(
                     .parse::<f32>()
                     .unwrap_or(0.0);
                 match key {
-                    "min-width" if viewport_w < px => return false,
-                    "max-width" if viewport_w > px => return false,
-                    "min-height" if viewport_h < px => return false,
-                    "max-height" if viewport_h > px => return false,
+                    "min-width" | "min-device-width" if viewport_w < px => return false,
+                    "max-width" | "max-device-width" if viewport_w > px => return false,
+                    "min-height" | "min-device-height" if viewport_h < px => return false,
+                    "max-height" | "max-device-height" if viewport_h > px => return false,
                     "pointer" | "any-pointer" => {
                         if coarse_pointer {
                             if val_str != "coarse" && val_str != "fine" {
@@ -1840,27 +1851,61 @@ fn apply_declaration_with_viewport(
             }
         }
         "margin" => {
-            if let Some(edges) = parse_box_shorthand(val, style.font_size) {
-                style.margin = edges;
+            let parts: Vec<_> = val.split_whitespace().collect();
+            let edges = match parts.as_slice() {
+                [all] => [*all; 4],
+                [v, h] => [*v, *h, *v, *h],
+                [t, h, b] => [*t, *h, *b, *h],
+                [t, r, b, l] => [*t, *r, *b, *l],
+                _ => return,
+            };
+            for (name, value) in ["margin-top", "margin-right", "margin-bottom", "margin-left"]
+                .into_iter()
+                .zip(edges)
+            {
+                apply_declaration_with_viewport(
+                    style,
+                    parent_style,
+                    name,
+                    value,
+                    viewport_w,
+                    viewport_h,
+                );
             }
         }
         "margin-top" => {
-            if let Some(px) = parse_px(val, style.font_size) {
+            if let Some(px) = if val == "auto" {
+                Some(0.0)
+            } else {
+                parse_px(val, style.font_size)
+            } {
                 style.margin.top = px;
             }
         }
         "margin-right" => {
-            if let Some(px) = parse_px(val, style.font_size) {
+            if let Some(px) = if val == "auto" {
+                Some(0.0)
+            } else {
+                parse_px(val, style.font_size)
+            } {
                 style.margin.right = px;
             }
         }
         "margin-bottom" => {
-            if let Some(px) = parse_px(val, style.font_size) {
+            if let Some(px) = if val == "auto" {
+                Some(0.0)
+            } else {
+                parse_px(val, style.font_size)
+            } {
                 style.margin.bottom = px;
             }
         }
         "margin-left" => {
-            if let Some(px) = parse_px(val, style.font_size) {
+            if let Some(px) = if val == "auto" {
+                Some(0.0)
+            } else {
+                parse_px(val, style.font_size)
+            } {
                 style.margin.left = px;
             }
         }

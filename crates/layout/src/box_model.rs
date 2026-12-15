@@ -574,7 +574,13 @@ fn layout_node(
                     Display::Inline | Display::InlineBlock | Display::TableCell
                         if !has_in_flow_block_child =>
                     {
-                        intrinsic_content_w.max(style.padding.horizontal() + 16.0)
+                        intrinsic
+                            .get(&node_id)
+                            .copied()
+                            .unwrap_or_default()
+                            .shrink_to_fit((available_width - style.margin.horizontal()).max(0.0))
+                            .max(intrinsic_content_w)
+                            .max(style.padding.horizontal() + 16.0)
                     }
                     _ => (available_width - style.margin.horizontal()).max(style.min_width),
                 })
@@ -598,6 +604,44 @@ fn layout_node(
                 0.0
             };
 
+            let auto_left = style
+                .properties
+                .get("margin-left")
+                .is_some_and(|v| v == "auto");
+            let auto_right = style
+                .properties
+                .get("margin-right")
+                .is_some_and(|v| v == "auto");
+            let block_margins =
+                matches!(
+                    style.display,
+                    Display::Block | Display::Flex | Display::Grid | Display::Table
+                ) && !matches!(style.position, Position::Absolute | Position::Fixed)
+                    && !node
+                        .parent
+                        .and_then(|id| styles.get(&id))
+                        .is_some_and(|s| matches!(s.display, Display::Flex | Display::Grid));
+            let margin_left = if block_margins && (auto_left || auto_right) {
+                // The layout engine has already resolved this border-box width.
+                crate::resolve_block_width(crate::BlockWidthInput {
+                    containing_width: available_width,
+                    specified_width: Some(content_avail_w),
+                    min_width: None,
+                    max_width: None,
+                    padding_left: 0.0,
+                    padding_right: 0.0,
+                    border_left: 0.0,
+                    border_right: 0.0,
+                    margin_left: (!auto_left).then_some(style.margin.left),
+                    margin_right: (!auto_right).then_some(style.margin.right),
+                    border_box: true,
+                    rtl: is_rtl,
+                })
+                .margin_left
+            } else {
+                style.margin.left + rtl_overflow_shift
+            };
+
             let box_x = match style.position {
                 Position::Absolute => {
                     if let Some(l) = left_offset {
@@ -617,10 +661,8 @@ fn layout_node(
                         origin_x
                     }
                 }
-                Position::Relative => {
-                    origin_x + rtl_overflow_shift + style.margin.left + left_offset.unwrap_or(0.0)
-                }
-                _ => origin_x + rtl_overflow_shift + style.margin.left,
+                Position::Relative => origin_x + margin_left + left_offset.unwrap_or(0.0),
+                _ => origin_x + margin_left,
             };
             let box_y = match style.position {
                 Position::Absolute => origin_y + style.top.unwrap_or(0.0),
@@ -891,6 +933,7 @@ fn layout_node(
                     let child_pos = styles.get(&child).map_or(Position::Static, |s| s.position);
                     let is_out_of_flow = matches!(child_pos, Position::Absolute | Position::Fixed);
                     let is_inline_like = !is_out_of_flow
+                        && style.display != Display::Flex
                         && match tree.get(child).ok().map(|n| &n.kind) {
                             Some(NodeKind::Text | NodeKind::CData) => true,
                             Some(NodeKind::Element) => styles.get(&child).is_some_and(|s| {
