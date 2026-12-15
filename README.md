@@ -189,6 +189,13 @@ Automations verifier `scripts/test-agent-browser-zoom.ts` accepts
 This keeps the reference browser sandbox enabled and tests the native candidate
 without replacing the deployed executable.
 
+Put the intended Bun executable on the browser process's `PATH`, including when
+launching through systemd. Starting the verifier with an absolute Bun path does
+not select the Bun used by its descendants. Bun 1.4.2 and newer select direct
+worker MessageChannels; older releases use the publisher relay to avoid a
+known native-port race. Confirm `stats.workerTransport` is `message-channel`
+when testing that path (`publisher-relay` identifies the fallback).
+
 To check codec initialization with already cached Zoom assets, including roster
 updates arriving before WASM finishes loading:
 
@@ -266,6 +273,11 @@ expose a disconnected or stalled frame stream; `frameRate` measures frame delive
 over active encoding intervals, excluding time with the camera off. These measure handoff to the codec workers. They do
 not prove what another Zoom participant hears or sees; fresh live acceptance
 must verify received audio and video before declaring the regression fixed.
+
+For incoming video, `videoReceive.sources` reports validated decoded frames,
+maximum frame gap and last-frame time for each participant. Compare frame counts
+across the test interval and require every expected source to remain fresh.
+These counts include frames omitted from the throttled gallery snapshots.
 
 `Zoom.participantAudio` uses an owner-scoped receipt protocol. `start` returns
 `acknowledged: true`; `drain` returns up to 16 chunks with a stable `receipt`
