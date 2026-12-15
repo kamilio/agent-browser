@@ -345,7 +345,7 @@ mod tests {
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
                 let mut request = [0; 4096];
-                stream.read(&mut request).unwrap();
+                assert!(stream.read(&mut request).unwrap() > 0);
                 requested_tx.send(()).unwrap();
                 // Cleanup must happen while the network response is still pending.
                 release_rx.recv_timeout(Duration::from_secs(3)).unwrap();
