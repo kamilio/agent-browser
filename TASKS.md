@@ -15,7 +15,8 @@
 
 ## Current status
 
-- Active Zoom–Okta goal: recover the real Zoom session unattended with this Rust /
+- Zoom–Okta goal (blocked on the one-time authenticated session): recover the real
+  Zoom session unattended with this Rust /
   QuickJS-NG browser and no Chromium runtime. The actual Quora Zoom SAML handoff
   now initializes Okta's sign-in widget and its IDX request. Fixed SHA-384/512
   script integrity, detached anchor roots, fabricated post-load HTTP responses,
@@ -31,7 +32,9 @@
 - Real-account gates remain open: one authenticated Okta handoff, enrollment-policy
   inspection and automation-key enrollment; fresh Okta→Zoom login with no cookies;
   process-restart recovery; then fenced cookie-store integration and activation.
-  The private session-input card timed out; no real credential is enrolled. The
+  Repeated private session-input cards timed out; no real credential is enrolled.
+  Browser attachment is unavailable and the password store has only unrelated
+  Zoom test-account entries. The native enrollment helper is built and ready. The
   installed release and Automations cookie refresher have not been changed.
 - Latest full Rust run: 2,865 passed, one existing iframe conformance failure
   (127.0.0.1 parent directly accesses a localhost child). Same-origin checks remain
