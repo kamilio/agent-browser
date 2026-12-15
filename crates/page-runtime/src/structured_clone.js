@@ -38,39 +38,39 @@
             const C = getOwnPropertyDescriptor(globalThis, name).value;
             if (typeof C === 'function' && C.prototype && C !== Object) platform.add(C.prototype);
         }
-        const bad = () => { throw new DOMException('The value cannot be cloned', 'DataCloneError'); };
+        const bad = frame => { throw new (frame ? messageErrors(frame).DOMException : DOMException)('The value cannot be cloned', 'DataCloneError'); };
         const read = record => record !== null && typeof record === 'object' ? record.value : record;
-        return function cloneForMessage(input, transfer, ports, sender = null, owned) {
+        return function cloneForMessage(input, transfer, ports, sender = null, owned, errorFrame = null) {
             if (transfer === undefined && (input === null || typeof input !== 'object' && typeof input !== 'function' && typeof input !== 'symbol')) return input;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
                 !streamKind(input) && !isVideoFrame(input) && !host.imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
                 const flat = flatRecord(input, plainPrototype);
                 if (flat) return flat;
             }
-            return cloneGraph(input, transfer, ports, sender, owned);
+            return cloneGraph(input, transfer, ports, sender, owned, errorFrame);
         };
-        function cloneGraph(input, transfer, ports, sender, owned) {
+        function cloneGraph(input, transfer, ports, sender, owned, errorFrame) {
             const memory = new Map(), views = [], fills = [], moves = [];
             if (transfer !== undefined) {
                 if (transfer === null || typeof transfer !== 'object' && typeof transfer !== 'function')
-                    throw new TypeError('Expected a transfer sequence');
+                    throw new (errorFrame ? messageErrors(errorFrame).TypeError : TypeError)('Expected a transfer sequence');
                 // Web IDL consumes the entire sequence before running the transfer algorithm.
                 const items = [];
                 for (const item of transfer) {
                     if (item === null || typeof item !== 'object' && typeof item !== 'function')
-                        throw new TypeError('Expected a transferable object');
+                        throw new (errorFrame ? messageErrors(errorFrame).TypeError : TypeError)('Expected a transferable object');
                     append(items, item);
                 }
                 for (const item of items) {
-                    if (mapHas(memory, item) || item === sender) bad();
-                    if (kind(item) !== 'ArrayBuffer' && !portHas(item) && !isBitmap(item) && !isOffscreen(item) && !isVideoFrame(item) && !streamKind(item)) bad();
+                    if (mapHas(memory, item) || item === sender) bad(errorFrame);
+                    if (kind(item) !== 'ArrayBuffer' && !portHas(item) && !isBitmap(item) && !isOffscreen(item) && !isVideoFrame(item) && !streamKind(item)) bad(errorFrame);
                     const record = {value:undefined};
                     mapSet(memory, item, record);
                     append(moves, [item, record]);
                 }
             }
             function visit(v) {
-                if (typeof v === 'function' || typeof v === 'symbol') bad();
+                if (typeof v === 'function' || typeof v === 'symbol') bad(errorFrame);
                 if (v === null || typeof v !== 'object') return v;
                 if (mapHas(memory, v)) return mapGet(memory, v);
                 const r = {value:undefined};
@@ -78,7 +78,7 @@
                 const type = kind(v);
                 if (type === 'Proxy') {
                     const files = host.fileListEntries(v);
-                    if (!files) bad();
+                    if (!files) bad(errorFrame);
                     const copy = [];
                     r.value = host.makeFileList(copy);
                     for (let i = 0; i < files.length; i++) append(copy, read(visit(files[i])));
@@ -95,13 +95,13 @@
                     append(views, () => { r.value = host.cloneImageData(v,read(pixels)); });
                     return r;
                 }
-                if (portHas(v) || isOffscreen(v) || streamKind(v)) bad();
+                if (portHas(v) || isOffscreen(v) || streamKind(v)) bad(errorFrame);
                 if (type === 'Array' || type === 'Object' && !isFile(v) && !isBlob(v) && !isBitmap(v)) {
                     if (type !== 'Array') {
-                        if (v === globalThis) bad();
+                        if (v === globalThis) bad(errorFrame);
                         for (let p = getPrototypeOf(v); p !== null && p !== plainPrototype; p = getPrototypeOf(p)) {
                             if (kind(p) === 'Proxy') break;
-                            if (setHas(platform, p)) bad();
+                            if (setHas(platform, p)) bad(errorFrame);
                         }
                     }
                     // A null prototype lets every own string key (including __proto__) be assigned as data.
@@ -120,7 +120,7 @@
                     return r;
                 }
                 if (type === 'ArrayBuffer') {
-                    if (detached(v)) bad();
+                    if (detached(v)) bad(errorFrame);
                     r.value = new ArrayBuffer(byteLength(v), resizable(v) ? {maxByteLength:capacity(v)} : undefined);
                     copyBytes(new Uint8Array(r.value), new Uint8Array(v));
                 } else if (mapHas(arrayTypes, type) || type === 'DataView') {
@@ -129,7 +129,7 @@
                     try {
                         length = viewLength(v);
                         offset = data ? dataOffset(v) : typedOffset(v);
-                    } catch { bad(); }
+                    } catch { bad(errorFrame); }
                     const buffer = visit(data ? dataBuffer(v) : typedBuffer(v));
                     const C = data ? DataView : mapGet(arrayTypes, type);
                     append(views, () => { r.value = new C(buffer.value, offset, length); });
@@ -183,7 +183,7 @@
                     r.value = new File([v._bytes], v.name, {type:v.type, lastModified:v.lastModified});
                 } else if (type === 'Object' && isBlob(v)) {
                     r.value = new Blob([v._bytes], {type:v.type});
-                } else bad();
+                } else bad(errorFrame);
                 return r;
             }
             const root = visit(input);
@@ -200,8 +200,8 @@
                 else if (isOffscreen(item)) record.value = moveOffscreen(item);
                 else if (streamKind(item)) record.value = transferStream(item);
                 else {
-                    if (detached(item)) bad();
-                    try { record.value = transferBuffer(item); } catch { bad(); }
+                    if (detached(item)) bad(errorFrame);
+                    try { record.value = transferBuffer(item); } catch { bad(errorFrame); }
                 }
             }
             for (let i = 0; i < views.length; i++) views[i]();

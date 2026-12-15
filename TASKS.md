@@ -73,9 +73,13 @@ support in the deployed browser.
 - [ ] Resolve the shallow scoped-clone slowdown and vertical-grid clipped-baseline
   regressions recorded on `wpt/deferred-frame-realms`. Check the column-reverse
   lanes reference mismatch against the final candidate.
-- [ ] Close broader performance gates for frame messaging, missing-property
-  lookup, cross-window event dispatch, abort handling, queued request completion
-  and markup replacement after custom-element registration. Use paired release
+- [ ] Remove the frame-realm candidate's construction and shallow-clone overhead
+  before integration. Against `b73bd2e4`, nine paired release runs measured
+  150 scripted frame creations at 5.3 → 17.0 ms, 500 blank frames at
+  13.1 → 14.9 ms, and 50,000 shallow clones at 44.4 → 49.6 ms.
+  Close the broader gates for frame messaging, missing-property lookup,
+  cross-window event dispatch, abort handling, queued request completion and
+  markup replacement after custom-element registration. Use paired release
   runs covering ordinary pages, layout, gallery and PCM workloads.
 - [ ] Before promoting prototype changes, retain every previously passing
   upstream assertion and reference result, pass adjacent Rust/Zoom/viewport

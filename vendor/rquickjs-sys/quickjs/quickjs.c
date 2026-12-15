@@ -142,6 +142,7 @@ enum {
     JS_CLASS_ARGUMENTS,         /* u.array       | length */
     JS_CLASS_MAPPED_ARGUMENTS,  /*               | length */
     JS_CLASS_DATE,              /* u.object_data */
+    JS_CLASS_FRAME_WINDOW,       /* u.opaque: JSFrameWindow */
     JS_CLASS_MODULE_NS,
     JS_CLASS_C_FUNCTION,        /* u.cfunc */
     JS_CLASS_BYTECODE_FUNCTION, /* u.func */
@@ -344,6 +345,11 @@ typedef struct {
     uint32_t pc;
 } JSPendingThrowSite;
 
+typedef struct {
+    struct JSStackFrame *bottom;
+    JSValueConst global; /* borrowed from the running job */
+} JSBackupIncumbent;
+
 struct JSRuntime {
     JSMallocFunctions mf;
     JSMallocState malloc_state;
@@ -393,6 +399,7 @@ struct JSRuntime {
     bool in_free;
 
     struct JSStackFrame *current_stack_frame;
+    JSBackupIncumbent *backup_incumbent;
 
     JSInterruptHandler *interrupt_handler;
     void *interrupt_opaque;
@@ -557,13 +564,14 @@ typedef enum {
     JS_AUTOINIT_ID_PROTOTYPE,
     JS_AUTOINIT_ID_MODULE_NS,
     JS_AUTOINIT_ID_PROP,
-    JS_AUTOINIT_ID_BYTECODE,
+    JS_AUTOINIT_ID_BUILTIN,
 } JSAutoInitIDEnum;
 
 enum {
     JS_BUILTIN_ARRAY_FROMASYNC = 1,
     JS_BUILTIN_ITERATOR_ZIP,
     JS_BUILTIN_ITERATOR_ZIP_KEYED,
+    JS_BUILTIN_FRAME_GLOBAL,
 };
 
 /* must be large enough to have a negligible runtime cost and small
@@ -586,6 +594,7 @@ struct JSContext {
     */
     uint8_t std_array_prototype : 1;
 
+    JSShape *frame_window_shape; /* deferred own globals of same-origin child Windows */
     JSShape *array_shape;   /* initial shape for Array objects */
     JSShape *arguments_shape;  /* shape for arguments objects */
     JSShape *mapped_arguments_shape;  /* shape for mapped arguments objects */
@@ -637,6 +646,7 @@ struct JSContext {
     JSAtom next_script_options, import_options; /* borrowed from the host or referring script */
     JSValue *module_request_data; /* scoped to the host normalizer or root loader */
     JSValue eval_reporter;
+    uint64_t window_document;
 };
 
 typedef union JSFloat64Union {
@@ -1164,6 +1174,7 @@ struct JSObject {
     uint8_t is_constructor : 1; /* true if object is a constructor function */
     uint8_t is_uncatchable_error : 1; /* if true, error is not catchable */
     uint8_t tmp_mark : 1; /* used in JS_WriteObjectRec() */
+    uint8_t is_window_proxy : 1;
     uint8_t is_HTMLDDA : 1; /* specific annex B IsHtmlDDA behavior */
     uint16_t class_id; /* see JS_CLASS_x */
     /* byte offsets: 16/24 */
@@ -2276,6 +2287,32 @@ typedef struct JSClassShortDef {
     JSClassGCMark *gc_mark;
 } JSClassShortDef;
 
+typedef struct {
+    uint64_t document;
+    JSContext *child;
+    JSValue builtins, reporter;
+} JSFrameWindow;
+
+static void js_frame_window_free(JSRuntime *rt, JSValueConst obj)
+{
+    JSFrameWindow *f = JS_GetOpaque(obj, JS_CLASS_FRAME_WINDOW);
+    if (f) {
+        if (f->child) JS_FreeContext(f->child);
+        JS_FreeValueRT(rt, f->builtins);
+        JS_FreeValueRT(rt, f->reporter);
+        js_free_rt(rt, f);
+    }
+}
+static void js_frame_window_mark(JSRuntime *rt, JSValueConst obj, JS_MarkFunc *mark)
+{
+    JSFrameWindow *f = JS_GetOpaque(obj, JS_CLASS_FRAME_WINDOW);
+    if (f) {
+        if (f->child) mark(rt, &f->child->header);
+        JS_MarkValue(rt, f->builtins, mark);
+        JS_MarkValue(rt, f->reporter, mark);
+    }
+}
+
 static JSClassShortDef const js_std_class_def[] = {
     { JS_ATOM_Object, NULL, NULL },                             /* JS_CLASS_OBJECT */
     { JS_ATOM_Array, js_array_finalizer, js_array_mark },       /* JS_CLASS_ARRAY */
@@ -2287,6 +2324,7 @@ static JSClassShortDef const js_std_class_def[] = {
     { JS_ATOM_Arguments, js_array_finalizer, js_array_mark },   /* JS_CLASS_ARGUMENTS */
     { JS_ATOM_Arguments, js_mapped_arguments_finalizer, js_mapped_arguments_mark }, /* JS_CLASS_MAPPED_ARGUMENTS */
     { JS_ATOM_Date, js_object_data_finalizer, js_object_data_mark }, /* JS_CLASS_DATE */
+    { JS_ATOM_Object, js_frame_window_free, js_frame_window_mark }, /* JS_CLASS_FRAME_WINDOW */
     { JS_ATOM_Object, NULL, NULL },                             /* JS_CLASS_MODULE_NS */
     { JS_ATOM_Function, js_c_function_finalizer, js_c_function_mark }, /* JS_CLASS_C_FUNCTION */
     { JS_ATOM_Function, js_bytecode_function_finalizer, js_bytecode_function_mark }, /* JS_CLASS_BYTECODE_FUNCTION */
@@ -3089,6 +3127,8 @@ static void JS_MarkContext(JSRuntime *rt, JSContext *ctx,
     JS_MarkValue(rt, ctx->function_ctor, mark_func);
     JS_MarkValue(rt, ctx->function_proto, mark_func);
 
+    if (ctx->frame_window_shape)
+        mark_func(rt, &ctx->frame_window_shape->header);
     if (ctx->array_shape)
         mark_func(rt, &ctx->array_shape->header);
 
@@ -3174,6 +3214,7 @@ void JS_FreeContext(JSContext *ctx)
     JS_FreeValue(ctx, ctx->function_ctor);
     JS_FreeValue(ctx, ctx->function_proto);
 
+    js_free_shape_null(ctx->rt, ctx->frame_window_shape);
     js_free_shape_null(ctx->rt, ctx->array_shape);
     js_free_shape_null(ctx->rt, ctx->arguments_shape);
     js_free_shape_null(ctx->rt, ctx->mapped_arguments_shape);
@@ -6216,6 +6257,7 @@ static JSValue JS_NewObjectFromShape(JSContext *ctx, JSShape *sh, JSClassID clas
     p->is_constructor = 0;
     p->is_uncatchable_error = 0;
     p->tmp_mark = 0;
+    p->is_window_proxy = class_id == JS_CLASS_FRAME_WINDOW;
     p->is_HTMLDDA = 0;
     p->is_prototype = 0;
     p->first_weak_ref = NULL;
@@ -8250,6 +8292,30 @@ static JSValue js_caller_location(JSContext *ctx, bool skip_binding, JSAtom othe
     return JS_UNDEFINED;
 }
 
+/* A Web IDL binding is itself implemented in JS. Skip that frame when
+   asking for its caller, but include the current script at job registration. */
+static JSValueConst incumbent_global(JSContext *ctx, bool skip_binding)
+{
+    JSBackupIncumbent *backup = ctx->rt->backup_incumbent;
+    JSStackFrame *bottom = backup ? backup->bottom : NULL;
+    for (JSStackFrame *sf = ctx->rt->current_stack_frame; sf && sf != bottom; sf = sf->prev_frame) {
+        if (!JS_IsObject(sf->cur_func))
+            continue;
+        JSObject *p = JS_VALUE_GET_OBJ(sf->cur_func);
+        if (!js_class_has_bytecode(p->class_id))
+            continue;
+        if (!skip_binding)
+            return p->u.func.function_bytecode->realm->global_obj;
+        skip_binding = false;
+    }
+    return backup ? backup->global : ctx->global_obj;
+}
+
+JSValue JS_GetBindingCallerGlobal(JSContext *ctx)
+{
+    return js_dup(incumbent_global(ctx, true));
+}
+
 JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column)
 {
     return js_caller_location(ctx, true, JS_ATOM_NULL, line, column);
@@ -8907,9 +8973,9 @@ static int JS_SetPrototypeInternal(JSContext *ctx, JSValueConst obj,
     sh = p->shape;
     if (sh->proto == proto)
         return true;
-    if (p == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])) {
+    if (p->is_window_proxy || p == JS_VALUE_GET_OBJ(ctx->class_proto[JS_CLASS_OBJECT])) {
         if (throw_flag) {
-            JS_ThrowTypeError(ctx, "'Immutable prototype object \'Object.prototype\' cannot have their prototype set'");
+            JS_ThrowTypeError(ctx, "cannot change immutable prototype");
             return -1;
         }
         return false;
@@ -9200,12 +9266,41 @@ static JSValue js_bytecode_eval(JSContext *ctx, const uint8_t *bytecode,
     return result;
 }
 
-static JSValue js_bytecode_autoinit(JSContext *ctx, JSObject *p, JSAtom atom,
+static JSContext *js_frame_context(JSContext *ctx, JSObject *window)
+{
+    JSFrameWindow *f = window->u.opaque;
+    if (!f->child) {
+        JSContext *child = JS_NewContext(ctx->rt);
+        if (!child)
+            return NULL;
+        if (JS_AddIntrinsicDOMException(child) < 0) {
+            JS_FreeContext(child);
+            return NULL;
+        }
+        child->window_document = f->document;
+        JS_SetEvalReporter(child, f->reporter);
+        f->builtins = child->global_obj;
+        child->global_obj = js_dup(JS_MKPTR(JS_TAG_OBJECT, window));
+        f->child = child;
+    }
+    return f->child;
+}
+
+static JSValue js_builtin_autoinit(JSContext *ctx, JSObject *p, JSAtom atom,
                                     void *opaque)
 {
     switch ((uintptr_t)opaque) {
     default:
         abort();
+    case JS_BUILTIN_FRAME_GLOBAL: {
+        if (atom == JS_ATOM_globalThis)
+            return js_dup(JS_MKPTR(JS_TAG_OBJECT, p));
+        JSContext *child = js_frame_context(ctx, p);
+        if (!child)
+            return JS_EXCEPTION;
+        JSFrameWindow *f = p->u.opaque;
+        return JS_GetProperty(child, f->builtins, atom);
+    }
     case JS_BUILTIN_ARRAY_FROMASYNC:
         {
             JSValue argv[] = {
@@ -9276,7 +9371,7 @@ static JSAutoInitFunc *const js_autoinit_func_table[] = {
     js_instantiate_prototype, /* JS_AUTOINIT_ID_PROTOTYPE */
     js_module_ns_autoinit, /* JS_AUTOINIT_ID_MODULE_NS */
     JS_InstantiateFunctionListItem2, /* JS_AUTOINIT_ID_PROP */
-    js_bytecode_autoinit, /* JS_AUTOINIT_ID_BYTECODE */
+    js_builtin_autoinit, /* JS_AUTOINIT_ID_BUILTIN */
 };
 
 /* warning: 'prs' is reallocated after it */
@@ -10067,6 +10162,8 @@ int JS_PreventExtensions(JSContext *ctx, JSValueConst obj)
     p = JS_VALUE_GET_OBJ(obj);
     if (unlikely(p->class_id == JS_CLASS_PROXY))
         return js_proxy_preventExtensions(ctx, obj);
+    if (p->is_window_proxy)
+        return false;
     if (is_typed_array(p->class_id)) {
         JSTypedArray *ta = p->u.typed_array;
         JSArrayBuffer *abuf = ta->buffer->u.array_buffer;
@@ -21244,6 +21341,119 @@ static JSContext *JS_GetFunctionRealm(JSContext *ctx, JSValueConst func_obj)
         break;
     }
     return realm;
+}
+
+void JS_MarkPageWindow(JSContext *ctx)
+{
+    JS_VALUE_GET_OBJ(ctx->global_obj)->is_window_proxy = true;
+}
+
+JSValue JS_NewFrameWindow(JSContext *ctx, JSValueConst fields, uint64_t document, JSValueConst reporter)
+{
+    if (!JS_IsObject(fields) || JS_VALUE_GET_OBJ(fields)->class_id != JS_CLASS_OBJECT || !document)
+        return JS_ThrowTypeError(ctx, "Invalid frame window");
+    JSObject *initial = JS_VALUE_GET_OBJ(fields);
+    JSShape *base = initial->shape;
+    JSShape *cached = ctx->frame_window_shape;
+    bool matches = cached && cached->proto == base->proto && cached->prop_count > base->prop_count &&
+        (get_shape_prop(cached)[base->prop_count].flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT;
+    for (int i = 0; matches && i < base->prop_count; i++) {
+        JSShapeProperty a = get_shape_prop(base)[i], b = get_shape_prop(cached)[i];
+        matches = a.atom == b.atom && a.flags == b.flags;
+    }
+    if (!matches) {
+        /* Cache the layout, never another Window's property values. */
+        for (int i = 0; i < base->prop_count; i++) {
+            JSShapeProperty pr = get_shape_prop(base)[i];
+            if (!pr.atom || (pr.flags & JS_PROP_TMASK))
+                return JS_ThrowTypeError(ctx, "Invalid initial Window property");
+        }
+        JSContext *sample = JS_NewContext(ctx->rt);
+        if (!sample)
+            return JS_EXCEPTION;
+        JSShape *shape = NULL;
+        if (JS_AddIntrinsicDOMException(sample) == 0) {
+            JSShape *source = JS_VALUE_GET_OBJ(sample->global_obj)->shape;
+            JSShapeProperty *props = js_malloc(ctx, ((size_t)base->prop_count + source->prop_count) * sizeof(*props));
+            if (props) {
+                int n = base->prop_count;
+                memcpy(props, get_shape_prop(base), n * sizeof(*props));
+                for (int i = 0; i < source->prop_count; i++) {
+                    JSShapeProperty pr = get_shape_prop(source)[i];
+                    if (!pr.atom || find_own_property1(initial, pr.atom))
+                        continue;
+                    props[n++] = (JSShapeProperty){ .atom = pr.atom,
+                        .flags = (pr.flags & JS_PROP_C_W_E) | JS_PROP_AUTOINIT };
+                }
+                shape = js_new_shape_with2(ctx, base->proto, n, props);
+                js_free(ctx, props);
+            }
+        }
+        JS_FreeContext(sample);
+        if (!shape)
+            return JS_EXCEPTION;
+        js_free_shape_null(ctx->rt, ctx->frame_window_shape);
+        ctx->frame_window_shape = shape;
+    }
+    JSFrameWindow *f = js_mallocz(ctx, sizeof(*f));
+    if (!f)
+        return JS_EXCEPTION;
+    JSValue window = JS_NewObjectFromShape(ctx, js_dup_shape(ctx->frame_window_shape), JS_CLASS_FRAME_WINDOW, NULL);
+    if (JS_IsException(window)) {
+        js_free(ctx, f);
+        return window;
+    }
+    JSObject *p = JS_VALUE_GET_OBJ(window);
+    f->document = document;
+    f->builtins = JS_UNDEFINED;
+    f->reporter = js_dup(reporter);
+    p->u.opaque = f;
+    int i = 0;
+    for (; i < base->prop_count; i++)
+        p->prop[i].u.value = js_dup(initial->prop[i].u.value);
+    for (; i < p->shape->prop_count; i++) {
+        p->prop[i].u.init.realm_and_id = (uintptr_t)JS_DupContext(ctx) | JS_AUTOINIT_ID_BUILTIN;
+        p->prop[i].u.init.opaque = (void *)(uintptr_t)JS_BUILTIN_FRAME_GLOBAL;
+    }
+    return window;
+}
+
+JSContext *JS_GetFrameContext(JSContext *ctx, JSValueConst win, uint64_t document)
+{
+    JSFrameWindow *f = JS_GetOpaque(win, JS_CLASS_FRAME_WINDOW);
+    if (!f || f->document != document) {
+        JS_ThrowTypeError(ctx, "Wrong frame document");
+        return NULL;
+    }
+    return js_frame_context(ctx, JS_VALUE_GET_OBJ(win));
+}
+
+int JS_SetFrameEvalReporter(JSContext *ctx, JSValueConst win, uint64_t document, JSValueConst reporter)
+{
+    JSFrameWindow *f = JS_GetOpaque(win, JS_CLASS_FRAME_WINDOW);
+    if (!f || f->document != document) {
+        JS_ThrowTypeError(ctx, "Wrong frame document");
+        return -1;
+    }
+    set_value(ctx, &f->reporter, js_dup(reporter));
+    if (f->child)
+        JS_SetEvalReporter(f->child, reporter);
+    return 0;
+}
+
+JSValue JS_GetFrameIntrinsic(JSContext *ctx, JSValueConst win, uint64_t document, const char *name)
+{
+    JSContext *child = JS_GetFrameContext(ctx, win, document);
+    if (!child)
+        return JS_EXCEPTION;
+    JSFrameWindow *f = JS_VALUE_GET_OBJ(win)->u.opaque;
+    return JS_GetPropertyStr(child, f->builtins, name);
+}
+
+JSValue JS_GetCallbackGlobal(JSContext *ctx, JSValueConst fn)
+{
+    JSContext *owner = JS_GetFunctionRealm(ctx, fn);
+    return owner ? JS_GetGlobalObject(owner) : JS_EXCEPTION;
 }
 
 static JSValue js_create_from_ctor(JSContext *ctx, JSValueConst ctor,
@@ -42947,7 +43157,16 @@ static JSValue js_function_constructor(JSContext *ctx, JSValueConst new_target,
     if (JS_IsException(s))
         goto fail1;
 
-    obj = js_eval_string(ctx, ctx->global_obj, s, JS_EVAL_TYPE_INDIRECT, -1);
+    if (unlikely(ctx->window_document && !JS_IsUndefined(ctx->eval_reporter))) {
+        /* Exclude the parser's outer parentheses from the generated source. */
+        JSString *str = JS_VALUE_GET_STRING(s);
+        JSValue source = js_sub_string(ctx, str, 1, str->len - 1);
+        obj = JS_IsException(source) ? JS_EXCEPTION :
+            js_report_blocked_eval(ctx, source, ctx->eval_reporter, false);
+        JS_FreeValue(ctx, source);
+    } else {
+        obj = js_eval_string(ctx, ctx->global_obj, s, JS_EVAL_TYPE_INDIRECT, -1);
+    }
     JS_FreeValue(ctx, s);
     if (JS_IsException(obj))
         goto fail1;
@@ -56032,8 +56251,7 @@ static const JSCFunctionListEntry js_async_disposable_stack_proto_funcs[] = {
 
 typedef struct JSPromiseData {
     JSPromiseStateEnum promise_state;
-    /* 0=fulfill, 1=reject, list of JSPromiseReactionData.link */
-    struct list_head promise_reactions[2];
+    struct list_head promise_reactions; /* JSPromiseReactionData.link */
     bool is_handled;
     JSValue promise_result;
 } JSPromiseData;
@@ -56051,7 +56269,8 @@ typedef struct JSPromiseFunctionData {
 typedef struct JSPromiseReactionData {
     struct list_head link; /* not used in promise_reaction_job */
     JSValue resolving_funcs[2];
-    JSValue handler;
+    JSValue handlers[2]; /* fulfill, reject */
+    JSValue incumbent;
 } JSPromiseReactionData;
 
 JSPromiseStateEnum JS_PromiseState(JSContext *ctx, JSValueConst promise)
@@ -56118,7 +56337,9 @@ static void promise_reaction_data_free(JSRuntime *rt,
 {
     JS_FreeValueRT(rt, rd->resolving_funcs[0]);
     JS_FreeValueRT(rt, rd->resolving_funcs[1]);
-    JS_FreeValueRT(rt, rd->handler);
+    JS_FreeValueRT(rt, rd->handlers[0]);
+    JS_FreeValueRT(rt, rd->handlers[1]);
+    JS_FreeValueRT(rt, rd->incumbent);
     js_free_rt(rt, rd);
 }
 
@@ -56132,6 +56353,18 @@ static void promise_reaction_data_free(JSRuntime *rt,
 #define promise_trace(...)
 #endif
 
+static JSValue call_promise_job_callback(JSContext *ctx, JSValueConst incumbent,
+                                         JSValueConst callback, JSValueConst receiver,
+                                         int argc, JSValueConst *argv)
+{
+    JSBackupIncumbent backup = {ctx->rt->current_stack_frame, incumbent};
+    JSBackupIncumbent *previous = ctx->rt->backup_incumbent;
+    ctx->rt->backup_incumbent = &backup;
+    JSValue result = JS_Call(ctx, callback, receiver, argc, argv);
+    ctx->rt->backup_incumbent = previous;
+    return result;
+}
+
 static JSValue promise_reaction_job(JSContext *ctx, int argc,
                                     JSValueConst *argv)
 {
@@ -56140,7 +56373,7 @@ static JSValue promise_reaction_job(JSContext *ctx, int argc,
     JSValueConst arg;
     bool is_reject;
 
-    assert(argc == 5);
+    assert(argc == 6);
     handler = argv[2];
     is_reject = JS_ToBool(ctx, argv[3]);
     arg = argv[4];
@@ -56154,7 +56387,7 @@ static JSValue promise_reaction_job(JSContext *ctx, int argc,
             res = js_dup(arg);
         }
     } else {
-        res = JS_Call(ctx, handler, JS_UNDEFINED, 1, &arg);
+        res = call_promise_job_callback(ctx, argv[5], handler, JS_UNDEFINED, 1, &arg);
     }
     is_reject = JS_IsException(res);
     if (is_reject) {
@@ -56196,7 +56429,7 @@ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
     JSPromiseData *s = JS_GetOpaque(promise, JS_CLASS_PROMISE);
     struct list_head *el, *el1;
     JSPromiseReactionData *rd;
-    JSValueConst args[5];
+    JSValueConst args[6];
 
     if (!s || s->promise_state != JS_PROMISE_PENDING)
         return; /* should never happen */
@@ -56215,20 +56448,15 @@ static void fulfill_or_reject_promise(JSContext *ctx, JSValueConst promise,
 
     call_promise_rejection_tracker(ctx, promise, false);
 
-    list_for_each_safe(el, el1, &s->promise_reactions[is_reject]) {
+    list_for_each_safe(el, el1, &s->promise_reactions) {
         rd = list_entry(el, JSPromiseReactionData, link);
         args[0] = rd->resolving_funcs[0];
         args[1] = rd->resolving_funcs[1];
-        args[2] = rd->handler;
+        args[2] = rd->handlers[is_reject];
         args[3] = js_bool(is_reject);
         args[4] = value;
-        JS_EnqueueJob(ctx, promise_reaction_job, 5, args);
-        list_del(&rd->link);
-        promise_reaction_data_free(ctx->rt, rd);
-    }
-
-    list_for_each_safe(el, el1, &s->promise_reactions[1 - is_reject]) {
-        rd = list_entry(el, JSPromiseReactionData, link);
+        args[5] = rd->incumbent;
+        JS_EnqueueJob(ctx, promise_reaction_job, 6, args);
         list_del(&rd->link);
         promise_reaction_data_free(ctx->rt, rd);
     }
@@ -56243,7 +56471,7 @@ static JSValue js_promise_resolve_thenable_job(JSContext *ctx,
 
     promise_trace(ctx, "js_promise_resolve_thenable_job\n");
 
-    assert(argc == 3);
+    assert(argc == 4);
     promise = argv[0];
     thenable = argv[1];
     then = argv[2];
@@ -56254,7 +56482,7 @@ static JSValue js_promise_resolve_thenable_job(JSContext *ctx,
         rt->promise_hook(ctx, JS_PROMISE_HOOK_BEFORE, promise, JS_UNDEFINED,
                          rt->promise_hook_opaque);
     }
-    res = JS_Call(ctx, then, thenable, 2, vc(args));
+    res = call_promise_job_callback(ctx, argv[3], then, thenable, 2, vc(args));
     if (rt->promise_hook) {
         rt->promise_hook(ctx, JS_PROMISE_HOOK_AFTER, promise, JS_UNDEFINED,
                          rt->promise_hook_opaque);
@@ -56348,7 +56576,7 @@ static JSValue js_promise_resolve_function_call(JSContext *ctx,
 {
     JSObject *p = JS_VALUE_GET_OBJ(func_obj);
     JSPromiseFunctionData *s;
-    JSValueConst args[3];
+    JSValueConst args[4];
     JSValueConst resolution;
     JSValue then;
     bool is_reject;
@@ -56390,7 +56618,8 @@ static JSValue js_promise_resolve_function_call(JSContext *ctx,
         args[0] = s->promise;
         args[1] = resolution;
         args[2] = then;
-        JS_EnqueueJob(ctx, js_promise_resolve_thenable_job, 3, args);
+        args[3] = incumbent_global(ctx, false);
+        JS_EnqueueJob(ctx, js_promise_resolve_thenable_job, 4, args);
         JS_FreeValue(ctx, then);
     }
     return JS_UNDEFINED;
@@ -56400,16 +56629,13 @@ static void js_promise_finalizer(JSRuntime *rt, JSValueConst val)
 {
     JSPromiseData *s = JS_GetOpaque(val, JS_CLASS_PROMISE);
     struct list_head *el, *el1;
-    int i;
 
     if (!s)
         return;
-    for(i = 0; i < 2; i++) {
-        list_for_each_safe(el, el1, &s->promise_reactions[i]) {
-            JSPromiseReactionData *rd =
-                list_entry(el, JSPromiseReactionData, link);
-            promise_reaction_data_free(rt, rd);
-        }
+    list_for_each_safe(el, el1, &s->promise_reactions) {
+        JSPromiseReactionData *rd =
+            list_entry(el, JSPromiseReactionData, link);
+        promise_reaction_data_free(rt, rd);
     }
     JS_FreeValueRT(rt, s->promise_result);
     js_free_rt(rt, s);
@@ -56420,18 +56646,17 @@ static void js_promise_mark(JSRuntime *rt, JSValueConst val,
 {
     JSPromiseData *s = JS_GetOpaque(val, JS_CLASS_PROMISE);
     struct list_head *el;
-    int i;
 
     if (!s)
         return;
-    for(i = 0; i < 2; i++) {
-        list_for_each(el, &s->promise_reactions[i]) {
-            JSPromiseReactionData *rd =
-                list_entry(el, JSPromiseReactionData, link);
-            JS_MarkValue(rt, rd->resolving_funcs[0], mark_func);
-            JS_MarkValue(rt, rd->resolving_funcs[1], mark_func);
-            JS_MarkValue(rt, rd->handler, mark_func);
-        }
+    list_for_each(el, &s->promise_reactions) {
+        JSPromiseReactionData *rd =
+            list_entry(el, JSPromiseReactionData, link);
+        JS_MarkValue(rt, rd->resolving_funcs[0], mark_func);
+        JS_MarkValue(rt, rd->resolving_funcs[1], mark_func);
+        JS_MarkValue(rt, rd->handlers[0], mark_func);
+        JS_MarkValue(rt, rd->handlers[1], mark_func);
+        JS_MarkValue(rt, rd->incumbent, mark_func);
     }
     JS_MarkValue(rt, s->promise_result, mark_func);
 }
@@ -56455,8 +56680,7 @@ static JSValue js_promise_new(JSContext *ctx, JSValueConst new_target,
     }
     s->promise_state = JS_PROMISE_PENDING;
     s->is_handled = false;
-    init_list_head(&s->promise_reactions[0]);
-    init_list_head(&s->promise_reactions[1]);
+    init_list_head(&s->promise_reactions);
     s->promise_result = JS_UNDEFINED;
     JS_SetOpaqueInternal(obj, s);
     if (js_create_resolving_functions(ctx, resolving_funcs, obj)) {
@@ -57009,44 +57233,27 @@ static __exception int perform_promise_then(JSContext *ctx,
                                             JSValueConst *cap_resolving_funcs)
 {
     JSPromiseData *s = JS_GetOpaque(promise, JS_CLASS_PROMISE);
-    JSPromiseReactionData *rd_array[2], *rd;
-    int i, j;
-
-    rd_array[0] = NULL;
-    rd_array[1] = NULL;
-    for(i = 0; i < 2; i++) {
-        JSValueConst handler;
-        rd = js_mallocz(ctx, sizeof(*rd));
-        if (!rd) {
-            if (i == 1)
-                promise_reaction_data_free(ctx->rt, rd_array[0]);
-            return -1;
-        }
-        for(j = 0; j < 2; j++)
-            rd->resolving_funcs[j] = js_dup(cap_resolving_funcs[j]);
-        handler = resolve_reject[i];
-        if (!JS_IsFunction(ctx, handler))
-            handler = JS_UNDEFINED;
-        rd->handler = js_dup(handler);
-        rd_array[i] = rd;
-    }
-
+    JSValueConst incumbent = incumbent_global(ctx, false);
     if (s->promise_state == JS_PROMISE_PENDING) {
-        for(i = 0; i < 2; i++)
-            list_add_tail(&rd_array[i]->link, &s->promise_reactions[i]);
+        JSPromiseReactionData *rd = js_malloc(ctx, sizeof(*rd));
+        if (!rd)
+            return -1;
+        for (int i = 0; i < 2; i++) {
+            rd->resolving_funcs[i] = js_dup(cap_resolving_funcs[i]);
+            rd->handlers[i] = JS_IsFunction(ctx, resolve_reject[i]) ? js_dup(resolve_reject[i]) : JS_UNDEFINED;
+        }
+        rd->incumbent = (JS_IsUndefined(rd->handlers[0]) && JS_IsUndefined(rd->handlers[1]))
+            ? JS_UNDEFINED : js_dup(incumbent);
+        list_add_tail(&rd->link, &s->promise_reactions);
     } else {
-        JSValueConst args[5];
+        bool reject = s->promise_state == JS_PROMISE_REJECTED;
+        JSValueConst handler = resolve_reject[reject];
         call_promise_rejection_tracker(ctx, promise, true);
-        i = s->promise_state - JS_PROMISE_FULFILLED;
-        rd = rd_array[i];
-        args[0] = rd->resolving_funcs[0];
-        args[1] = rd->resolving_funcs[1];
-        args[2] = rd->handler;
-        args[3] = js_bool(i);
-        args[4] = s->promise_result;
-        JS_EnqueueJob(ctx, promise_reaction_job, 5, args);
-        for(i = 0; i < 2; i++)
-            promise_reaction_data_free(ctx->rt, rd_array[i]);
+        JSValueConst args[] = {cap_resolving_funcs[0], cap_resolving_funcs[1],
+            JS_IsFunction(ctx, handler) ? handler : JS_UNDEFINED, js_bool(reject),
+            s->promise_result, incumbent};
+        if (JS_EnqueueJob(ctx, promise_reaction_job, 6, args) < 0)
+            return -1;
     }
     s->is_handled = true;
     return 0;
@@ -59453,10 +59660,10 @@ int JS_AddIntrinsicBaseObjects(JSContext *ctx)
         JS_FreeValue(ctx, setter);
     }
     ctx->iterator_ctor = obj2;
-    JS_DefineAutoInitProperty(ctx, obj2, JS_ATOM_zip, JS_AUTOINIT_ID_BYTECODE,
+    JS_DefineAutoInitProperty(ctx, obj2, JS_ATOM_zip, JS_AUTOINIT_ID_BUILTIN,
                               (void *)(uintptr_t)JS_BUILTIN_ITERATOR_ZIP,
                               JS_PROP_WRITABLE|JS_PROP_CONFIGURABLE);
-    JS_DefineAutoInitProperty(ctx, obj2, JS_ATOM_zipKeyed, JS_AUTOINIT_ID_BYTECODE,
+    JS_DefineAutoInitProperty(ctx, obj2, JS_ATOM_zipKeyed, JS_AUTOINIT_ID_BUILTIN,
                               (void *)(uintptr_t)JS_BUILTIN_ITERATOR_ZIP_KEYED,
                               JS_PROP_WRITABLE|JS_PROP_CONFIGURABLE);
 
@@ -59489,7 +59696,7 @@ int JS_AddIntrinsicBaseObjects(JSContext *ctx)
         return -1;
     ctx->array_ctor = obj1;
     JS_DefineAutoInitProperty(ctx, obj1, JS_ATOM_fromAsync,
-                              JS_AUTOINIT_ID_BYTECODE,
+                              JS_AUTOINIT_ID_BUILTIN,
                               (void *)(uintptr_t)JS_BUILTIN_ARRAY_FROMASYNC,
                               JS_PROP_WRITABLE|JS_PROP_CONFIGURABLE);
 

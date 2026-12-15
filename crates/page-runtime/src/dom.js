@@ -1,4 +1,4 @@
-(() => {
+(makeEventInterfaces => {
     const host = globalThis.__agentBrowserHost;
     delete globalThis.__agentBrowserHost;
     Object.defineProperty(globalThis, '__agentBrowserHostRef', {
@@ -40,91 +40,14 @@
         }
     }
 
-    const defineEventProperty = Object.defineProperty;
-    const trustedDescriptor = {
-        __proto__: null,
-        enumerable: true,
-        get() { return this[EV_STATE].isTrusted; },
-    };
-    // Check arity before a subclass forwards an omitted type as explicit undefined.
-    function defaultEventInit(argumentCount) {
-        if (!argumentCount) throw new TypeError('Expected an event type');
-        return null;
-    }
-    class Event {
-        constructor(type, init = defaultEventInit(arguments.length)) {
-            if (typeof type !== 'string') type = `${type}`;
-            if (type.length > 256) throw new TypeError('Invalid event type');
-            if (init != null && typeof init !== 'object' && typeof init !== 'function') {
-                throw new TypeError('Invalid event init dictionary');
-            }
-            this[EV_STATE] = {
-                __proto__: null,
-                type,
-                bubbles: Boolean(init?.bubbles),
-                cancelable: Boolean(init?.cancelable),
-                composed: Boolean(init?.composed),
-                isTrusted: Boolean(init?.__trusted),
-                timeStamp: host.eventTime(),
-            };
-            defineEventProperty(this, 'isTrusted', trustedDescriptor);
-        }
-        get type() { return this[EV_STATE].type; }
-        get bubbles() { return this[EV_STATE].bubbles; }
-        get cancelable() { return this[EV_STATE].cancelable; }
-        get composed() { return this[EV_STATE].composed; }
-        get target() { return this[EV_STATE].target ?? null; }
-        get currentTarget() { return this[EV_STATE].currentTarget ?? null; }
-        get eventPhase() { return this[EV_STATE].eventPhase ?? 0; }
-        get defaultPrevented() { return this[EV_STATE].canceled ?? false; }
-        get timeStamp() { return this[EV_STATE].timeStamp; }
-        get cancelBubble() { return this[EV_STATE].stopped ?? false; }
-        set cancelBubble(v) { if (v) this.stopPropagation(); }
-        get returnValue() { return !this[EV_STATE].canceled; }
-        set returnValue(v) { if (!v) this.preventDefault(); }
-        stopPropagation() { this[EV_STATE].stopped = true; }
-        stopImmediatePropagation() {
-            this[EV_STATE].stopped = true;
-            this[EV_STATE].immediate = true;
-        }
-        preventDefault() {
-            const st = this[EV_STATE];
-            if (st.cancelable && !st.passive) {
-                st.canceled = true;
-            }
-        }
-        composedPath() {
-            const st = this[EV_STATE];
-            return st.dispatching ? (st.path ? st.path.slice() : [st.target]) : [];
-        }
-        initEvent(type, bubbles = false, cancelable = false) {
-            if (!arguments.length) throw new TypeError('Expected an event type');
-            type = `${type}`;
-            const st = this[EV_STATE];
-            if (st.dispatching) return;
-            st.type = type;
-            st.initialized = true;
-            st.target = null;
-            st.isTrusted = false;
-            st.bubbles = Boolean(bubbles);
-            st.cancelable = Boolean(cancelable);
-            st.canceled = false;
-            st.stopped = false;
-            st.immediate = false;
-        }
-    }
-    Event.NONE = 0;
-    Event.CAPTURING_PHASE = 1;
-    Event.AT_TARGET = 2;
-    Event.BUBBLING_PHASE = 3;
-    Event.prototype.NONE = 0;
-    Event.prototype.CAPTURING_PHASE = 1;
-    Event.prototype.AT_TARGET = 2;
-    Event.prototype.BUBBLING_PHASE = 3;
-    Object.defineProperty(Event.prototype, 'srcElement', {
-        get() { return this.target; },
-        configurable: true,
-    });
+    const defineEventProperty = Object.defineProperty, eventTag = Symbol.toStringTag;
+    const eventTime = host.eventTime, childEvents = new WeakSet();
+    const registerChildEvent = childEvents.add.bind(childEvents), isChildEvent = childEvents.has.bind(childEvents);
+    const {Event, CustomEvent, defaultEventInit} = makeEventInterfaces(EV_STATE, eventTime, defineEventProperty, TypeError, eventTag);
+    const childEventFactory = host.frameEventFactory;
+    delete host.frameEventFactory;
+    host.makeChildEvents = (win, id, error) => childEventFactory(win, id)(
+        EV_STATE, eventTime, defineEventProperty, error, eventTag, registerChildEvent);
 
     const violationFields = ['blockedURI', 'columnNumber', 'disposition', 'documentURI',
         'effectiveDirective', 'lineNumber', 'originalPolicy', 'referrer', 'sample', 'sourceFile',
@@ -155,19 +78,6 @@
                 if (!(this instanceof SecurityPolicyViolationEvent)) throw new TypeError('Invalid receiver');
                 return this[EV_STATE][key];
             }});
-    }
-
-    class CustomEvent extends Event {
-        constructor(type, init = defaultEventInit(arguments.length)) {
-            super(type, init);
-            this[EV_STATE].detail = init?.detail ?? null;
-        }
-        get detail() { return this[EV_STATE].detail; }
-        initCustomEvent(type, bubbles = false, cancelable = false, detail = null) {
-            if (this[EV_STATE].dispatching) return;
-            this.initEvent(type, bubbles, cancelable);
-            this[EV_STATE].detail = detail;
-        }
     }
 
     const frameWindows = new WeakMap();
@@ -474,7 +384,7 @@
 
     let lastEventSpelling, lastEventInterface;
     const nonASCII = /[^\x00-\x7f]/;
-    for (const type of [Event, CustomEvent, UIEvent, CompositionEvent, TextEvent, MouseEvent,
+    for (const type of [UIEvent, CompositionEvent, TextEvent, MouseEvent,
         PointerEvent, WheelEvent, TouchEvent, FocusEvent, KeyboardEvent, InputEvent, SubmitEvent,
         ClipboardEvent, DragEvent, MessageEvent, ErrorEvent, PopStateEvent, HashChangeEvent,
         StorageEvent, PromiseRejectionEvent, SecurityPolicyViolationEvent]) {
@@ -574,7 +484,7 @@
             host.removeListener(targetId, type, key, capture);
         }
         dispatchEvent(event) {
-            if (!(event instanceof Event)) {
+            if (!(event instanceof Event) && !isChildEvent(event)) {
                 throw new TypeError('Expected an Event instance');
             }
             const st = event[EV_STATE];
@@ -731,6 +641,9 @@
             try { globalThis.console?.error(message); } catch (_) {}
         }
     }
+    host.reportCallbackError = (callback, error) => {
+        reportListenerError(error, undefined, false, frameWindows.get(host.callbackWindow(callback)));
+    };
     host.installReportError = ownState => {
         if (ownState.workerReport) workerErrors.set(ownState.window, ownState);
         return ownState.window.reportError = {reportError(error) {
@@ -4167,18 +4080,18 @@
         hasSecondaryDocuments = true;
         return doc;
     }
-    host.parsedDocument = (markup, type, url, frame, parser) => {
+    host.parsedDocument = (markup, type, url, parser) => {
         markup = markup.toWellFormed();
         let id;
-        if (frame) [id, parser.nextScript] = host.parseFrameMarkup(markup, url, parser.inheritedFrom);
+        if (parser) [id, parser.nextScript] = host.parseFrameMarkup(markup, url, parser.inheritedFrom, parser.scripting);
         else id = host.parseDocument(markup, url, type === 'text/html', false);
         return initDocument(Object.create(Document.prototype), type, id);
     };
     let mainEncoding;
     const responseEncodings = new WeakMap();
-    host.responseDocument = (source, type, url, scripting, label, parentEncoding, parser) => {
+    host.responseDocument = (source, type, url, label, parentEncoding, parser) => {
         const html = type === 'text/html';
-        const result = host.parseResponseDocument(source, url, html, label, parentEncoding, html && scripting ? parser.headers ?? '' : null);
+        const result = host.parseResponseDocument(source, url, html, label, parentEncoding, html ? parser : null);
         if (!result) return null;
         const [id, encoding, scripts] = result;
         if (parser) parser.nextScript = scripts;
@@ -4710,6 +4623,10 @@
                 // Keep repeated mixed-case calls cheap without retaining arbitrary spellings.
                 lastEventSpelling = name;
                 lastEventInterface = constructor;
+            }
+            if (this !== docObj && (constructor === Event || constructor === CustomEvent)) {
+                const frame = frameWindows.get(this.defaultView);
+                if (frame?.html) constructor = host.frameEvents(frame)[constructor === Event ? 'Event' : 'CustomEvent'];
             }
             const event = constructor === TextEvent ? Reflect.construct(UIEvent, [''], TextEvent) : new constructor('', null);
             event[EV_STATE].initialized = false;
@@ -5784,4 +5701,4 @@
         enumerable: false,
         configurable: true,
     });
-})();
+})
