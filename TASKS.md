@@ -16,11 +16,11 @@ Live testing is authorized in `https://quora.zoom.us/j/7982110526`.
 
 - [ ] Pass a continuous 30-minute native call under normal scheduling with
   bidirectional received audio and video throughout, beyond the initial gallery
-  photo. Resolve worker scheduling starvation: production CPUWeight=1000 still
-  failed after 11.4 minutes when audio workers waited 74–76 ms for CPU. Qualify
-  normal CPU sharing for the media processes, with the intended Bun on the
-  browser's PATH and the existing timing thresholds. CPU affinity experiments
-  have not established a solution.
+  photo. Resolve worker scheduling starvation with the intended Bun on the
+  browser's PATH and the existing timing thresholds. Production CPUWeight=1000
+  still fails; `wpt/media-short-slice` improves latency but remains unqualified
+  after a 102 ms video gap against the 100 ms limit. The codec spent most of that
+  callback runnable but waiting for CPU. CPU affinity has not established a fix.
 - [ ] Verify received speech through independent transcription: counting,
   memory/recall after idle, interruption and concurrent video. Compare source
   speech when words are missing so generation and transport failures remain
