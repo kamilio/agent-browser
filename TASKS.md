@@ -16,9 +16,11 @@ Live testing is authorized in `https://quora.zoom.us/j/7982110526`.
 
 - [ ] Pass a continuous 30-minute native call under normal scheduling with
   bidirectional received audio and video throughout, beyond the initial gallery
-  photo. Separate camera-production stalls from late transport/encoder delivery,
-  and record process/cgroup CPU pressure alongside host load. Keep the existing
-  timing thresholds; CPU affinity experiments have not established a solution.
+  photo. Resolve codec delays under CPU contention: a 153 ms delivery gap occurred
+  with camera frames produced 33 ms apart; a 95 ms codec callback used 9 ms of CPU.
+  Correlate worker thread IDs with scheduling counters. Pin the intended Bun on
+  the browser's PATH; keep the existing timing thresholds. CPU affinity
+  experiments have not established a solution.
 - [ ] Verify received speech through independent transcription: counting,
   memory/recall after idle, interruption and concurrent video. Compare source
   speech when words are missing so generation and transport failures remain

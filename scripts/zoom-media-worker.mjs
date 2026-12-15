@@ -31,6 +31,15 @@ globalThis.clearInterval = timer => { __intervalHealth.delete(timer); return __o
 // Measure the worker itself, including direct codec/network channels that do
 // not pass through the publisher. Never include socket URLs or packet content.
 const __healthClock = () => typeof performance === "object" ? performance.now() : Date.now();
+// Read once at worker startup. The OS thread ID joins these timings to Linux
+// schedstat counters without polling procfs on the media callback path.
+const __threadId = (() => {
+	try {
+		const path = globalThis.process?.getBuiltinModule?.("node:fs")?.readlinkSync("/proc/thread-self");
+		const id = Number(path?.split("/").at(-1));
+		return Number.isSafeInteger(id) && id > 0 ? id : null;
+	} catch { return null; }
+})();
 const __socketHealth = new Set();
 let __healthTickAt = __healthClock(), __healthReportAt = __healthTickAt;
 let __healthMaxLate = 0, __healthTicks = 0, __healthMaxLateAt = null, __healthLongestTask = null;
@@ -74,7 +83,7 @@ __origSI(() => {
 	if (now - __healthReportAt < 250) return;
 	__healthReportAt = now;
 	try { postMessage({ __agentBrowserWorkerHealth: {
-		at: Date.now(), ticks: __healthTicks, maxTimerLateMs: __healthMaxLate,
+		at: Date.now(), threadId: __threadId, ticks: __healthTicks, maxTimerLateMs: __healthMaxLate,
 		maxTimerLateAt: __healthMaxLateAt, longestTask: __healthLongestTask,
 		intervals: [...__intervalHealth.values()].map(({ lastAt, ...row }) => row),
 		sockets: [...__socketHealth].slice(0, 4).map(({ lastSent, lastReceived, lastMediaReceived, ...row }) => ({ ...row,

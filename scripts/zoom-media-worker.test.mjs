@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
+import { existsSync } from "node:fs";
 import { mediaWorkerBootstrap, readVideoQos, readVideoEncoderStats, readVideoCaptureStats } from "./zoom-media-worker.mjs";
 
-function transport({ failDiagnostics = false, threadCpu = true, url = "wss://example.test/media?type=a" } = {}) {
+function transport({ failDiagnostics = false, threadCpu = true, threadPath, url = "wss://example.test/media?type=a" } = {}) {
 	const packets = [];
 	const diagnostics = [];
-	let now = 0, cpu = 0;
+	let now = 0, cpu = 0, threadReads = 0;
 	const timers = [], timeouts = [];
 	const intervals = new Map(); let timerId = 0;
 	class Socket extends EventTarget {
@@ -29,7 +30,17 @@ function transport({ failDiagnostics = false, threadCpu = true, url = "wss://exa
 		clearTimeout(id) { intervals.delete(id); },
 		performance: { now: () => now },
 		Date: { now: () => 1000 + now },
-		process: threadCpu ? { threadCpuUsage: () => ({ user: cpu * 1000, system: 0 }) } : {},
+		process: {
+			threadCpuUsage: threadCpu ? () => ({ user: cpu * 1000, system: 0 }) : undefined,
+			getBuiltinModule: threadPath === undefined ? undefined : name => {
+				assert.equal(name, "node:fs");
+				return { readlinkSync(path) {
+					assert.equal(path, "/proc/thread-self"); threadReads++;
+					if (threadPath === null) throw Error("procfs unavailable");
+					return threadPath;
+				} };
+			},
+		},
 		Uint8Array, ArrayBuffer, MessageEvent, URL,
 		postMessage(message) {
 			if (failDiagnostics) throw new Error("diagnostics unavailable");
@@ -38,6 +49,7 @@ function transport({ failDiagnostics = false, threadCpu = true, url = "wss://exa
 	});
 	vm.runInContext(mediaWorkerBootstrap, context);
 	return { socket: new context.WebSocket(url), packets, diagnostics,
+		get threadReads() { return threadReads; },
 		flushTimeouts() { for (const callback of timeouts.splice(0)) callback(); },
 		interval(period, workMs = 0) { return context.setInterval(() => { now += workMs; }, period); },
 		fire(id, elapsed) { now += elapsed; intervals.get(id)(); },
@@ -73,6 +85,32 @@ test("worker health distinguishes timer stalls, socket gaps, and buffered sends 
 	assert.equal(reset.maxTimerLateMs, 0);
 	assert.equal(reset.sockets[0].sent, 1);
 	assert.equal(reset.sockets[0].sendGapMs, 0);
+});
+
+test("worker scheduling identity is read once and unavailable IDs remain null", () => {
+	for (const threadPath of [undefined, null, "12/task/0", "12/task/-1", "12/task/1.5", "12/task/314"]) {
+		const probe = transport({ threadPath });
+		probe.advance(260); probe.reset(); probe.advance(260);
+		for (const row of probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth))
+			assert.equal(row.__agentBrowserWorkerHealth.threadId, threadPath === "12/task/314" ? 314 : null);
+		assert.equal(probe.threadReads, threadPath === undefined ? 0 : 1);
+	}
+});
+
+test("a real media worker reports its Linux scheduling thread", { skip: process.platform !== "linux" || typeof Bun === "undefined" }, async () => {
+	const url = URL.createObjectURL(new Blob([mediaWorkerBootstrap], { type: "application/javascript" }));
+	const worker = new Worker(url);
+	let timer;
+	try {
+		const health = await new Promise((resolve, reject) => {
+			timer = setTimeout(() => reject(Error("Worker health timed out")), 5000);
+			worker.onerror = event => { event.preventDefault(); reject(Error("Worker failed")); };
+			worker.onmessage = ({ data }) => { if (data.__agentBrowserWorkerHealth) resolve(data.__agentBrowserWorkerHealth); };
+		});
+		assert.ok(Number.isSafeInteger(health.threadId) && health.threadId > 0);
+		assert.notEqual(health.threadId, process.pid);
+		assert.ok(existsSync(`/proc/self/task/${health.threadId}/schedstat`));
+	} finally { clearTimeout(timer); worker.terminate(); URL.revokeObjectURL(url); }
 });
 
 test("worker task timing separates elapsed time from CPU work and resets after startup", () => {
