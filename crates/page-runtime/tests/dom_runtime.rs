@@ -1926,6 +1926,8 @@ fn advances_timers_animation_frames_and_supports_web_platform_apis() {
     )
     .unwrap();
 
+    // A delayed host must not make callback ordering depend on wall-clock time.
+    std::thread::sleep(Duration::from_millis(60));
     let fired = page
         .advance_timers(Duration::from_millis(50), Duration::from_secs(2))
         .unwrap();
@@ -1934,10 +1936,19 @@ fn advances_timers_animation_frames_and_supports_web_platform_apis() {
     eval(
         &mut page,
         r#"
-        const expected = 't10@10,microtask-after-t10,raf@16,interval-1@20,interval-2@40';
-        if (window.events.join(',') !== expected) {
+        const expected = 't10,microtask-after-t10,raf,interval-1,interval-2';
+        if (window.events.map(event => event.split('@')[0]).join(',') !== expected) {
             throw Error('Unexpected timer trace: ' + window.events.join(','));
         }
+        let previous = 0;
+        for (const [index, due] of [[0, 10], [3, 20], [4, 40]]) {
+            const timestamp = Number(window.events[index].split('@')[1]);
+            if (!Number.isFinite(timestamp) || timestamp < due || timestamp < previous) {
+                throw Error('Invalid callback timestamp: ' + window.events[index]);
+            }
+            previous = timestamp;
+        }
+        if (window.events[2] !== 'raf@16') throw Error('Incorrect animation-frame timestamp');
         if (window.webApiSummary !== 'Alice|s1|Hi|Alice|OK') {
             throw Error('Unexpected webApiSummary: ' + window.webApiSummary);
         }

@@ -1,7 +1,7 @@
 # Agent browser development
 
-- This is a standalone browser repository migrating from TypeScript to Rust,
-  not an automations package. Preserve TypeScript as the behavior reference.
+- This is a standalone Rust browser repository, not an automations package.
+  Preserve the historical TypeScript implementation as the behavior reference.
 - Keep the native engine independent of Chromium, Firefox and remote browsers.
 - The target page runtime is QuickJS embedded in Rust through rquickjs
   (QuickJS-NG). SafeJS remains a reference for existing tests and bug reports.
@@ -11,8 +11,11 @@
 - All prompts belong in Markdown files.
 - Make focused atomic commits for completed new changes. Do not push unless asked.
 - Preserve pre-existing uncommitted work; do not bundle it into unrelated commits.
-- Use the explicit TypeScript native test list in `native-tests.json` and
-  `cargo test --workspace --locked` for Rust. Live website, socket, real TTY/PTY
+- Run `cargo test --workspace --locked` for the current Rust workspace. The
+  TypeScript package, `native-tests.json` and SafeJS tests belong to historical
+  commit `8de14cc`, not this checkout. Inspect them with `git show 8de14cc:<path>`;
+  when testing that version, use its manifest and development instructions.
+  Live website, socket, real TTY/PTY
   and SafeJS probes require their own authorization; an offline test pass is not
   evidence for those acceptance gates.
 - The user has authorized ongoing automated audio/video tests with multiple

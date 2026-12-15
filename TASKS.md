@@ -12,18 +12,8 @@ close it; remove items when their acceptance gates pass.
 
 ## Test and development blockers
 
-- [ ] Fix `suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance`:
-  the fixture directly accesses a localhost child from a 127.0.0.1 parent.
-  Preserve same-origin enforcement; use messaging for cross-origin interaction
-  or a same-origin fixture where direct DOM access is intended.
-- [ ] Investigate the load-sensitive failure in
-  `advances_timers_animation_frames_and_supports_web_platform_apis`. Its isolated
-  rerun passed; establish reliable behavior under the full workspace run.
 - [ ] Resolve the reference browser's “No usable sandbox” startup failure so
   candidate builds can complete independent live Zoom media checks.
-- [ ] Reconcile the absent historical TypeScript package/native test manifest
-  with the development instructions. Preserve the SafeJS behavior reference and
-  upstream bug findings; the historical source is available at `8de14cc`.
 - [ ] Resolve repository-wide formatting drift and existing Clippy warnings
   without bundling unrelated code changes into feature patches.
 
@@ -114,6 +104,3 @@ support in the deployed browser.
   sustained resource use. Recheck retail search, map interaction, slow or denied
   navigation and the loader's early script cutoff; shell rendering alone is
   insufficient.
-- [ ] Run `cargo test --workspace --locked` on the final integrated candidate
-  and close all remaining failures. Keep offline passes separate from live
-  website, socket, TTY/PTY, SafeJS and Zoom acceptance results.

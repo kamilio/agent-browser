@@ -2792,7 +2792,7 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
       <body>
         <div id="screen">
           <button id="parent-btn">Parent control</button>
-          <iframe id="child-frame" src="http://localhost:9999/child?owner=first"></iframe>
+          <iframe id="child-frame" src="http://127.0.0.1:9999/child?owner=first"></iframe>
         </div>
       </body>
     </html>"#;
@@ -2905,7 +2905,7 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
     ).unwrap();
 
     assert!(
-        eval_res.contains(r#"http://localhost:9999"#),
+        eval_res.contains(r#"http://127.0.0.1:9999"#),
         "got: {eval_res}"
     );
     assert!(
