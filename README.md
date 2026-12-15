@@ -142,7 +142,7 @@ use, embed the `agent-browser` crate from this workspace.
 The native engine includes DOM, layout, networking, JavaScript, WebAssembly
 workers, browser automation, and Zoom media transport. The authenticated Zoom
 flow above is live-tested. General web compatibility is still in progress;
-[TASKS.md](TASKS.md) records current acceptance results and outstanding gates.
+[TASKS.md](TASKS.md) tracks pending compatibility work and acceptance gates.
 
 Ordinary HTTPS redirects and reloads work without a prior click. Cross-origin
 iframes expose restricted window objects while protecting their documents.
