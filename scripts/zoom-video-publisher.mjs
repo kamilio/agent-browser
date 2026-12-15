@@ -895,7 +895,8 @@ const breakoutState = {
 			workerHandoffs: ports.snapshot(),
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false,
 			sourceFailed: speechCommands.failed || audioInputStats?.sourceFailed === true,
-			videoReceive: { frames: videoReceiveFrames, errors: videoReceiveErrors, lastFrameAt: lastReceivedFrameAt, ready: videoReceiveReady },
+			videoReceive: { frames: videoReceiveFrames, errors: videoReceiveErrors, lastFrameAt: lastReceivedFrameAt,
+				ready: videoReceiveReady, sources: retainVideoFrame.stats() },
             video: { ...videoStats, qos: videoQos, encoder: videoEncoderStats, capture: videoCaptureStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
 				frameRate: videoStats.activeMs > 0 ? videoStats.intervals * 1000 / videoStats.activeMs : 0 } };
 		try {

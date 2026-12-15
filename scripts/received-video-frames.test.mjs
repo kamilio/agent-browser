@@ -1,9 +1,12 @@
-import { test, expect } from 'bun:test';
+import { test, expect, spyOn } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { receivedVideoFrames, selfVideoFrames } from './received-video-frames.mjs';
 
 test('decoded and self camera snapshots preserve pixels, throttle writes and reject invalid or departed frames', async () => {
-  const dir=await mkdtemp('/tmp/zoom-frames-'); let now=1000, member=true;
+  const dir=await mkdtemp(join(tmpdir(),'zoom-frames-')); let now=1000, tick=1000, member=true;
+  const clock=spyOn(performance,'now').mockImplementation(()=>tick);
   const prefix=dir+'/media', receive=receivedVideoFrames(prefix,()=>member,()=>now);
   const path=prefix+'-video-42.frame';
   const frame={ video_ssrc:42,video_width:4,video_height:2,rendering_x:0,rendering_y:0,
@@ -12,19 +15,40 @@ test('decoded and self camera snapshots preserve pixels, throttle writes and rej
   try {
     expect(receive({...frame,data:new Uint8Array(11)})).toBe(false);
     expect(receive({...frame,rendering_w:5})).toBe(false);
+    expect(receive.stats()).toEqual([]);
     expect(receive(frame)).toBe(true); frame.data.fill(20);
     await wait(async()=> (await readFile(path)).length===60);
     let bytes=await readFile(path); expect(bytes.subarray(48)).toEqual(Buffer.alloc(12,81));
     expect(bytes.readBigUInt64LE(40)).toBe(1000n);
-    expect(receive(frame)).toBe(false); now=1300; member=false;
+    now=tick=1033; expect(receive(frame)).toBe(false);
+    expect(receive.stats()).toEqual([{id:42,frames:2,maxGapMs:33,lastFrameAt:1033}]);
+    now=tick=1600;
+    expect(receive({...frame,rendering_w:5})).toBe(false);
+    expect(receive.stats()[0].lastFrameAt).toBe(1033);
+    expect(receive({...frame,video_ssrc:43})).toBe(true);
+    await wait(async()=> (await readFile(prefix+'-video-43.frame')).length===60);
+    expect(receive.stats()[0].lastFrameAt).toBe(1033);
+    expect(receive(frame)).toBe(true);
+    await wait(async()=> (await readFile(path)).readBigUInt64LE(40)===1600n);
+    expect(receive.stats()[0]).toEqual({id:42,frames:3,maxGapMs:567,lastFrameAt:1600});
+    // Clock correction must not invent a gap or freeze snapshot publication.
+    now=900; tick=1633; expect(receive(frame)).toBe(false);
+    now=1087; tick=1820; expect(receive(frame)).toBe(true);
+    await wait(async()=> (await readFile(path)).readBigUInt64LE(40)===1087n);
+    expect(receive.stats()[0]).toEqual({id:42,frames:5,maxGapMs:567,lastFrameAt:1087});
+    member=false;
     expect(receive(frame)).toBe(false);
+    expect(receive.stats()).toEqual([]);
+    now=1300;
     const self=selfVideoFrames(prefix,99,()=>now), rgba=new Uint8Array(32).fill(211);
     expect(self(rgba,4,2,now)).toBe(true); rgba.fill(0);
     await wait(async()=> (await readFile(prefix+'-video-99.frame')).length===80);
     bytes=await readFile(prefix+'-video-99.frame');
     expect(bytes.subarray(0,4).toString()).toBe('ZVR1');
     expect(bytes.subarray(48)).toEqual(Buffer.alloc(32,211));
-    now=5000; expect(self(rgba,4,2,1300)).toBe(false);
+    now=1100; tick=2100; expect(self(rgba,4,2,now)).toBe(true);
+    await wait(async()=> (await readFile(prefix+'-video-99.frame')).readBigUInt64LE(40)===1100n);
+    now=tick=5000; expect(self(rgba,4,2,1300)).toBe(false);
     expect(self(rgba,4,2,5001)).toBe(false);
-  } finally { await rm(dir,{recursive:true,force:true}); }
+  } finally { clock.mockRestore(); await rm(dir,{recursive:true,force:true}); }
 });
