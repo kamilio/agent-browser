@@ -213,6 +213,24 @@ check transcribes saved receiver recordings locally in both directions while
 toggling the camera; it does not require an external speech API credential.
 Generic page Web Audio decoding remains a separate compatibility task.
 
+Native Zoom media passed a 30-minute, three-participant endurance run with 66
+bidirectional audio/video cycles, zero audible underruns and zero capture
+overruns. Maximum outgoing and incoming frame gaps were 66 ms and 225 ms against
+unchanged 100 ms and 500 ms limits. All eight microphone/camera/incoming-video
+combinations were verified before and after the run. During the soak, native
+browser RSS stayed at 54.0–54.3 MiB and the media publisher ranged from 293–333 MiB;
+each test receiver retained at most 3.84 MB of PCM. These measurements exclude
+the recorder, avatar renderer and reference Chromium processes. Remote departure,
+browser/publisher exit and media-namespace cleanup were verified afterward.
+Shorter simultaneous-source runs also exposed intermittent 50–60 ms mixed-audio
+gaps; final notetaker acceptance remains open in [TASKS.md](TASKS.md).
+
+The live decoder-replacement check compares retained decoded samples with durable
+PCM byte-for-byte, verifies the other participant keeps recording, and exercises
+drain/ACK retries and final partial tails. A replacement preserves the source's
+channel and sequence. Undecoded packets can be lost during a worker failure;
+the caller receives a warning and Automations leaves that capture incomplete.
+
 To check codec initialization with already cached Zoom assets, including roster
 updates arriving before WASM finishes loading:
 

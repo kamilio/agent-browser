@@ -14,16 +14,14 @@ close it; remove items when their acceptance gates pass.
 
 Live testing is authorized in `https://quora.zoom.us/j/7982110526`.
 
-- [ ] Live-test decoder replacement without duplicates or dropped samples.
-  Retain the passing simultaneous-source checks: durable writes, drain/ACK retries
-  while audio arrives, source isolation and each participant's final partial tail.
-- [ ] Measure active-call memory for microphone, camera and gallery combinations
-  before and after the endurance run; the first eight-state sweep passes, but
-  idle codec-startup measurements and a single sweep do not bound growth.
 - [ ] Close the notetaker acceptance gate on the final candidate: admission,
   presence, roster/chat, capture/transcription, playback, microphone/avatar,
   receiver-verified departure and process/resource cleanup. Retain fresh
   Zoom/Okta login and refresh checks when authentication code changes.
+  Investigate the mixed-audio gap: repeated three-participant runs measured
+  50–60 ms gaps in the mixed capture. In one failed run, both independently
+  decoded participant streams were continuous and capture overruns were zero.
+  The 30-minute endurance run passes; keep the simultaneous-source gate intact.
 
 ## Browser compatibility
 
