@@ -40,7 +40,7 @@
         }
         const bad = frame => { throw new (frame ? messageErrors(frame).DOMException : DOMException)('The value cannot be cloned', 'DataCloneError'); };
         const read = record => record !== null && typeof record === 'object' ? record.value : record;
-        return function cloneForMessage(input, transfer, ports, sender = null, owned, errorFrame = null) {
+        return function cloneForMessage(input, transfer, ports, sender, owned, errorFrame) {
             if (transfer === undefined && (input === null || typeof input !== 'object' && typeof input !== 'function' && typeof input !== 'symbol')) return input;
             if (transfer === undefined && typeof input === 'object' && input !== globalThis &&
                 !streamKind(input) && !isVideoFrame(input) && !host.imageDataView(input) && !isBitmap(input) && !isOffscreen(input) && !isBlob(input) && !portHas(input)) {
