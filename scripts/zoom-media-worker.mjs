@@ -138,7 +138,9 @@ globalThis.WebSocket = class extends __NativeWS {
 				}
 				row.lastMediaReceived = now;
 			}
-			const head = u8 ? Array.from(u8.subarray(0, 64)).map(b => b.toString(16).padStart(2, "0")).join("") : ("type=" + typeof ev.data + " ctor=" + (ev.data?.constructor?.name) + " str=" + (typeof ev.data === "string" ? ev.data.slice(0, 60) : ""));
+			// Control recognition needs at most eight bytes; avoid formatting the
+			// media payload on every packet merely to report a four-byte kind.
+			const head = u8 ? Array.from(u8.subarray(0, 8)).map(b => b.toString(16).padStart(2, "0")).join("") : "type=" + typeof ev.data;
 			if (__wsRecvCount <= 25 || __wsRecvCount % 50 === 0) {
 				postMessage({ status: 35, data: "WS_RECV#" + __wsRecvCount + " len=" + len + " kind=" + head.slice(0, 8) });
 			}
@@ -188,9 +190,9 @@ globalThis.WebSocket = class extends __NativeWS {
 			row.bufferedBytes = Math.max(row.bufferedBytes, Number(this.bufferedAmount) || 0);
 			__wsSentCount++;
 			const len = data?.byteLength ?? data?.length ?? 0;
-			const u8 = data instanceof ArrayBuffer ? new Uint8Array(data) : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null);
-			const head = u8 ? Array.from(u8.subarray(0, 64)).map(b => b.toString(16).padStart(2, "0")).join("") : "";
 			if (__wsSentCount <= 25 || __wsSentCount % 250 === 0 || (String(this.url).includes("type=a") && len > 92 && __wsSentCount % 20 === 0)) {
+				const u8 = data instanceof ArrayBuffer ? new Uint8Array(data) : (ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : null);
+				const head = u8 ? Array.from(u8.subarray(0, 4)).map(b => b.toString(16).padStart(2, "0")).join("") : "";
 				postMessage({ status: 35, data: "WS_SEND#" + __wsSentCount + " len=" + len + " kind=" + head.slice(0, 8) });
 			}
 		} catch {}

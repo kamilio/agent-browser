@@ -3,7 +3,7 @@ import test from "node:test";
 import vm from "node:vm";
 import { mediaWorkerBootstrap, readVideoQos, readVideoEncoderStats, readVideoCaptureStats } from "./zoom-media-worker.mjs";
 
-function transport({ failDiagnostics = false, threadCpu = true } = {}) {
+function transport({ failDiagnostics = false, threadCpu = true, url = "wss://example.test/media?type=a" } = {}) {
 	const packets = [];
 	const diagnostics = [];
 	let now = 0, cpu = 0;
@@ -37,7 +37,8 @@ function transport({ failDiagnostics = false, threadCpu = true } = {}) {
 		},
 	});
 	vm.runInContext(mediaWorkerBootstrap, context);
-	return { socket: new context.WebSocket("wss://example.test/media?type=a"), packets, diagnostics,
+	return { socket: new context.WebSocket(url), packets, diagnostics,
+		flushTimeouts() { for (const callback of timeouts.splice(0)) callback(); },
 		interval(period, workMs = 0) { return context.setInterval(() => { now += workMs; }, period); },
 		fire(id, elapsed) { now += elapsed; intervals.get(id)(); },
 		clearInterval(id) { context.clearInterval(id); },
@@ -131,6 +132,21 @@ test("a diagnostics failure does not prevent sending media", () => {
 	const { socket, packets } = transport({ failDiagnostics: true });
 	for (let i = 0; i < 30; i++) socket.send(new Uint8Array(120));
 	assert.equal(packets.length, 30);
+});
+
+test("video control recognition checks the full prefix without changing received payloads", () => {
+	for (const prefix of ["66000001", "88000000", "1000000001000000", "1000000000000000"]) {
+		const probe = transport({ url: "wss://example.test/media?type=v" });
+		const payload = new Uint8Array([...Buffer.from(prefix, "hex"), ...new Uint8Array(128).fill(173)]);
+		const received = [];
+		probe.socket.addEventListener("message", event => received.push(event.data));
+		probe.socket.dispatchEvent(new MessageEvent("message", { data: payload }));
+		probe.flushTimeouts();
+		assert.equal(received[0], payload);
+		assert.equal(received.length, prefix === "1000000000000000" ? 1 : 6);
+		assert.ok(probe.diagnostics.some(row => row.data?.startsWith("WS_RECV#1 ") && row.data.endsWith("kind=" + prefix.slice(0, 8))));
+		assert.ok(probe.diagnostics.every(row => !row.data?.includes("adad")));
+	}
 });
 
 test("a closed media socket is not sent new packets", () => {
