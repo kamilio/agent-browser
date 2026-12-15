@@ -164,10 +164,10 @@ impl HttpResponse {
                 }
                 Err(err) => {
                     let valid_up_to = err.valid_up_to();
-                    if valid_up_to > 0 {
-                        if let Ok(valid) = std::str::from_utf8(&rest[..valid_up_to]) {
-                            out.push_str(valid);
-                        }
+                    if valid_up_to > 0
+                        && let Ok(valid) = std::str::from_utf8(&rest[..valid_up_to])
+                    {
+                        out.push_str(valid);
                     }
                     let bad_byte = rest[valid_up_to];
                     out.push(decode_windows_1252_byte(bad_byte));

@@ -110,13 +110,13 @@ pub fn validate_wasm_module(
                     if ipos + mlen > section_end {
                         break;
                     }
-                    if let Ok(mod_name) = std::str::from_utf8(&bytes[ipos..ipos + mlen]) {
-                        if mod_name == "agent_browser_meter_v1" {
-                            return Err(MediaError::InvalidWasmBinary(
-                                "Reserved import module agent_browser_meter_v1 is not allowed"
-                                    .to_owned(),
-                            ));
-                        }
+                    if let Ok(mod_name) = std::str::from_utf8(&bytes[ipos..ipos + mlen])
+                        && mod_name == "agent_browser_meter_v1"
+                    {
+                        return Err(MediaError::InvalidWasmBinary(
+                            "Reserved import module agent_browser_meter_v1 is not allowed"
+                                .to_owned(),
+                        ));
                     }
                     ipos += mlen;
                     let Ok(field_len) = read_leb128_u32(bytes, &mut ipos) else {

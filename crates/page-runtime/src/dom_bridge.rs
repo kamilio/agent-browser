@@ -1,17 +1,17 @@
 //! QuickJS <-> Rust DOM, Network/CSP/Cookies, ES6 Module Loader, and Event Loop bridge.
 
-#[path = "fetch_upload.rs"]
-mod fetch_upload;
 #[path = "document_stream.rs"]
 mod document_stream;
+#[path = "fetch_upload.rs"]
+mod fetch_upload;
 #[path = "inserted_scripts.rs"]
 mod inserted_scripts;
 pub(crate) use inserted_scripts::PreparedKind;
 
 use agent_browser_dom::{
     DocumentEvents, DocumentQueries, DocumentTree, DomError, EventPhase, EventTargetId,
-    ListenerOptions, NodeId, insert_adjacent_html, parse_html_document,
-    set_inner_html, set_outer_html,
+    ListenerOptions, NodeId, insert_adjacent_html, parse_html_document, set_inner_html,
+    set_outer_html,
 };
 use agent_browser_layout::{LayoutTree, extract_visible_text_from_node};
 use agent_browser_media::{
@@ -38,10 +38,15 @@ struct FrameTimerScope {
 impl FrameTimerScope {
     fn connected(&self, tree: &DocumentTree) -> bool {
         let revision = tree.revision();
-        if let Some((previous, active)) = self.checked.get() && previous == revision {
+        if let Some((previous, active)) = self.checked.get()
+            && previous == revision
+        {
             return active;
         }
-        let active = self.containers.iter().all(|&(owner, element)| tree.contains(owner, element));
+        let active = self
+            .containers
+            .iter()
+            .all(|&(owner, element)| tree.contains(owner, element));
         self.checked.set(Some((revision, active)));
         active
     }
@@ -310,7 +315,6 @@ pub struct DomState {
 }
 
 impl DomState {
-
     fn module_fetch_error(&self, ctx: &Ctx<'_>, message: &str) -> JsError {
         self.module_fetch_failed.set(true);
         Exception::throw_type(ctx, message)
@@ -712,12 +716,14 @@ impl DomState {
                     .rev()
                     .find(|(_, t)| !t.is_raf && self.timer_index.contains_key(&t.id))
                     .or_else(|| {
-                        self.timer_queue.iter().rev().find(|(_, t)| self.timer_index.contains_key(&t.id))
+                        self.timer_queue
+                            .iter()
+                            .rev()
+                            .find(|(_, t)| self.timer_index.contains_key(&t.id))
                     })
+                    && let Some(removed) = self.timer_queue.remove(&far_key)
                 {
-                    if let Some(removed) = self.timer_queue.remove(&far_key) {
-                        self.timer_index.remove(&removed.id);
-                    }
+                    self.timer_index.remove(&removed.id);
                 }
             } else {
                 return Err(DomError::ResourceLimit(
@@ -1204,7 +1210,8 @@ impl Loader for PageModuleLoader {
                 return Err(Exception::throw_message(ctx, "Document is closed"));
             }
             if name.starts_with("blob:") {
-                let slot = unsafe { rquickjs::qjs::JS_GetModuleRequestDataSlot(ctx.as_raw().as_ptr()) };
+                let slot =
+                    unsafe { rquickjs::qjs::JS_GetModuleRequestDataSlot(ctx.as_raw().as_ptr()) };
                 if slot.is_null() {
                     dom.blob_module_source(name, self.source_bytes_limit)
                         .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
@@ -1217,10 +1224,9 @@ impl Loader for PageModuleLoader {
                         )
                     };
                     if data.is_undefined() {
-                        return Err(dom.module_fetch_error(
-                            ctx,
-                            "Revoked or unknown Blob module URL",
-                        ));
+                        return Err(
+                            dom.module_fetch_error(ctx, "Revoked or unknown Blob module URL")
+                        );
                     }
                     let snapshot = rquickjs::Class::<ImportBlob>::from_value(&data)?;
                     snapshot
@@ -1230,8 +1236,14 @@ impl Loader for PageModuleLoader {
                         .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
                 }
             } else if name.starts_with("data:") {
-                crate::data_script_source(name, true, self.source_bytes_limit, None, encoding_rs::UTF_8)
-                    .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
+                crate::data_script_source(
+                    name,
+                    true,
+                    self.source_bytes_limit,
+                    None,
+                    encoding_rs::UTF_8,
+                )
+                .map_err(|e| dom.module_fetch_error(ctx, &e.to_string()))?
             } else {
                 let timeout = dom
                     .live_load_deadline
@@ -1253,10 +1265,9 @@ impl Loader for PageModuleLoader {
             }
         };
         if source.len() > self.source_bytes_limit {
-            return Err(state_rc.borrow().module_fetch_error(
-                ctx,
-                "Module exceeds the source byte limit",
-            ));
+            return Err(state_rc
+                .borrow()
+                .module_fetch_error(ctx, "Module exceeds the source byte limit"));
         }
         // Only the literal import keyword can access module metadata.
         let uses_import = source.contains("import");
@@ -1551,7 +1562,9 @@ fn request_body_bytes(body: Option<rquickjs::Value<'_>>) -> JsResult<Option<Vec<
     }
     let bytes = rquickjs::TypedArray::<u8>::from_value(body)?;
     // Copy the private Uint8Array snapshot before any JS can run again.
-    Ok(Some(unsafe { bytes.as_bytes() }.unwrap_or_default().to_vec()))
+    Ok(Some(
+        unsafe { bytes.as_bytes() }.unwrap_or_default().to_vec(),
+    ))
 }
 
 fn clone_view_length<'js>(ctx: Ctx<'js>, view: Object<'js>) -> JsResult<rquickjs::Value<'js>> {
@@ -1949,33 +1962,46 @@ pub fn install_dom_bindings<'js>(
     document_stream::install(ctx, &host, state.clone(), source_limit)?;
     crate::software_authenticator::install(ctx, &host, state.clone())?;
     let error_state = state.clone();
-    host.set("errorDetails", Function::new(ctx.clone(), move |ctx: Ctx<'js>, error: rquickjs::Value<'js>, caller: bool| {
-        use rquickjs::qjs;
-        let dom = error_state.borrow();
-        let (file, line, column) = match dom.error_location(&ctx, error.as_raw())? {
-            Some(location) => location.0,
-            None if caller => dom.binding_location(&ctx)?,
-            None => Default::default(),
-        };
-        let mut message = rquickjs::Value::new_undefined(ctx.clone());
-        // Native Error instances cannot be proxies. Read only their own data
-        // property, without invoking accessors or converting its value.
-        if unsafe { qjs::JS_IsError(error.as_raw()) } {
-            let raw = ctx.as_raw().as_ptr();
-            let mut desc = std::mem::MaybeUninit::uninit();
-            match unsafe { qjs::JS_GetOwnProperty(raw, desc.as_mut_ptr(), error.as_raw(), qjs::JS_ATOM_message as _) } {
-                -1 => return Err(JsError::Exception),
-                1 => unsafe {
-                    let desc = desc.assume_init();
-                    qjs::JS_FreeValue(raw, desc.getter);
-                    qjs::JS_FreeValue(raw, desc.setter);
-                    message = rquickjs::Value::from_raw(ctx.clone(), desc.value);
-                },
-                _ => {}
-            }
-        }
-        Ok::<_, JsError>(rquickjs::convert::List((file, line, column, message)))
-    })?)?;
+    host.set(
+        "errorDetails",
+        Function::new(
+            ctx.clone(),
+            move |ctx: Ctx<'js>, error: rquickjs::Value<'js>, caller: bool| {
+                use rquickjs::qjs;
+                let dom = error_state.borrow();
+                let (file, line, column) = match dom.error_location(&ctx, error.as_raw())? {
+                    Some(location) => location.0,
+                    None if caller => dom.binding_location(&ctx)?,
+                    None => Default::default(),
+                };
+                let mut message = rquickjs::Value::new_undefined(ctx.clone());
+                // Native Error instances cannot be proxies. Read only their own data
+                // property, without invoking accessors or converting its value.
+                if unsafe { qjs::JS_IsError(error.as_raw()) } {
+                    let raw = ctx.as_raw().as_ptr();
+                    let mut desc = std::mem::MaybeUninit::uninit();
+                    match unsafe {
+                        qjs::JS_GetOwnProperty(
+                            raw,
+                            desc.as_mut_ptr(),
+                            error.as_raw(),
+                            qjs::JS_ATOM_message as _,
+                        )
+                    } {
+                        -1 => return Err(JsError::Exception),
+                        1 => unsafe {
+                            let desc = desc.assume_init();
+                            qjs::JS_FreeValue(raw, desc.getter);
+                            qjs::JS_FreeValue(raw, desc.setter);
+                            message = rquickjs::Value::from_raw(ctx.clone(), desc.value);
+                        },
+                        _ => {}
+                    }
+                }
+                Ok::<_, JsError>(rquickjs::convert::List((file, line, column, message)))
+            },
+        )?,
+    )?;
 
     host.set(
         "parseXhrMime",
@@ -1994,10 +2020,15 @@ pub fn install_dom_bindings<'js>(
                 // No calls into JS while borrowing the response bytes.
                 let bytes = unsafe { view.as_bytes() }.unwrap_or_default();
                 if let Some(label) = label {
-                    encoding_rs::Encoding::for_label(label.as_bytes()).unwrap_or(encoding_rs::UTF_8)
-                        .decode(bytes).0.into_owned()
+                    encoding_rs::Encoding::for_label(label.as_bytes())
+                        .unwrap_or(encoding_rs::UTF_8)
+                        .decode(bytes)
+                        .0
+                        .into_owned()
                 } else {
-                    agent_browser_dom::decode_document(bytes, None, false, None).0.into_owned()
+                    agent_browser_dom::decode_document(bytes, None, false, None)
+                        .0
+                        .into_owned()
                 }
             },
         )?,
@@ -2189,7 +2220,9 @@ pub fn install_dom_bindings<'js>(
                     let dom = st.borrow();
                     let url = dom.tree.url().map_err(|e| throw_dom_err(&ctx, e))?;
                     match field.as_str() {
-                        "baseURI" => dom.document_base().map(|base| base.into_owned())
+                        "baseURI" => dom
+                            .document_base()
+                            .map(|base| base.into_owned())
                             .map_err(|e| throw_dom_err(&ctx, e)),
                         "url" => Ok(url.to_owned()),
                         "origin" => Ok(dom.tree.document_origin()),
@@ -2529,10 +2562,10 @@ pub fn install_dom_bindings<'js>(
                             let node = cursor.advance(&st.borrow().tree, op == "next", mask);
                             let Some(node) = node else { return Ok(0) };
                             // Never hold a tree borrow across a page callback: it may remove this node.
-                            if let Some(ref filter) = filter.0 {
-                                if !filter.call::<_, bool>((node.0,))? {
-                                    continue;
-                                }
+                            if let Some(ref filter) = filter.0
+                                && !filter.call::<_, bool>((node.0,))?
+                            {
+                                continue;
                             }
                             cursor.accept();
                             return Ok(node.0);
@@ -2621,64 +2654,107 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set(
             "checkJavascriptNavigation",
-            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, url: String, current: rquickjs::function::Opt<bool>| {
-                let mut dom = st.borrow_mut();
-                let element = NodeId(id);
-                let doc = dom.tree.node_document(element);
-                let mut execute_here = current.0 == Some(true) && doc == dom.tree.root();
-                if execute_here && element != doc {
-                    let node = dom.tree.get(element).map_err(|e| throw_dom_err(&ctx, e))?;
-                    if !node.is_html_element() || !matches!(node.tag_name.as_str(), "a" | "area") ||
-                        (node.tag_name == "area" && !dom.tree.is_connected(element)) {
-                        return Ok(false);
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>,
+                      id: u64,
+                      url: String,
+                      current: rquickjs::function::Opt<bool>| {
+                    let mut dom = st.borrow_mut();
+                    let element = NodeId(id);
+                    let doc = dom.tree.node_document(element);
+                    let mut execute_here = current.0 == Some(true) && doc == dom.tree.root();
+                    if execute_here && element != doc {
+                        let node = dom.tree.get(element).map_err(|e| throw_dom_err(&ctx, e))?;
+                        if !node.is_html_element()
+                            || !matches!(node.tag_name.as_str(), "a" | "area")
+                            || (node.tag_name == "area" && !dom.tree.is_connected(element))
+                        {
+                            return Ok(false);
+                        }
+                        let target = node
+                            .attribute_index_ns(None, "target")
+                            .map(|i| node.attributes[i].1.as_str())
+                            .or_else(|| dom.tree.first_base_attribute_in(doc, "target"))
+                            .unwrap_or("");
+                        execute_here = target.is_empty()
+                            || ["_self", "_parent", "_top"]
+                                .iter()
+                                .any(|t| target.eq_ignore_ascii_case(t));
                     }
-                    let target = node.attribute_index_ns(None, "target").map(|i| node.attributes[i].1.as_str())
-                        .or_else(|| dom.tree.first_base_attribute_in(doc, "target")).unwrap_or("");
-                    execute_here = target.is_empty() || ["_self", "_parent", "_top"].iter().any(|t| target.eq_ignore_ascii_case(t));
-                }
-                let Some(policy) = dom.script_policy(doc) else {
-                    return Ok(true);
-                };
-                let mut violations = Vec::new();
-                let allowed = policy
-                    .check_javascript_url(&url, |p, sample| violations.push((p.clone(), sample)));
-                if !allowed {
-                    let (file, line, column) = dom.binding_location(&ctx)?;
-                    dom.queue_inline_violations(
-                        doc,
-                        element,
-                        &url,
-                        violations,
-                        (line.max(0) as usize, column.max(0) as usize),
-                        ViolationSource::Navigation(strip_csp_url(&file, true)),
-                    )
-                    .map_err(|e| throw_dom_err(&ctx, e))?;
-                }
-                if allowed && execute_here {
-                    // Check, decode and execute the same serialized URL. A frame or
-                    // popup must never fall back to execution in this window.
-                    let Ok(parsed) = ada_url::Url::parse(&url, None) else { return Ok(false); };
-                    if parsed.protocol() != "javascript:" || parsed.href() != url { return Ok(false); }
-                    if dom.javascript_navigations.len() >= dom.max_timers ||
-                        dom.javascript_navigations.values().map(|n| n.url.len()).sum::<usize>()
-                            .saturating_add(url.len()) > source_limit {
-                        return Err(throw_dom_err(&ctx, DomError::ResourceLimit("Pending JavaScript navigation limit exceeded".into())));
+                    let Some(policy) = dom.script_policy(doc) else {
+                        return Ok(true);
+                    };
+                    let mut violations = Vec::new();
+                    let allowed = policy.check_javascript_url(&url, |p, sample| {
+                        violations.push((p.clone(), sample))
+                    });
+                    if !allowed {
+                        let (file, line, column) = dom.binding_location(&ctx)?;
+                        dom.queue_inline_violations(
+                            doc,
+                            element,
+                            &url,
+                            violations,
+                            (line.max(0) as usize, column.max(0) as usize),
+                            ViolationSource::Navigation(strip_csp_url(&file, true)),
+                        )
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
                     }
-                    let location = dom.binding_location(&ctx)?;
-                    let key = dom.enqueue_task(0, None, false);
-                    dom.javascript_navigations.insert(key.1, JavascriptNavigation { url, element, location });
-                }
-                Ok::<_, JsError>(allowed)
-            })?,
+                    if allowed && execute_here {
+                        // Check, decode and execute the same serialized URL. A frame or
+                        // popup must never fall back to execution in this window.
+                        let Ok(parsed) = ada_url::Url::parse(&url, None) else {
+                            return Ok(false);
+                        };
+                        if parsed.protocol() != "javascript:" || parsed.href() != url {
+                            return Ok(false);
+                        }
+                        if dom.javascript_navigations.len() >= dom.max_timers
+                            || dom
+                                .javascript_navigations
+                                .values()
+                                .map(|n| n.url.len())
+                                .sum::<usize>()
+                                .saturating_add(url.len())
+                                > source_limit
+                        {
+                            return Err(throw_dom_err(
+                                &ctx,
+                                DomError::ResourceLimit(
+                                    "Pending JavaScript navigation limit exceeded".into(),
+                                ),
+                            ));
+                        }
+                        let location = dom.binding_location(&ctx)?;
+                        let key = dom.enqueue_task(0, None, false);
+                        dom.javascript_navigations.insert(
+                            key.1,
+                            JavascriptNavigation {
+                                url,
+                                element,
+                                location,
+                            },
+                        );
+                    }
+                    Ok::<_, JsError>(allowed)
+                },
+            )?,
         )?;
     }
     {
         let st = state.clone();
-        host.set("canReuseMainFrame", Function::new(ctx.clone(), move |id: u64| {
-            let dom = st.borrow();
-            let id = NodeId(id);
-            dom.tree.get(id).is_ok_and(|node| !node.has_attribute("sandbox")) && dom.tree.is_connected(id)
-        })?)?;
+        host.set(
+            "canReuseMainFrame",
+            Function::new(ctx.clone(), move |id: u64| {
+                let dom = st.borrow();
+                let id = NodeId(id);
+                dom.tree
+                    .get(id)
+                    .is_ok_and(|node| !node.has_attribute("sandbox"))
+                    && dom.tree.is_connected(id)
+            })?,
+        )?;
     }
     {
         let st = state.clone();
@@ -2730,24 +2806,27 @@ pub fn install_dom_bindings<'js>(
     }
 
     // 5. Tree mutation
-    for op in ["append", "insertBefore", "removeChild", "removeSelf", "replaceChild"] {
+    for op in [
+        "append",
+        "insertBefore",
+        "removeChild",
+        "removeSelf",
+        "replaceChild",
+    ] {
         let st = state.clone();
         host.set(
             op,
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>,
-                      parent: i64,
-                      child: i64,
-                      ref_node: i64|
-                      -> JsResult<_> {
+                move |ctx: Ctx<'_>, parent: i64, child: i64, ref_node: i64| -> JsResult<_> {
                     let mut dom = st.borrow_mut();
                     let pid = NodeId(parent as u64);
                     let cid = NodeId(child as u64);
                     // Fragment insertion empties the fragment. Collect the post-insertion
                     // work before moving it; run it only after the mutation succeeds.
-                    let (scripts, frames) = child_mutation_work(&dom, pid, cid, op == "removeChild")
-                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                    let (scripts, frames) =
+                        child_mutation_work(&dom, pid, cid, op == "removeChild")
+                            .map_err(|e| throw_dom_err(&ctx, e))?;
                     match op {
                         "append" => dom.tree.append(pid, cid),
                         "insertBefore" => {
@@ -2782,7 +2861,8 @@ pub fn install_dom_bindings<'js>(
                         _ => unreachable!(),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok((!scripts.is_empty() || !frames.is_empty()).then_some(rquickjs::convert::List((scripts, frames))))
+                    Ok((!scripts.is_empty() || !frames.is_empty())
+                        .then_some(rquickjs::convert::List((scripts, frames))))
                 },
             )?,
         )?;
@@ -2810,7 +2890,11 @@ pub fn install_dom_bindings<'js>(
                     None => Default::default(),
                 };
                 let mut detached = Vec::new();
-                for &old in dom.tree.children_of(parent).map_err(|e| throw_dom_err(&ctx, e))? {
+                for &old in dom
+                    .tree
+                    .children_of(parent)
+                    .map_err(|e| throw_dom_err(&ctx, e))?
+                {
                     let (_, old_frames) = child_mutation_work(&dom, parent, old, true)
                         .map_err(|e| throw_dom_err(&ctx, e))?;
                     detached.extend(old_frames);
@@ -2871,7 +2955,9 @@ pub fn install_dom_bindings<'js>(
                         }
                         let doc = dom.tree.node_document(id);
                         let allowed = code.len() <= source_limit
-                            && dom.check_inline_script(doc, id, fetch_options.1.as_deref(), &code).map_err(|e| throw_dom_err(&ctx,e))?;
+                            && dom
+                                .check_inline_script(doc, id, fetch_options.1.as_deref(), &code)
+                                .map_err(|e| throw_dom_err(&ctx, e))?;
                         dom.unstarted_scripts.remove(&id);
                         if !allowed {
                             continue;
@@ -2941,14 +3027,16 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set(
             "getAttr",
-            Function::new(
-                ctx.clone(),
-                move |ctx: Ctx<'js>, id: i64, name: String| {
-                    let dom = st.borrow();
-                    let node = dom.tree.get(NodeId(id as u64)).map_err(|e| throw_dom_err(&ctx, e))?;
-                    node.attribute_index(&name).map(|i| js_attribute(&ctx, &dom.tree, node, i)).transpose()
-                },
-            )?,
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: i64, name: String| {
+                let dom = st.borrow();
+                let node = dom
+                    .tree
+                    .get(NodeId(id as u64))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                node.attribute_index(&name)
+                    .map(|i| js_attribute(&ctx, &dom.tree, node, i))
+                    .transpose()
+            })?,
         )?;
     }
 
@@ -3147,10 +3235,14 @@ pub fn install_dom_bindings<'js>(
                         "attach" => dom
                             .tree
                             .set_attribute_node(id, ns, &name, &string_units(&ctx, &value)?)
-                            .map(|_| has_policy.then(|| rquickjs::Value::new_bool(ctx.clone(), true)))
+                            .map(|_| {
+                                has_policy.then(|| rquickjs::Value::new_bool(ctx.clone(), true))
+                            })
                             .map_err(|e| throw_dom_err(&ctx, e)),
                         "set" => set_js_attribute(&ctx, &mut dom.tree, id, ns, &name, value, true)
-                            .map(|()| has_policy.then(|| rquickjs::Value::new_bool(ctx.clone(), true))),
+                            .map(|()| {
+                                has_policy.then(|| rquickjs::Value::new_bool(ctx.clone(), true))
+                            }),
                         "remove" => dom
                             .tree
                             .remove_attribute_ns(id, ns, &name)
@@ -3220,8 +3312,13 @@ pub fn install_dom_bindings<'js>(
             "scriptAsync",
             Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64| {
                 let dom = st.borrow();
-                let node = dom.tree.get(NodeId(id)).map_err(|e| throw_dom_err(&ctx, e))?;
-                Ok::<_, JsError>(node.force_async || node.attribute_index_ns(None, "async").is_some())
+                let node = dom
+                    .tree
+                    .get(NodeId(id))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok::<_, JsError>(
+                    node.force_async || node.attribute_index_ns(None, "async").is_some(),
+                )
             })?,
         )?;
         let st = state.clone();
@@ -3509,7 +3606,8 @@ pub fn install_dom_bindings<'js>(
                                 && el.namespace_uri.as_deref() == Some(HTML_NAMESPACE))
                         })
                         .map_or(dom.tree.root(), |el| el.id);
-                    let (fragment, scripts) = parse_range_fragment(&mut dom.tree, &markup, context)?;
+                    let (fragment, scripts) =
+                        parse_range_fragment(&mut dom.tree, &markup, context)?;
                     dom.unstarted_scripts.extend(scripts);
                     Ok(fragment)
                 };
@@ -3722,10 +3820,12 @@ pub fn install_dom_bindings<'js>(
                     let old_elements = match op.as_str() {
                         "setInnerHTML" | "setText" | "setOuterHTML" => {
                             let node = dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
-                            (op == "setOuterHTML" && node.tag_name == "iframe") ||
-                                match node.children.as_slice() {
+                            (op == "setOuterHTML" && node.tag_name == "iframe")
+                                || match node.children.as_slice() {
                                     [] => false,
-                                    [only] => dom.tree.get(*only).is_ok_and(|n| n.kind == agent_browser_dom::NodeKind::Element),
+                                    [only] => dom.tree.get(*only).is_ok_and(|n| {
+                                        n.kind == agent_browser_dom::NodeKind::Element
+                                    }),
                                     _ => true,
                                 }
                         }
@@ -3747,7 +3847,8 @@ pub fn install_dom_bindings<'js>(
                                     .set_data_utf16(child, units)
                                     .map_err(|e| throw_dom_err(&ctx, e))?;
                             }
-                            return Ok(u8::from(dom.unstarted_scripts.contains(&nid)) | (u8::from(old_elements) << 1));
+                            return Ok(u8::from(dom.unstarted_scripts.contains(&nid))
+                                | (u8::from(old_elements) << 1));
                         }
                         Err(err) => return Err(err),
                     };
@@ -3761,7 +3862,10 @@ pub fn install_dom_bindings<'js>(
                         _ => return Err(Exception::throw_type(&ctx, "Unknown setContent op")),
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
-                    Ok(u8::from(op == "setText" && dom.unstarted_scripts.contains(&nid)) | (u8::from(old_elements) << 1))
+                    Ok(
+                        u8::from(op == "setText" && dom.unstarted_scripts.contains(&nid))
+                            | (u8::from(old_elements) << 1),
+                    )
                 },
             )?,
         )?;
@@ -4095,7 +4199,10 @@ pub fn install_dom_bindings<'js>(
                             .tree
                             .control_selected(nid)
                             .map_err(|e| throw_dom_err(&ctx, e)),
-                        "radioMissing" => dom.tree.radio_value_missing(nid).map_err(|e| throw_dom_err(&ctx, e)),
+                        "radioMissing" => dom
+                            .tree
+                            .radio_value_missing(nid)
+                            .map_err(|e| throw_dom_err(&ctx, e)),
                         "willValidate" => Ok(dom.tree.will_validate(nid)),
                         "disabled" => {
                             dom.tree.get(nid).map_err(|e| throw_dom_err(&ctx, e))?;
@@ -4389,24 +4496,38 @@ pub fn install_dom_bindings<'js>(
         let st = state.clone();
         host.set(
             "scheduleMessageTask",
-            Function::new(ctx.clone(), move || st.borrow_mut().enqueue_task(0, None, false).1 as i64)?,
+            Function::new(ctx.clone(), move || {
+                st.borrow_mut().enqueue_task(0, None, false).1 as i64
+            })?,
         )?;
     }
 
     {
         let st = state.clone();
-        host.set("takeScriptViolation", Function::new(ctx.clone(), move |id: u64| {
-            st.borrow_mut().script_violations.remove(&id).map(|v| {
-                let (file, directive) = match v.source {
-                    ViolationSource::ScriptElement => (None, "script-src-elem"),
-                    ViolationSource::Navigation(file) => (Some(file), "script-src-elem"),
-                    ViolationSource::Handler(file) => (Some(file), "script-src-attr"),
-                    ViolationSource::Eval(file) => (Some(file), "script-src"),
-                };
-                rquickjs::convert::List((v.doc.0, v.element.0, v.url, v.policy.to_string(),
-                    v.sample, v.position.0, v.position.1, file, directive))
-            })
-        })?)?;
+        host.set(
+            "takeScriptViolation",
+            Function::new(ctx.clone(), move |id: u64| {
+                st.borrow_mut().script_violations.remove(&id).map(|v| {
+                    let (file, directive) = match v.source {
+                        ViolationSource::ScriptElement => (None, "script-src-elem"),
+                        ViolationSource::Navigation(file) => (Some(file), "script-src-elem"),
+                        ViolationSource::Handler(file) => (Some(file), "script-src-attr"),
+                        ViolationSource::Eval(file) => (Some(file), "script-src"),
+                    };
+                    rquickjs::convert::List((
+                        v.doc.0,
+                        v.element.0,
+                        v.url,
+                        v.policy.to_string(),
+                        v.sample,
+                        v.position.0,
+                        v.position.1,
+                        file,
+                        directive,
+                    ))
+                })
+            })?,
+        )?;
     }
 
     {
@@ -4495,29 +4616,42 @@ pub fn install_dom_bindings<'js>(
     // 11. Timers & Animation Frames
     {
         let st = state.clone();
-        host.set("frameTimerScheduler", Function::new(ctx.clone(), move |ctx: Ctx<'js>, ids: Vec<u64>| {
-            let path = FrameTimerScope {
-                containers: ids.chunks_exact(2).map(|pair| (NodeId(pair[0]), NodeId(pair[1]))).collect(),
-                checked: Default::default(),
-            };
-            let st = st.clone();
-            Function::new(ctx, move |ctx: Ctx<'_>, delay: i32, repeat: bool| -> JsResult<i64> {
-                let mut dom = st.borrow_mut();
-                if !path.connected(&dom.tree) {
-                    return Ok(-(dom.allocate_task_id() as i64));
-                }
-                let ms = delay.max(0) as u64;
-                let id = dom.schedule_timer(ms, repeat.then_some(ms), false)
-                    .map_err(|e| throw_dom_err(&ctx, e))?;
-                Ok(id as i64)
-            })
-        })?)?;
+        host.set(
+            "frameTimerScheduler",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, ids: Vec<u64>| {
+                let path = FrameTimerScope {
+                    containers: ids
+                        .chunks_exact(2)
+                        .map(|pair| (NodeId(pair[0]), NodeId(pair[1])))
+                        .collect(),
+                    checked: Default::default(),
+                };
+                let st = st.clone();
+                Function::new(
+                    ctx,
+                    move |ctx: Ctx<'_>, delay: i32, repeat: bool| -> JsResult<i64> {
+                        let mut dom = st.borrow_mut();
+                        if !path.connected(&dom.tree) {
+                            return Ok(-(dom.allocate_task_id() as i64));
+                        }
+                        let ms = delay.max(0) as u64;
+                        let id = dom
+                            .schedule_timer(ms, repeat.then_some(ms), false)
+                            .map_err(|e| throw_dom_err(&ctx, e))?;
+                        Ok(id as i64)
+                    },
+                )
+            })?,
+        )?;
     }
     {
         let st = state.clone();
-        host.set("inactiveTimerId", Function::new(ctx.clone(), move || {
-            st.borrow_mut().allocate_task_id() as i64
-        })?)?;
+        host.set(
+            "inactiveTimerId",
+            Function::new(ctx.clone(), move || {
+                st.borrow_mut().allocate_task_id() as i64
+            })?,
+        )?;
     }
     {
         let st = state.clone();
@@ -4576,11 +4710,16 @@ pub fn install_dom_bindings<'js>(
         ("scheduleAnimationFrame", false, true),
     ] {
         let st = state.clone();
-        host.set(name, Function::new(ctx.clone(), move |ctx: Ctx<'_>, delay: i32| {
-            let ms = delay.max(0) as u64;
-            st.borrow_mut().schedule_timer(ms, repeat.then_some(ms), is_raf)
-                .map(|id| id as i64).map_err(|e| throw_dom_err(&ctx, e))
-        })?)?;
+        host.set(
+            name,
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, delay: i32| {
+                let ms = delay.max(0) as u64;
+                st.borrow_mut()
+                    .schedule_timer(ms, repeat.then_some(ms), is_raf)
+                    .map(|id| id as i64)
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
     }
 
     {
@@ -4735,13 +4874,34 @@ pub fn install_dom_bindings<'js>(
             Some(out)
         })?,
     )?;
-    host.set("decodeSvgPixels", Function::new(ctx.clone(), decode_svg_pixels)?)?;
-    host.set("decodePngPixels", Function::new(ctx.clone(), decode_png_pixels)?)?;
-    host.set("bitmapPixels", Function::new(ctx.clone(), crate::canvas_pixels::bitmap)?)?;
-    host.set("canvasStyle", Function::new(ctx.clone(), crate::canvas_pixels::style)?)?;
-    host.set("canvasBlendRect", Function::new(ctx.clone(), crate::canvas_pixels::blend_rect)?)?;
-    host.set("canvasDrawPixels", Function::new(ctx.clone(), crate::canvas_pixels::draw)?)?;
-    host.set("frameRgba", Function::new(ctx.clone(), crate::video_color::rgba)?)?;
+    host.set(
+        "decodeSvgPixels",
+        Function::new(ctx.clone(), decode_svg_pixels)?,
+    )?;
+    host.set(
+        "decodePngPixels",
+        Function::new(ctx.clone(), decode_png_pixels)?,
+    )?;
+    host.set(
+        "bitmapPixels",
+        Function::new(ctx.clone(), crate::canvas_pixels::bitmap)?,
+    )?;
+    host.set(
+        "canvasStyle",
+        Function::new(ctx.clone(), crate::canvas_pixels::style)?,
+    )?;
+    host.set(
+        "canvasBlendRect",
+        Function::new(ctx.clone(), crate::canvas_pixels::blend_rect)?,
+    )?;
+    host.set(
+        "canvasDrawPixels",
+        Function::new(ctx.clone(), crate::canvas_pixels::draw)?,
+    )?;
+    host.set(
+        "frameRgba",
+        Function::new(ctx.clone(), crate::video_color::rgba)?,
+    )?;
     host.set(
         "mp4VideoSize",
         Function::new(
@@ -5085,7 +5245,7 @@ pub fn install_dom_bindings<'js>(
         None
     }
 
-    fetch_upload::install(&ctx, &host, state.clone())?;
+    fetch_upload::install(ctx, &host, state.clone())?;
     {
         let st_start = state.clone();
         host.set(
@@ -5305,20 +5465,21 @@ pub fn install_dom_bindings<'js>(
                 move |_ctx: Ctx<'_>, req_id: u64| -> JsResult<Vec<String>> {
                     let removed = st_poll.borrow().async_fetch.take(req_id);
                     if let Some(res) = removed {
-                        if res.len() >= 6 && res[0] != "__ERR__" {
-                            if let Ok(parsed_url) = agent_browser_net::ParsedUrl::parse(&res[0]) {
-                                let mut dom_mut = st_poll.borrow_mut();
-                                let now_ms = dom_mut.now_ms;
-                                for line in res[5].lines() {
-                                    if let Some((hk, hv)) = line.split_once(':') {
-                                        if hk.trim().eq_ignore_ascii_case("set-cookie") {
-                                            let _ = dom_mut.cookies.set_from_header(
-                                                &parsed_url,
-                                                hv.trim(),
-                                                now_ms,
-                                            );
-                                        }
-                                    }
+                        if res.len() >= 6
+                            && res[0] != "__ERR__"
+                            && let Ok(parsed_url) = agent_browser_net::ParsedUrl::parse(&res[0])
+                        {
+                            let mut dom_mut = st_poll.borrow_mut();
+                            let now_ms = dom_mut.now_ms;
+                            for line in res[5].lines() {
+                                if let Some((hk, hv)) = line.split_once(':')
+                                    && hk.trim().eq_ignore_ascii_case("set-cookie")
+                                {
+                                    let _ = dom_mut.cookies.set_from_header(
+                                        &parsed_url,
+                                        hv.trim(),
+                                        now_ms,
+                                    );
                                 }
                             }
                         }
@@ -5341,7 +5502,9 @@ pub fn install_dom_bindings<'js>(
                 move |ctx: Ctx<'_>,
                       raw_url: String,
                       rquickjs::function::Opt(method_opt): rquickjs::function::Opt<String>,
-                      rquickjs::function::Opt(body_opt): rquickjs::function::Opt<rquickjs::Value<'_>>,
+                      rquickjs::function::Opt(body_opt): rquickjs::function::Opt<
+                    rquickjs::Value<'_>,
+                >,
                       rquickjs::function::Opt(headers_raw_opt): rquickjs::function::Opt<String>|
                       -> JsResult<Vec<String>> {
                     let (doc_url, resolved, href, cookie_hdr, live_enabled, now_ms) = {
@@ -5353,7 +5516,9 @@ pub fn install_dom_bindings<'js>(
                             let blob = dom
                                 .blob_urls
                                 .get(raw_url.split('#').next().unwrap())
-                                .ok_or_else(|| Exception::throw_type(&ctx, "Revoked or unknown blob URL"))?;
+                                .ok_or_else(|| {
+                                    Exception::throw_type(&ctx, "Revoked or unknown blob URL")
+                                })?;
                             let mut ranges = headers_raw_opt
                                 .as_deref()
                                 .unwrap_or("")
@@ -5364,7 +5529,12 @@ pub fn install_dom_bindings<'js>(
                             if ranges.next().is_some() {
                                 return Err(Exception::throw_type(&ctx, "Invalid blob range"));
                             }
-                            return blob.fetch(&ctx, raw_url, method_opt.as_deref().unwrap_or(""), range);
+                            return blob.fetch(
+                                &ctx,
+                                raw_url,
+                                method_opt.as_deref().unwrap_or(""),
+                                range,
+                            );
                         }
                         let doc_url = dom
                             .document_parsed_url()
@@ -5583,7 +5753,7 @@ pub fn install_dom_bindings<'js>(
                                 if let Some(loc_str) = loc
                                     && let Ok(next_url) = cur_url.resolve(&loc_str)
                                 {
-                                    if matches!(exchange.status, 301 | 302 | 303)
+                                    if matches!(exchange.status, 301..=303)
                                         && !cur_method.eq_ignore_ascii_case("GET")
                                         && !cur_method.eq_ignore_ascii_case("HEAD")
                                     {
@@ -6429,62 +6599,127 @@ pub fn install_dom_bindings<'js>(
 
     {
         let st = state.clone();
-        host.set("parsedDocumentInfo", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, mode: bool| {
-            let dom = st.borrow();
-            let value = if mode {
-                if dom.tree.parsed_document_mode(NodeId(id)) == agent_browser_dom::DocumentMode::Quirks {"BackCompat"} else {"CSS1Compat"}
-            } else {dom.tree.document_url(NodeId(id)).map_err(|e| throw_dom_err(&ctx, e))?};
-            rquickjs::String::from_str(ctx, value)
-        })?)?;
-        let st = state.clone();
-        host.set("parseResponseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'js>, source: rquickjs::Value<'js>, url: String, html: bool, label: Option<String>, parent: Option<String>, frame_headers: Option<String>| -> JsResult<_> {
-            let markup;
-            let view;
-            let bytes = if source.is_string() {
-                markup = source.into_string().unwrap().to_string()?;
-                markup.as_bytes()
-            } else {
-                view = rquickjs::TypedArray::<u8>::from_value(source)?;
-                // The bytes are decoded and parsed without invoking JavaScript.
-                unsafe { view.as_bytes() }.unwrap_or_default()
-            };
-            let (text, encoding) = agent_browser_dom::decode_document(bytes, label.as_deref(), html, Some(parent.as_deref().unwrap_or("UTF-8")));
-            let (doc, scripts) = if let Some(headers) = frame_headers.as_deref() {
-                parse_scripted_frame(&st, &ctx, &text, &url, None, Some(headers), source_limit)?
-            } else {
-                let mut dom = st.borrow_mut();
-                let doc = if html {
-                    dom.tree.parse_secondary_html_document(&text, &url, false)
-                } else if parent.is_some() {
-                    dom.tree.parse_xml_document(&text, &url)
-                } else {
-                    // XHR exposes no document for malformed XML. Navigation exposes a parser error document.
-                    match dom.tree.parse_well_formed_xml_document(&text, &url) {
-                        Err(DomError::SyntaxError(_) | DomError::InvalidInput(_) | DomError::HierarchyRequest(_) | DomError::Namespace(_)) => return Ok(None),
-                        result => result,
+        host.set(
+            "parsedDocumentInfo",
+            Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, mode: bool| {
+                let dom = st.borrow();
+                let value = if mode {
+                    if dom.tree.parsed_document_mode(NodeId(id))
+                        == agent_browser_dom::DocumentMode::Quirks
+                    {
+                        "BackCompat"
+                    } else {
+                        "CSS1Compat"
                     }
-                }.map_err(|e| throw_dom_err(&ctx, e))?;
-                (doc, None)
-            };
-            Ok(Some(rquickjs::convert::List((doc.0, encoding, scripts))))
-        })?)?;
+                } else {
+                    dom.tree
+                        .document_url(NodeId(id))
+                        .map_err(|e| throw_dom_err(&ctx, e))?
+                };
+                rquickjs::String::from_str(ctx, value)
+            })?,
+        )?;
+        let st = state.clone();
+        host.set(
+            "parseResponseDocument",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'js>,
+                      source: rquickjs::Value<'js>,
+                      url: String,
+                      html: bool,
+                      label: Option<String>,
+                      parent: Option<String>,
+                      frame_headers: Option<String>|
+                      -> JsResult<_> {
+                    let markup;
+                    let view;
+                    let bytes = if source.is_string() {
+                        markup = source.into_string().unwrap().to_string()?;
+                        markup.as_bytes()
+                    } else {
+                        view = rquickjs::TypedArray::<u8>::from_value(source)?;
+                        // The bytes are decoded and parsed without invoking JavaScript.
+                        unsafe { view.as_bytes() }.unwrap_or_default()
+                    };
+                    let (text, encoding) = agent_browser_dom::decode_document(
+                        bytes,
+                        label.as_deref(),
+                        html,
+                        Some(parent.as_deref().unwrap_or("UTF-8")),
+                    );
+                    let (doc, scripts) = if let Some(headers) = frame_headers.as_deref() {
+                        parse_scripted_frame(
+                            &st,
+                            &ctx,
+                            &text,
+                            &url,
+                            None,
+                            Some(headers),
+                            source_limit,
+                        )?
+                    } else {
+                        let mut dom = st.borrow_mut();
+                        let doc = if html {
+                            dom.tree.parse_secondary_html_document(&text, &url, false)
+                        } else if parent.is_some() {
+                            dom.tree.parse_xml_document(&text, &url)
+                        } else {
+                            // XHR exposes no document for malformed XML. Navigation exposes a parser error document.
+                            match dom.tree.parse_well_formed_xml_document(&text, &url) {
+                                Err(
+                                    DomError::SyntaxError(_)
+                                    | DomError::InvalidInput(_)
+                                    | DomError::HierarchyRequest(_)
+                                    | DomError::Namespace(_),
+                                ) => return Ok(None),
+                                result => result,
+                            }
+                        }
+                        .map_err(|e| throw_dom_err(&ctx, e))?;
+                        (doc, None)
+                    };
+                    Ok(Some(rquickjs::convert::List((doc.0, encoding, scripts))))
+                },
+            )?,
+        )?;
         let st = state.clone();
         host.set(
             "parseFrameMarkup",
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'js>, markup: String, url: String, parent: Option<u64>| {
-                    let (doc, scripts) = parse_scripted_frame(&st, &ctx, &markup, &url, parent.map(NodeId), None, source_limit)?;
+                    let (doc, scripts) = parse_scripted_frame(
+                        &st,
+                        &ctx,
+                        &markup,
+                        &url,
+                        parent.map(NodeId),
+                        None,
+                        source_limit,
+                    )?;
                     Ok::<_, JsError>(rquickjs::convert::List((doc.0, scripts)))
                 },
             )?,
         )?;
         let st = state.clone();
-        host.set("parseDocument", Function::new(ctx.clone(), move |ctx: Ctx<'_>, markup: String, url: String, html: bool, scripting: bool| {
-            let mut dom = st.borrow_mut();
-            if html {dom.tree.parse_secondary_html_document(&markup, &url, scripting)} else {dom.tree.parse_xml_document(&markup, &url)}
-                .map(|id| id.0).map_err(|e| throw_dom_err(&ctx,e))
-        })?)?;
+        host.set(
+            "parseDocument",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, markup: String, url: String, html: bool, scripting: bool| {
+                    let mut dom = st.borrow_mut();
+                    if html {
+                        dom.tree
+                            .parse_secondary_html_document(&markup, &url, scripting)
+                    } else {
+                        dom.tree.parse_xml_document(&markup, &url)
+                    }
+                    .map(|id| id.0)
+                    .map_err(|e| throw_dom_err(&ctx, e))
+                },
+            )?,
+        )?;
     }
     // 14. DOMParser fragment/document helper
     {
@@ -6540,7 +6775,9 @@ pub fn install_dom_bindings<'js>(
     {
         ctx.eval::<(), _>(include_str!("dom.js"))?;
         ctx.eval::<(), _>(include_str!("file_list.js"))?;
-        ctx.eval::<(), _>(include_str!("../../../vendor/web-streams-polyfill/polyfill.js"))?;
+        ctx.eval::<(), _>(include_str!(
+            "../../../vendor/web-streams-polyfill/polyfill.js"
+        ))?;
         ctx.eval::<(), _>(HOST_EVENT_HELPERS_SCRIPT)?;
     }
     // The bootstrap has no imports or exports. Share its compiled instructions, never its page objects.
@@ -6611,7 +6848,8 @@ fn copy_node_between_trees(
 
 pub const HOST_EVENT_HELPERS_SCRIPT: &str = include_str!("host_events.js");
 
-pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
+pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
+    r#"
 (() => {
     const host = globalThis.__agentBrowserHostRef;
     delete globalThis.__agentBrowserHostRef;
@@ -14066,7 +14304,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         disconnect() {}
     };
 
-"#, include_str!("video_frame.js"), r#"
+"#,
+    include_str!("video_frame.js"),
+    r#"
     globalThis.EncodedVideoChunk = class EncodedVideoChunk {
         constructor(init = {}) {
             this.type = init.type || 'key';
@@ -14939,6 +15179,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     };
     globalThis.__syncNamedWindowIds();
 
-"#, include_str!("stream_transfer.js"), include_str!("structured_clone.js"), r#"
+"#,
+    include_str!("stream_transfer.js"),
+    include_str!("structured_clone.js"),
+    r#"
 })();
-"#);
+"#
+);

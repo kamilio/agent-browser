@@ -1,8 +1,8 @@
 pub mod cookies;
 pub mod cors;
 pub mod csp;
-pub mod http_client;
 pub mod h2_upload;
+pub mod http_client;
 pub mod policy;
 pub mod socket_transport;
 pub mod url;
@@ -1835,13 +1835,11 @@ pub fn inspect_document_resource_csp(
                     .get(dest)
                     .or_else(|| seen.get("style-src"))
                     .or_else(|| seen.get("default-src"))
-                {
-                    if !effective
+                    && !effective
                         .iter()
                         .any(|s| s.eq_ignore_ascii_case("'unsafe-inline'"))
-                    {
-                        *flag = false;
-                    }
+                {
+                    *flag = false;
                 }
             }
         }

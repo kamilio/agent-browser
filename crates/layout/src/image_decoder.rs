@@ -204,12 +204,13 @@ fn percent_decode(input: &str) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
-                out.push((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -645,19 +646,18 @@ pub fn decode_gif(bytes: &[u8]) -> Result<DecodedImage, String> {
                     pos = end;
                 }
 
-                if frame_count == 0 {
-                    if let Ok(indices) =
+                if frame_count == 0
+                    && let Ok(indices) =
                         decode_gif_lzw(&lzw_data, lzw_min_code_size, (fw * fh) as usize)
-                    {
-                        for (idx, &color_idx) in indices.iter().enumerate() {
-                            if Some(color_idx) == transparent_idx {
-                                continue;
-                            }
-                            let px = left + (idx as u32) % fw;
-                            let py = top + (idx as u32) / fw;
-                            if let Some(&[r, g, b]) = palette.get(color_idx as usize) {
-                                fb.set_pixel(px, py, [r, g, b, 255]);
-                            }
+                {
+                    for (idx, &color_idx) in indices.iter().enumerate() {
+                        if Some(color_idx) == transparent_idx {
+                            continue;
+                        }
+                        let px = left + (idx as u32) % fw;
+                        let py = top + (idx as u32) / fw;
+                        if let Some(&[r, g, b]) = palette.get(color_idx as usize) {
+                            fb.set_pixel(px, py, [r, g, b, 255]);
                         }
                     }
                 }
@@ -724,14 +724,15 @@ fn decode_gif_lzw(
             break;
         };
         out.extend_from_slice(&entry);
-        if let Some(prev) = prev_code {
-            if table.len() < 4096 && (prev as usize) < table.len() {
-                let mut new_entry = table[prev as usize].clone();
-                new_entry.push(entry[0]);
-                table.push(new_entry);
-                if table.len() == (1usize << code_size) && code_size < 12 {
-                    code_size += 1;
-                }
+        if let Some(prev) = prev_code
+            && table.len() < 4096
+            && (prev as usize) < table.len()
+        {
+            let mut new_entry = table[prev as usize].clone();
+            new_entry.push(entry[0]);
+            table.push(new_entry);
+            if table.len() == (1usize << code_size) && code_size < 12 {
+                code_size += 1;
             }
         }
         prev_code = Some(code);

@@ -423,19 +423,19 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
         if let Some(style) = layout.style_of(node_id) {
             if let Some(outline_spec) =
                 crate::parse_css_outline_from_properties(style.properties.ordinary(), &style.color)
+                && outline_spec.width > 0.0
+                && outline_spec.color[3] > 0
             {
-                if outline_spec.width > 0.0 && outline_spec.color[3] > 0 {
-                    let expand = outline_spec.offset + outline_spec.width;
-                    fb.stroke_rect(
-                        Rect {
-                            x: rect.x - expand,
-                            y: rect.y - expand,
-                            width: rect.width + expand * 2.0,
-                            height: rect.height + expand * 2.0,
-                        },
-                        outline_spec.color,
-                    );
-                }
+                let expand = outline_spec.offset + outline_spec.width;
+                fb.stroke_rect(
+                    Rect {
+                        x: rect.x - expand,
+                        y: rect.y - expand,
+                        width: rect.width + expand * 2.0,
+                        height: rect.height + expand * 2.0,
+                    },
+                    outline_spec.color,
+                );
             }
             let bg = parse_rgba(&style.background_color);
             if bg[3] > 0 {

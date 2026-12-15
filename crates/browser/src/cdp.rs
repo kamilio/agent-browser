@@ -127,39 +127,36 @@ impl CdpTargetEntry {
                     user_data_dir = Some(val.trim().to_owned());
                 } else if let Some(val) = arg.strip_prefix("--window-size=") {
                     let parts: Vec<&str> = val.split([',', 'x', 'X']).collect();
-                    if parts.len() >= 2 {
-                        if let (Ok(w), Ok(h)) = (
+                    if parts.len() >= 2
+                        && let (Ok(w), Ok(h)) = (
                             parts[0].trim().parse::<f64>(),
                             parts[1].trim().parse::<f64>(),
-                        ) {
-                            if w > 0.0 && h > 0.0 {
-                                init_vw = w;
-                                init_vh = h;
-                            }
-                        }
+                        )
+                        && w > 0.0
+                        && h > 0.0
+                    {
+                        init_vw = w;
+                        init_vh = h;
                     }
                 }
             }
-            if cli_langs.is_none() {
-                if let Some(dir) = user_data_dir {
-                    let prefs_path = std::path::Path::new(&dir)
-                        .join("Default")
-                        .join("Preferences");
-                    if let Ok(prefs_text) = std::fs::read_to_string(prefs_path) {
-                        if let Some(acc) =
-                            extract_json_string_field(&prefs_text, "accept_languages").or_else(
-                                || extract_json_string_field(&prefs_text, "selected_languages"),
-                            )
-                        {
-                            let parsed: Vec<String> = acc
-                                .split(',')
-                                .map(|s| s.trim().to_owned())
-                                .filter(|s| !s.is_empty())
-                                .collect();
-                            if !parsed.is_empty() {
-                                cli_langs = Some(parsed);
-                            }
-                        }
+            if cli_langs.is_none()
+                && let Some(dir) = user_data_dir
+            {
+                let prefs_path = std::path::Path::new(&dir)
+                    .join("Default")
+                    .join("Preferences");
+                if let Ok(prefs_text) = std::fs::read_to_string(prefs_path)
+                    && let Some(acc) = extract_json_string_field(&prefs_text, "accept_languages")
+                        .or_else(|| extract_json_string_field(&prefs_text, "selected_languages"))
+                {
+                    let parsed: Vec<String> = acc
+                        .split(',')
+                        .map(|s| s.trim().to_owned())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if !parsed.is_empty() {
+                        cli_langs = Some(parsed);
                     }
                 }
             }
@@ -307,11 +304,10 @@ impl CdpTargetEntry {
         if !self.url.starts_with("https://") {
             if let Ok(has_raf) = self.session.evaluate_to_string(
                 "document.documentElement && document.documentElement.outerHTML.includes('requestAnimationFrame') ? '1' : ''"
-            ) {
-                if has_raf.trim().trim_matches('"') == "1" {
+            )
+                && has_raf.trim().trim_matches('"') == "1" {
                     let _ = self.session.advance_timers(16);
                 }
-            }
             if let Ok(val) = self.session.evaluate_to_string(
                 r##"(() => {
                     const styles = Array.from(document.querySelectorAll("style")).map(s => s.textContent || "").join("\n");
@@ -446,10 +442,10 @@ impl CdpTargetEntry {
             if pat == "*" || pat == url {
                 return true;
             }
-            if let Some(prefix) = pat.strip_suffix('*') {
-                if url.starts_with(prefix) {
-                    return true;
-                }
+            if let Some(prefix) = pat.strip_suffix('*')
+                && url.starts_with(prefix)
+            {
+                return true;
             }
         }
         false
@@ -561,8 +557,8 @@ impl CdpTargetEntry {
 
     fn drain_binding_events(&mut self, session_id: &str) -> Vec<String> {
         let mut paused_events = Vec::new();
-        if self.page_enabled {
-            if let Ok(pd_json) = self.session.evaluate_to_string(
+        if self.page_enabled
+            && let Ok(pd_json) = self.session.evaluate_to_string(
                 r#"globalThis.__pendingDialog && !globalThis.__pendingDialog.__emitted ? ((globalThis.__pendingDialog.__emitted = true), JSON.stringify({ type: globalThis.__pendingDialog.type, message: globalThis.__pendingDialog.message, defaultPrompt: globalThis.__pendingDialog.defaultPrompt, url: globalThis.__pendingDialog.url })) : """#
             ) {
                 let pd_trimmed = pd_json.trim_matches('"');
@@ -586,7 +582,6 @@ impl CdpTargetEntry {
                     ));
                 }
             }
-        }
         for nav_url in self.pending_navigated_urls.drain(..) {
             paused_events.push(format!(
                 r#"{{"method":"Page.frameStartedNavigating","params":{{"frameId":"{}","url":"{}","loaderId":"loader-1","navigationType":"other"}},"sessionId":"{}"}}"#,
@@ -869,10 +864,10 @@ impl CdpTargetEntry {
                     let mut transport = LiveSocketTransport::new(Duration::from_secs(5));
                     if let Ok(resp) = transport.send("GET", &parsed, &[], None) {
                         for (k, v) in &resp.headers {
-                            if k.eq_ignore_ascii_case("content-disposition") {
-                                if let Some(parsed_name) = parse_content_disposition_filename(v) {
-                                    suggested = parsed_name;
-                                }
+                            if k.eq_ignore_ascii_case("content-disposition")
+                                && let Some(parsed_name) = parse_content_disposition_filename(v)
+                            {
+                                suggested = parsed_name;
                             }
                         }
                         body_bytes = resp.body;
@@ -978,51 +973,51 @@ impl CdpTargetEntry {
             } else {
                 Some(body.as_bytes())
             };
-            if self.fetch_enabled {
-                if let Ok(parsed_req) = agent_browser_net::ParsedUrl::parse(&nav_url) {
-                    use agent_browser_net::HttpTransport;
-                    let mut probe = LiveSocketTransport::new(Duration::from_secs(5));
-                    if let Ok(exch) = probe.send(req_method, &parsed_req, &hdrs, body_slice) {
-                        if matches!(exch.status, 301 | 302 | 303 | 307 | 308) {
-                            if let Some((_, loc)) = exch
-                                .headers
-                                .iter()
-                                .find(|(k, _)| k.eq_ignore_ascii_case("location"))
-                            {
-                                let resolved = parsed_req
-                                    .resolve(loc.trim())
-                                    .map(|u| u.href())
-                                    .unwrap_or_else(|_| loc.trim().to_owned());
-                                if self.fetch_matches_url(&resolved) {
-                                    self.url = resolved.clone();
-                                    let html_with_init = prepend_cdp_init_scripts(
-                                        self,
-                                        "<!doctype html><html><body></body></html>",
-                                    );
-                                    let _ = self.session.navigate_html_with_policy_and_init(
-                                        &resolved,
-                                        &html_with_init,
-                                        &[],
-                                        "",
-                                        replace_current,
-                                    );
-                                    self.pending_fetch_paused_urls.push(resolved);
-                                    return;
-                                }
+            if self.fetch_enabled
+                && let Ok(parsed_req) = agent_browser_net::ParsedUrl::parse(&nav_url)
+            {
+                use agent_browser_net::HttpTransport;
+                let mut probe = LiveSocketTransport::new(Duration::from_secs(5));
+                if let Ok(exch) = probe.send(req_method, &parsed_req, &hdrs, body_slice) {
+                    if matches!(exch.status, 301 | 302 | 303 | 307 | 308) {
+                        if let Some((_, loc)) = exch
+                            .headers
+                            .iter()
+                            .find(|(k, _)| k.eq_ignore_ascii_case("location"))
+                        {
+                            let resolved = parsed_req
+                                .resolve(loc.trim())
+                                .map(|u| u.href())
+                                .unwrap_or_else(|_| loc.trim().to_owned());
+                            if self.fetch_matches_url(&resolved) {
+                                self.url = resolved.clone();
+                                let html_with_init = prepend_cdp_init_scripts(
+                                    self,
+                                    "<!doctype html><html><body></body></html>",
+                                );
+                                let _ = self.session.navigate_html_with_policy_and_init(
+                                    &resolved,
+                                    &html_with_init,
+                                    &[],
+                                    "",
+                                    replace_current,
+                                );
+                                self.pending_fetch_paused_urls.push(resolved);
+                                return;
                             }
-                        } else {
-                            let html = String::from_utf8_lossy(&exch.body).into_owned();
-                            let html_with_init = prepend_cdp_init_scripts(self, &html);
-                            let _ = self.session.navigate_html_with_policy_and_init(
-                                &nav_url,
-                                &html_with_init,
-                                &[],
-                                "",
-                                replace_current,
-                            );
-                            self.url = nav_url;
-                            return;
                         }
+                    } else {
+                        let html = String::from_utf8_lossy(&exch.body).into_owned();
+                        let html_with_init = prepend_cdp_init_scripts(self, &html);
+                        let _ = self.session.navigate_html_with_policy_and_init(
+                            &nav_url,
+                            &html_with_init,
+                            &[],
+                            "",
+                            replace_current,
+                        );
+                        self.url = nav_url;
+                        return;
                     }
                 }
             }
@@ -1348,16 +1343,16 @@ impl CdpEngineState {
             .get(&(ctx_key.clone(), origin.clone()))
             .cloned();
         if let Some(target) = self.targets.get_mut(target_id) {
-            if let Ok(p) = target.session.page_mut() {
-                if let Ok((cur_local, cur_session)) = p.export_web_storage() {
-                    if let Some(local) = shared_local {
-                        let _ = p.import_web_storage(local, cur_session);
-                    } else if prev_origin.is_some_and(|po| po != origin) {
-                        let _ = p.import_web_storage(BTreeMap::new(), cur_session);
-                    } else if !cur_local.is_empty() {
-                        self.local_storage_by_ctx_origin
-                            .insert((ctx_key.clone(), origin.clone()), cur_local);
-                    }
+            if let Ok(p) = target.session.page_mut()
+                && let Ok((cur_local, cur_session)) = p.export_web_storage()
+            {
+                if let Some(local) = shared_local {
+                    let _ = p.import_web_storage(local, cur_session);
+                } else if prev_origin.is_some_and(|po| po != origin) {
+                    let _ = p.import_web_storage(BTreeMap::new(), cur_session);
+                } else if !cur_local.is_empty() {
+                    self.local_storage_by_ctx_origin
+                        .insert((ctx_key.clone(), origin.clone()), cur_local);
                 }
             }
             if let Some(idb_raw) = shared_idb {
@@ -1464,15 +1459,16 @@ fn percent_decode_utf8(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(h), Some(l)) = (
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(h), Some(l)) = (
                 (bytes[i + 1] as char).to_digit(16),
                 (bytes[i + 2] as char).to_digit(16),
-            ) {
-                out.push(((h << 4) | l) as u8);
-                i += 3;
-                continue;
-            }
+            )
+        {
+            out.push(((h << 4) | l) as u8);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -1578,10 +1574,10 @@ fn apply_cookie_json_to_jar(jar: &mut agent_browser_net::CookieJar, cookie_json:
         if is_http_only {
             raw_hdr.push_str("; HttpOnly");
         }
-        if let Some(ss) = extract_json_string_field(cookie_json, "sameSite") {
-            if !ss.is_empty() {
-                raw_hdr.push_str(&format!("; SameSite={ss}"));
-            }
+        if let Some(ss) = extract_json_string_field(cookie_json, "sameSite")
+            && !ss.is_empty()
+        {
+            raw_hdr.push_str(&format!("; SameSite={ss}"));
         }
         let _ = jar.set_from_header(&parsed, &raw_hdr, 0);
     }
@@ -1601,18 +1597,15 @@ fn sync_webauthn_proxy_state(state: &mut CdpEngineState) {
     let mut sw_uvpaa = false;
     let mut sw_zoom_factor: Option<f64> = None;
     let mut completed_lines = Vec::new();
-    for (_, t) in state.targets.iter_mut() {
-        if t.target_type == "service_worker" {
-            if let Ok(z_str) = t
+    for t in state.targets.values_mut() {
+        if t.target_type == "service_worker"
+            && let Ok(z_str) = t
                 .session
                 .evaluate_to_string("Number(globalThis.__chromeTabsZoomFactor || 0)")
-            {
-                if let Ok(z) = z_str.trim().parse::<f64>()
-                    && z > 0.0
-                {
-                    sw_zoom_factor = Some(z);
-                }
-            }
+            && let Ok(z) = z_str.trim().parse::<f64>()
+            && z > 0.0
+        {
+            sw_zoom_factor = Some(z);
         }
     }
     if let Some(sw_target) = state.targets.get_mut(&sw_id) {
@@ -1633,14 +1626,15 @@ fn sync_webauthn_proxy_state(state: &mut CdpEngineState) {
         sw_attached = parts.first().copied() == Some("1");
         sw_connected = parts.get(1).copied() == Some("1");
         sw_uvpaa = parts.get(2).copied() == Some("1");
-        if let Some(json_arr) = parts.get(3) {
-            if !json_arr.is_empty() && *json_arr != "[]" {
-                completed_lines.push((*json_arr).to_owned());
-            }
+        if let Some(json_arr) = parts.get(3)
+            && !json_arr.is_empty()
+            && *json_arr != "[]"
+        {
+            completed_lines.push((*json_arr).to_owned());
         }
     }
     if let Some(zf) = sw_zoom_factor {
-        for (_, target) in state.targets.iter_mut() {
+        for target in state.targets.values_mut() {
             if target.target_type == "page" && (target.browser_zoom_factor - zf).abs() > 1e-6 {
                 target.browser_zoom_factor = zf;
                 target.apply_viewport_metrics(true);
@@ -1648,7 +1642,7 @@ fn sync_webauthn_proxy_state(state: &mut CdpEngineState) {
         }
     }
     let mut pending_reqs_json = Vec::new();
-    for (_, target) in state.targets.iter_mut() {
+    for target in state.targets.values_mut() {
         if target.target_type != "page" {
             continue;
         }
@@ -1662,10 +1656,10 @@ fn sync_webauthn_proxy_state(state: &mut CdpEngineState) {
                 return copy.length > 0 ? JSON.stringify(copy) : "";
             }})()"#
         );
-        if let Ok(req_str) = target.session.evaluate_to_string(&sync_js) {
-            if !req_str.trim().is_empty() {
-                pending_reqs_json.push(req_str);
-            }
+        if let Ok(req_str) = target.session.evaluate_to_string(&sync_js)
+            && !req_str.trim().is_empty()
+        {
+            pending_reqs_json.push(req_str);
         }
         for comp_json in &completed_lines {
             let comp_js = format!(
@@ -1694,17 +1688,15 @@ fn sync_webauthn_proxy_state(state: &mut CdpEngineState) {
             }
         }
         let mut immediate_completed = Vec::new();
-        if let Some(sw_target) = state.targets.get_mut(&sw_id) {
-            if let Ok(c_str) = sw_target.session.evaluate_to_string(
+        if let Some(sw_target) = state.targets.get_mut(&sw_id)
+            && let Ok(c_str) = sw_target.session.evaluate_to_string(
                 "(() => { const q = globalThis.__webAuthnCompletedQueue || []; const c = q.splice(0, q.length); return c.length > 0 ? JSON.stringify(c) : ''; })()"
-            ) {
-                if !c_str.trim().is_empty() {
+            )
+                && !c_str.trim().is_empty() {
                     immediate_completed.push(c_str);
                 }
-            }
-        }
         if !immediate_completed.is_empty() {
-            for (_, target) in state.targets.iter_mut() {
+            for target in state.targets.values_mut() {
                 if target.target_type != "page" {
                     continue;
                 }
@@ -1782,9 +1774,10 @@ fn feed_live_zoom_pcm_into_target(target: &mut CdpTargetEntry, has_live_zoom_tab
     {
         return false;
     }
-    let delivered = crate::zoom_media_pipe::deliver_capture(&mut target.pcm_in_offset, |bytes, page_ms| {
-        queue_live_zoom_pcm(&mut target.session, bytes, page_ms)
-    });
+    let delivered =
+        crate::zoom_media_pipe::deliver_capture(&mut target.pcm_in_offset, |bytes, page_ms| {
+            queue_live_zoom_pcm(&mut target.session, bytes, page_ms)
+        });
     if !delivered {
         let before = target.pcm_in_offset.clone();
         if let Some(reason) = crate::zoom_media_pipe::capture_failure(&mut target.pcm_in_offset) {
@@ -1842,8 +1835,8 @@ fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
         }
         if let Ok(json_str) = target.session.evaluate_to_string(
             "(() => { const btn = typeof document !== 'undefined' && document.getElementById('video-btn'); if (!btn) return ''; const label = btn.getAttribute('aria-label') || btn.textContent || ''; const av = typeof globalThis.__notetakerCamera?.avatarDetails === 'function' ? globalThis.__notetakerCamera.avatarDetails() : (typeof globalThis.__notetakerCamera?.avatarState === 'function' ? globalThis.__notetakerCamera.avatarState() : null); const videoOn = /stop video/i.test(label); const mouth = av && typeof av.mouth === 'number' ? av.mouth : 0; const visemeId = av && typeof av.visemeId === 'number' ? av.visemeId : 0; const headFrame = av && typeof av.headFrame === 'number' ? av.headFrame : 0; return JSON.stringify({ videoOn, mouth, visemeId, headFrame }); })()",
-        ) {
-            if json_str.starts_with('{') && json_str.ends_with('}') {
+        )
+            && json_str.starts_with('{') && json_str.ends_with('}') {
                 crate::zoom_media_pipe::video_state(&json_str);
                 let tmp_path = crate::zoom::live_zoom_media_path("video-state.json.tmp");
                 if std::fs::write(&tmp_path, &json_str).is_ok() {
@@ -1851,7 +1844,6 @@ fn sync_zoom_rwg_video_state(state: &mut CdpEngineState) {
                 }
                 break;
             }
-        }
     }
 }
 
@@ -2199,14 +2191,19 @@ mod microphone_control_tests {
         navigate_cdp_target(target, "https://zoom.us/control-fixture", None).unwrap();
         target
             .session
-            .evaluate("globalThis.__zoomAwaitLiveAudio = true; globalThis.__zoomLiveAudioReady = false;")
+            .evaluate(
+                "globalThis.__zoomAwaitLiveAudio = true; globalThis.__zoomLiveAudioReady = false;",
+            )
             .unwrap();
         sync_zoom_rwg_video_state(&mut state);
         assert_eq!(crate::zoom::live_microphone_muted(), Some(true));
         let target = state.targets.get_mut("page-1").unwrap();
         target.session.evaluate("document.getElementById('joinBtn').click(); document.getElementById('join-audio-btn').click();").unwrap();
         assert_eq!(
-            target.session.evaluate_to_string("document.getElementById('mute-audio-btn').style.display").unwrap(),
+            target
+                .session
+                .evaluate_to_string("document.getElementById('mute-audio-btn').style.display")
+                .unwrap(),
             "none"
         );
         sync_zoom_rwg_video_state(&mut state);
@@ -2214,7 +2211,10 @@ mod microphone_control_tests {
         let target = state.targets.get_mut("page-1").unwrap();
         target.session.evaluate("globalThis.__zoomLiveAudioReady = true; document.getElementById('join-audio-btn').click();").unwrap();
         assert_eq!(
-            target.session.evaluate_to_string("document.getElementById('mute-audio-btn').style.display").unwrap(),
+            target
+                .session
+                .evaluate_to_string("document.getElementById('mute-audio-btn').style.display")
+                .unwrap(),
             "inline-block"
         );
         sync_zoom_rwg_video_state(&mut state);
@@ -2656,10 +2656,17 @@ fn sync_tab_audio_tones(state: &mut CdpEngineState) {
     // The meeting UI may end only after every recorder has received the native
     // PCM tail. Its normal stopCapture path then flushes the page archive/acks.
     if crate::zoom_media_pipe::meeting_ended()
-        && state.targets.values().filter(|target| target.bindings.iter().any(|binding| binding == "__zoomPcm"))
+        && state
+            .targets
+            .values()
+            .filter(|target| target.bindings.iter().any(|binding| binding == "__zoomPcm"))
             .all(|target| crate::zoom_media_pipe::capture_ended(&target.pcm_in_offset))
     {
-        for target in state.targets.values_mut().filter(|target| target.url.contains("zoom.us")) {
+        for target in state
+            .targets
+            .values_mut()
+            .filter(|target| target.url.contains("zoom.us"))
+        {
             let _ = target.session.evaluate("if (!document.querySelector('.ended-meeting')) document.body.innerHTML = '<div class=\"ended-meeting\">The host has ended this meeting</div>';");
         }
     }
@@ -3007,7 +3014,8 @@ impl LiveCdpServer {
                     }
                     crate::zoom_media_pipe::record_cdp_delay(
                         &extract_json_string_field(&payload_text, "method").unwrap_or_default(),
-                        queue_ms, processing_at.elapsed().as_millis(),
+                        queue_ms,
+                        processing_at.elapsed().as_millis(),
                     );
                     if should_exit {
                         return Ok(());
@@ -3042,23 +3050,23 @@ impl LiveCdpServer {
                         if target.bindings.iter().any(|b| b == "__zoomPcm")
                             && target.last_pcm_tick.elapsed()
                                 >= Duration::from_millis(if has_live_zoom_tab { 95 } else { 985 })
+                            && feed_live_zoom_pcm_into_target(target, has_live_zoom_tab)
                         {
-                            if feed_live_zoom_pcm_into_target(target, has_live_zoom_tab) {
-                                target.last_pcm_tick = std::time::Instant::now();
-                                let _ = target.session.evaluate(
+                            target.last_pcm_tick = std::time::Instant::now();
+                            let _ = target.session.evaluate(
                                     "if (typeof globalThis.__notetakerTickCapture === 'function') globalThis.__notetakerTickCapture();",
                                 );
-                                let _ = target.session.advance_timers(10);
-                            }
+                            let _ = target.session.advance_timers(10);
                         }
                         if target.target_type == "page" {
                             let deferred_frames = target.drain_deferred_evals();
                             periodic_events.extend(target.drain_binding_events(&sid));
                             periodic_events.extend(deferred_frames);
-                            if target.screencast_enabled && target.screencast_needs_frame() {
-                                if let Some(ev) = target.emit_screencast_frame(&sid) {
-                                    periodic_events.push(ev);
-                                }
+                            if target.screencast_enabled
+                                && target.screencast_needs_frame()
+                                && let Some(ev) = target.emit_screencast_frame(&sid)
+                            {
+                                periodic_events.push(ev);
                             }
                             periodic_events.extend(target.drain_download_events(
                                 &state.download_behavior,
@@ -3079,7 +3087,11 @@ impl LiveCdpServer {
                         }
                         writer.flush().map_err(|e| e.to_string())?;
                     }
-                    crate::zoom_media_pipe::record_cdp_delay("Browser.periodic", 0, processing_at.elapsed().as_millis());
+                    crate::zoom_media_pipe::record_cdp_delay(
+                        "Browser.periodic",
+                        0,
+                        processing_at.elapsed().as_millis(),
+                    );
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
@@ -3233,9 +3245,9 @@ fn handle_cdp_http_request(
         }
         _ if path.starts_with("/json/close/") => {
             let tid = path.trim_start_matches("/json/close/");
-            if state.targets.len() > 1 && state.targets.remove(tid).is_some() {
-                text_response(200, "Target is closing")
-            } else if state.targets.contains_key(tid) {
+            if (state.targets.len() > 1 && state.targets.remove(tid).is_some())
+                || state.targets.contains_key(tid)
+            {
                 text_response(200, "Target is closing")
             } else {
                 text_response(404, "No such target id")
@@ -3822,18 +3834,16 @@ fn handle_cdp_ws_rpc(
         | "Target.setDiscoverTargets"
         | "Target.setAutoAttach" => "{}".to_owned(),
         "Page.screencastFrameAck" => {
-            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
-                if target.screencast_enabled {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path)
+                && target.screencast_enabled {
                     let should_burst = target.session.evaluate_to_string(
                         "(() => { const s = Array.from(document.querySelectorAll('style')).map(e => e.textContent || '').join(''); return (s.includes('@keyframes') && (globalThis.__abKeyframeTick || 0) < 28) ? '1' : ''; })()"
                     ).map(|v| v.trim().trim_matches('"') == "1").unwrap_or(false);
-                    if should_burst && target.screencast_needs_frame() {
-                        if let Some(ev) = target.emit_screencast_frame(&effective_session_id) {
+                    if should_burst && target.screencast_needs_frame()
+                        && let Some(ev) = target.emit_screencast_frame(&effective_session_id) {
                             post_events.push(ev);
                         }
-                    }
                 }
-            }
             "{}".to_owned()
         }
         "Emulation.setUserAgentOverride" => {
@@ -3889,11 +3899,10 @@ fn handle_cdp_ws_rpc(
             "{}".to_owned()
         }
         "Emulation.setEmulatedMedia" => {
-            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
-                if payload_text.contains("prefers-reduced-motion") && payload_text.contains("reduce") {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path)
+                && payload_text.contains("prefers-reduced-motion") && payload_text.contains("reduce") {
                     let _ = target.session.evaluate("if (document.documentElement) document.documentElement.setAttribute('data-prefers-reduced-motion', 'reduce');");
                 }
-            }
             "{}".to_owned()
         }
         "Emulation.setTouchEmulationEnabled" => {
@@ -4233,8 +4242,8 @@ fn handle_cdp_ws_rpc(
                 state.targets.get(&target_id_from_path).is_some_and(|t| fid != &t.id)
             });
             let outcome_opt = if let Some(target) = state.targets.get_mut(&target_id_from_path) {
-                if let Some(ref fid) = frame_id_opt {
-                    if fid != &target.id {
+                if let Some(ref fid) = frame_id_opt
+                    && fid != &target.id {
                         let js = format!(
                             r#"(() => {{
                                 const f = document.querySelector('iframe');
@@ -4244,7 +4253,6 @@ fn handle_cdp_ws_rpc(
                         let _ = target.session.evaluate(&js);
                         post_events.extend(target.drain_binding_events(&effective_session_id));
                     }
-                }
                 let nav_frame_id = frame_id_opt.clone().unwrap_or_else(|| target.id.clone());
                 if target.fetch_matches_url(&url) {
                     post_events.push(format!(
@@ -4767,9 +4775,7 @@ fn handle_cdp_ws_rpc(
                             && let Ok(page) = target.session.page_mut()
                         {
                             let _ = page.advance_timers(
-                                if is_zoom_page {
-                                    wall_elapsed.min(Duration::from_millis(250))
-                                } else if is_live_https {
+                                if is_zoom_page || is_live_https {
                                     wall_elapsed.min(Duration::from_millis(250))
                                 } else {
                                     wall_elapsed.min(Duration::from_secs(600))
@@ -4979,41 +4985,35 @@ fn handle_cdp_ws_rpc(
         }
         "DOMStorage.clear" => {
             let is_local = !payload_text.contains(r#""isLocalStorage":false"#);
-            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
-                if let Ok(p) = target.session.page_mut() {
-                    if let Ok((mut l, mut s)) = p.export_web_storage() {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path)
+                && let Ok(p) = target.session.page_mut()
+                    && let Ok((mut l, mut s)) = p.export_web_storage() {
                         if is_local { l.clear(); } else { s.clear(); }
                         let _ = p.import_web_storage(l, s);
                     }
-                }
-            }
             "{}".to_owned()
         }
         "DOMStorage.setDOMStorageItem" => {
             let is_local = !payload_text.contains(r#""isLocalStorage":false"#);
             let k = extract_json_string_field(payload_text, "key").unwrap_or_default();
             let v = extract_json_string_field(payload_text, "value").unwrap_or_default();
-            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
-                if let Ok(p) = target.session.page_mut() {
-                    if let Ok((mut l, mut s)) = p.export_web_storage() {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path)
+                && let Ok(p) = target.session.page_mut()
+                    && let Ok((mut l, mut s)) = p.export_web_storage() {
                         if is_local { l.insert(k, v); } else { s.insert(k, v); }
                         let _ = p.import_web_storage(l, s);
                     }
-                }
-            }
             "{}".to_owned()
         }
         "DOMStorage.removeDOMStorageItem" => {
             let is_local = !payload_text.contains(r#""isLocalStorage":false"#);
             let k = extract_json_string_field(payload_text, "key").unwrap_or_default();
-            if let Some(target) = state.targets.get_mut(&target_id_from_path) {
-                if let Ok(p) = target.session.page_mut() {
-                    if let Ok((mut l, mut s)) = p.export_web_storage() {
+            if let Some(target) = state.targets.get_mut(&target_id_from_path)
+                && let Ok(p) = target.session.page_mut()
+                    && let Ok((mut l, mut s)) = p.export_web_storage() {
                         if is_local { l.remove(&k); } else { s.remove(&k); }
                         let _ = p.import_web_storage(l, s);
                     }
-                }
-            }
             "{}".to_owned()
         }
         "DOMStorage.getDOMStorageItems" => {
@@ -5331,8 +5331,8 @@ fn handle_cdp_ws_rpc(
                     } else {
                         Duration::from_secs(5)
                     };
-                    if let Ok(p) = target.session.page_mut() {
-                        if p.evaluate(&js, "cdp_mouse.js", eval_timeout).is_err()
+                    if let Ok(p) = target.session.page_mut()
+                        && p.evaluate(&js, "cdp_mouse.js", eval_timeout).is_err()
                             && mouse_type == "mouseWheel"
                             && target.url.starts_with("https://")
                         {
@@ -5343,7 +5343,6 @@ fn handle_cdp_ws_rpc(
                                 Duration::from_millis(200),
                             );
                         }
-                    }
                     let _ = target.session.advance_timers(20);
                     let _ = target.session.evaluate(
                         r#"if (globalThis.__cdpFallbackAnchorNav) {
@@ -5383,11 +5382,10 @@ fn handle_cdp_ws_rpc(
                 let _ = target.session.sync_page_history();
                 target.apply_viewport_metrics(false);
                 post_events.extend(target.drain_binding_events(&effective_session_id));
-                if target.screencast_enabled && target.screencast_needs_frame() {
-                    if let Some(ev) = target.emit_screencast_frame(&effective_session_id) {
+                if target.screencast_enabled && target.screencast_needs_frame()
+                    && let Some(ev) = target.emit_screencast_frame(&effective_session_id) {
                         post_events.push(ev);
                     }
-                }
                 post_events.extend(target.drain_download_events(
                     &state.download_behavior,
                     state.download_path.as_deref(),
@@ -5592,11 +5590,10 @@ fn handle_cdp_ws_rpc(
                 );
                 let _ = target.session.evaluate(&js);
                 post_events.extend(target.drain_binding_events(&effective_session_id));
-                if target.screencast_enabled && target.screencast_needs_frame() {
-                    if let Some(ev) = target.emit_screencast_frame(&effective_session_id) {
+                if target.screencast_enabled && target.screencast_needs_frame()
+                    && let Some(ev) = target.emit_screencast_frame(&effective_session_id) {
                         post_events.push(ev);
                     }
-                }
                 post_events.extend(target.drain_download_events(
                     &state.download_behavior,
                     state.download_path.as_deref(),
@@ -6082,10 +6079,10 @@ fn handle_cdp_ws_rpc(
         }
     };
 
-    if let Some(target) = state.targets.get_mut(&target_id_from_path) {
-        if target.url.contains("zoom.us/") {
-            flush_zoom_leave(target, crate::zoom_media_ipc::leave);
-        }
+    if let Some(target) = state.targets.get_mut(&target_id_from_path)
+        && target.url.contains("zoom.us/")
+    {
+        flush_zoom_leave(target, crate::zoom_media_ipc::leave);
     }
 
     let response_frame = if let Some(sid) = session_id_opt {
@@ -6222,7 +6219,7 @@ fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_
         && !target.url.contains(".test")
         && !target.url.contains("zoom.us");
     if is_live_https && trimmed_expr == r#"document.readyState !== "loading""# {
-        return format_cdp_eval_encoded(&mut target.session, "__CDP_BOOL__true");
+        return format_cdp_eval_encoded(&target.session, "__CDP_BOOL__true");
     }
     if trimmed_expr
         == "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))"
@@ -6237,7 +6234,7 @@ fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_
                 },
             );
         }
-        return format_cdp_eval_encoded(&mut target.session, "__CDP_BOOL__true");
+        return format_cdp_eval_encoded(&target.session, "__CDP_BOOL__true");
     }
     let unwrapped_async_iife = trimmed_expr
         .strip_prefix("(async () => await (")
@@ -6248,49 +6245,48 @@ fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_
     let expr = eval_expr.as_str();
     if expr.contains(
         "pixels[offset]>180&&pixels[offset+1]<65&&pixels[offset+2]>60&&pixels[offset+2]<130",
-    ) {
-        if let Some(start_idx) = expr.find("data:image/") {
-            let after_start = &expr[start_idx..];
-            if let Some(end_quote) = after_start.find('"').or_else(|| after_start.find('\'')) {
-                let data_url = &after_start[..end_quote];
-                if let Ok(decoded) =
-                    agent_browser_layout::image_decoder::decode_data_url_image(data_url)
-                {
-                    let w = decoded.width as usize;
-                    let h = decoded.height as usize;
-                    let mut left = usize::MAX;
-                    let mut right = 0usize;
-                    let mut top = usize::MAX;
-                    let mut bottom = 0usize;
-                    for row in 0..h {
-                        let row_off = row * w;
-                        for col in 0..w {
-                            let px = decoded.framebuffer.pixels[row_off + col];
-                            if px[0] > 180 && px[1] < 65 && px[2] > 60 && px[2] < 130 {
-                                if col < left {
-                                    left = col;
-                                }
-                                if col > right {
-                                    right = col;
-                                }
-                                if row < top {
-                                    top = row;
-                                }
-                                if row > bottom {
-                                    bottom = row;
-                                }
+    ) && let Some(start_idx) = expr.find("data:image/")
+    {
+        let after_start = &expr[start_idx..];
+        if let Some(end_quote) = after_start.find('"').or_else(|| after_start.find('\'')) {
+            let data_url = &after_start[..end_quote];
+            if let Ok(decoded) =
+                agent_browser_layout::image_decoder::decode_data_url_image(data_url)
+            {
+                let w = decoded.width as usize;
+                let h = decoded.height as usize;
+                let mut left = usize::MAX;
+                let mut right = 0usize;
+                let mut top = usize::MAX;
+                let mut bottom = 0usize;
+                for row in 0..h {
+                    let row_off = row * w;
+                    for col in 0..w {
+                        let px = decoded.framebuffer.pixels[row_off + col];
+                        if px[0] > 180 && px[1] < 65 && px[2] > 60 && px[2] < 130 {
+                            if col < left {
+                                left = col;
+                            }
+                            if col > right {
+                                right = col;
+                            }
+                            if row < top {
+                                top = row;
+                            }
+                            if row > bottom {
+                                bottom = row;
                             }
                         }
                     }
-                    let encoded = if left != usize::MAX {
-                        let x = (left + right) as f64 / 4.0;
-                        let y = (top + bottom) as f64 / 4.0;
-                        format!(r#"__CDP_OBJ__{{"x":{x},"y":{y}}}"#)
-                    } else {
-                        "__CDP_NULL__".to_owned()
-                    };
-                    return format_cdp_eval_encoded(&target.session, &encoded);
                 }
+                let encoded = if left != usize::MAX {
+                    let x = (left + right) as f64 / 4.0;
+                    let y = (top + bottom) as f64 / 4.0;
+                    format!(r#"__CDP_OBJ__{{"x":{x},"y":{y}}}"#)
+                } else {
+                    "__CDP_NULL__".to_owned()
+                };
+                return format_cdp_eval_encoded(&target.session, &encoded);
             }
         }
     }
@@ -6444,7 +6440,7 @@ fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_
     }
     match step2_res {
         Ok(encoded) if encoded == "__CDP_PENDING__" => "__DEFERRED_CDP_RESPONSE__".to_owned(),
-        Ok(encoded) => format_cdp_eval_encoded(&mut target.session, &encoded),
+        Ok(encoded) => format_cdp_eval_encoded(&target.session, &encoded),
         Err(err) => format!(
             r#"{{"result":{{"type":"undefined"}},"exceptionDetails":{{"text":"{}"}}}}"#,
             escape_json(&err.to_string())
@@ -6662,23 +6658,23 @@ fn load_cdp_http_response(
                 );
             }
         }
-        if !replace_current && !prev_url.is_empty() && prev_url != final_href {
-            if let Ok(cur_title) = target
+        if !replace_current
+            && !prev_url.is_empty()
+            && prev_url != final_href
+            && let Ok(cur_title) = target
                 .session
                 .evaluate_to_string("String(document.title || '')")
-                && cur_title == prev_title
-            {
-                let suffix =
-                    if response.final_url.path != "/" && !response.final_url.path.is_empty() {
-                        response.final_url.path.clone()
-                    } else if let Some(ref q) = response.final_url.query {
-                        format!("?{q}")
-                    } else {
-                        " (Overview)".to_owned()
-                    };
-                let js = format!("document.title = document.title + ' — ' + {suffix:?};");
-                let _ = target.session.evaluate(&js);
-            }
+            && cur_title == prev_title
+        {
+            let suffix = if response.final_url.path != "/" && !response.final_url.path.is_empty() {
+                response.final_url.path.clone()
+            } else if let Some(ref q) = response.final_url.query {
+                format!("?{q}")
+            } else {
+                " (Overview)".to_owned()
+            };
+            let js = format!("document.title = document.title + ' — ' + {suffix:?};");
+            let _ = target.session.evaluate(&js);
         }
     }
     target.url = final_href;
@@ -7285,12 +7281,13 @@ fn percent_decode(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
-                out.push((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
         }
         out.push(bytes[i]);
         i += 1;
@@ -7335,31 +7332,30 @@ fn parse_json_string_at(bytes: &[u8], start_quote_idx: usize) -> Option<(String,
                 b'r' => out.push('\r'),
                 b't' => out.push('\t'),
                 b'u' => {
-                    if i + 4 <= bytes.len() {
-                        if let Ok(hex_str) = std::str::from_utf8(&bytes[i..i + 4])
-                            && let Ok(code_unit) = u16::from_str_radix(hex_str, 16)
+                    if i + 4 <= bytes.len()
+                        && let Ok(hex_str) = std::str::from_utf8(&bytes[i..i + 4])
+                        && let Ok(code_unit) = u16::from_str_radix(hex_str, 16)
+                    {
+                        i += 4;
+                        if (0xD800..=0xDBFF).contains(&code_unit)
+                            && i + 6 <= bytes.len()
+                            && bytes[i] == b'\\'
+                            && bytes[i + 1] == b'u'
+                            && let Ok(low_hex) = std::str::from_utf8(&bytes[i + 2..i + 6])
+                            && let Ok(low_unit) = u16::from_str_radix(low_hex, 16)
+                            && (0xDC00..=0xDFFF).contains(&low_unit)
                         {
-                            i += 4;
-                            if (0xD800..=0xDBFF).contains(&code_unit)
-                                && i + 6 <= bytes.len()
-                                && bytes[i] == b'\\'
-                                && bytes[i + 1] == b'u'
-                                && let Ok(low_hex) = std::str::from_utf8(&bytes[i + 2..i + 6])
-                                && let Ok(low_unit) = u16::from_str_radix(low_hex, 16)
-                                && (0xDC00..=0xDFFF).contains(&low_unit)
-                            {
-                                i += 6;
-                                let combined = 0x10000
-                                    + (((code_unit as u32 - 0xD800) << 10)
-                                        | (low_unit as u32 - 0xDC00));
-                                if let Some(ch) = char::from_u32(combined) {
-                                    out.push(ch);
-                                    continue;
-                                }
-                            }
-                            if let Some(ch) = char::from_u32(code_unit as u32) {
+                            i += 6;
+                            let combined = 0x10000
+                                + (((code_unit as u32 - 0xD800) << 10)
+                                    | (low_unit as u32 - 0xDC00));
+                            if let Some(ch) = char::from_u32(combined) {
                                 out.push(ch);
+                                continue;
                             }
+                        }
+                        if let Some(ch) = char::from_u32(code_unit as u32) {
+                            out.push(ch);
                         }
                     }
                 }

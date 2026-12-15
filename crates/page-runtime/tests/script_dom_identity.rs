@@ -464,20 +464,36 @@ fn dynamic_import_uses_the_fetch_options_of_the_callback_that_requested_it() {
                 "callbacks.push(i => import('https://cdn.test/' + i));",
             )?;
             for (url, source) in [
-                ("https://cdn.test/0", "import './nested'; export default 'loaded';"),
+                (
+                    "https://cdn.test/0",
+                    "import './nested'; export default 'loaded';",
+                ),
                 ("https://cdn.test/1", "export default 'wrong nonce';"),
                 ("https://cdn.test/nested", "export default 123;"),
             ] {
-                page.register_virtual_response_with_headers(url, 200, vec![
-                    ("Content-Type".into(), "text/javascript".into()),
-                    ("Access-Control-Allow-Origin".into(), "https://page.test".into()),
-                    ("Access-Control-Allow-Credentials".into(), "true".into()),
-                ], source)?;
+                page.register_virtual_response_with_headers(
+                    url,
+                    200,
+                    vec![
+                        ("Content-Type".into(), "text/javascript".into()),
+                        (
+                            "Access-Control-Allow-Origin".into(),
+                            "https://page.test".into(),
+                        ),
+                        ("Access-Control-Allow-Credentials".into(), "true".into()),
+                    ],
+                    source,
+                )?;
             }
-            page.register_virtual_response_with_headers("https://cdn.test/2", 200, vec![
-                ("Content-Type".into(), "text/javascript".into()),
-                ("Access-Control-Allow-Origin".into(), "*".into()),
-            ], "export default 'wrong credentials';")?;
+            page.register_virtual_response_with_headers(
+                "https://cdn.test/2",
+                200,
+                vec![
+                    ("Content-Type".into(), "text/javascript".into()),
+                    ("Access-Control-Allow-Origin".into(), "*".into()),
+                ],
+                "export default 'wrong credentials';",
+            )?;
             Ok(())
         },
     )

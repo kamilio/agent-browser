@@ -96,9 +96,17 @@ fn head_template_keeps_its_scripts_and_nested_markup_inert() {
 fn xml_markup_getters_follow_the_owner_document_and_require_well_formed_nodes() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html(
-        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
-        "<!doctype html><body></body>", "https://example.test/", None, timeout,
-    ).unwrap();
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<!doctype html><body></body>",
+        "https://example.test/",
+        None,
+        timeout,
+    )
+    .unwrap();
     page.evaluate(r#"
         const xml = new DOMParser().parseFromString('<r xmlns="urn:example"><a/><a/></r>', 'application/xml');
         const r = xml.documentElement;
@@ -127,15 +135,28 @@ fn xml_markup_getters_follow_the_owner_document_and_require_well_formed_nodes() 
 fn html_frame_loads_observe_the_current_navigation_and_native_document() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html_with_setup(
-        Limits { memory_bytes: 24 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
-        "<!doctype html><body></body>", "https://example.test/page", None, timeout, |page| {
-            page.register_virtual_response_with_headers("https://other.test/x", 200,
+        Limits {
+            memory_bytes: 24 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<!doctype html><body></body>",
+        "https://example.test/page",
+        None,
+        timeout,
+        |page| {
+            page.register_virtual_response_with_headers(
+                "https://other.test/x",
+                200,
                 vec![("Content-Type".into(), "text/html".into())],
-                "<script>parent.document.body.id='leaked'</script>")?;
+                "<script>parent.document.body.id='leaked'</script>",
+            )?;
             Ok(())
         },
-    ).unwrap();
-    page.evaluate(r#"
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
         const f = document.createElement('iframe'), seen = [];
         f.srcdoc = '<p>discarded</p>';
         if (f.contentDocument !== null) throw Error('detached frame loaded');
@@ -166,8 +187,13 @@ fn html_frame_loads_observe_the_current_navigation_and_native_document() {
         f.setAttribute('sandbox', '');
         if (f.contentDocument !== null) throw Error('opaque sandbox exposed cached document');
         f.removeAttribute('sandbox');
-    "#, "frame-load.js", timeout).unwrap();
-    page.advance_timers(Duration::from_millis(20), timeout).unwrap();
+    "#,
+        "frame-load.js",
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(20), timeout)
+        .unwrap();
     page.evaluate(r#"
         if (JSON.stringify(seen) !== '[[true,"current"],"subtree"]') throw Error(JSON.stringify(seen));
     "#, "frame-events.js", timeout).unwrap();
@@ -388,11 +414,18 @@ fn inline_script_hashes_match_exact_source_in_pages_and_frames() {
 fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html(
-        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
         r#"<meta http-equiv=Content-Security-Policy content="script-src 'nonce-ok' 'report-sample'">
            <meta http-equiv=Content-Security-Policy content="default-src 'nonce-ok'"><body>"#,
-        "https://example.test/page#private", None, timeout,
-    ).unwrap();
+        "https://example.test/page#private",
+        None,
+        timeout,
+    )
+    .unwrap();
     page.evaluate(r#"
         const observed = [], topEvents = [];
         document.addEventListener('securitypolicyviolation', e => topEvents.push(e));
@@ -408,7 +441,8 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
         document.body.appendChild(topScript);
         if (w.blocked || observed.length || topEvents.length) throw Error('violation delivered synchronously');
     "#, "listen.js", timeout).unwrap();
-    page.advance_timers(Duration::from_millis(10), timeout).unwrap();
+    page.advance_timers(Duration::from_millis(10), timeout)
+        .unwrap();
     page.evaluate(r#"
         if (observed.length !== 5 || observed.some(([e, t], i) =>
             !(e instanceof w.SecurityPolicyViolationEvent) || !e.isTrusted || !e.bubbles || !e.composed ||
@@ -427,7 +461,11 @@ fn blocked_scripts_queue_one_violation_per_policy_in_the_originating_document() 
 fn zero_delay_intervals_keep_registration_order_across_windows_and_handler_types() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(
-        Limits { memory_bytes: 24 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        Limits {
+            memory_bytes: 24 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
         "<iframe></iframe>",
         "https://example.test/",
         None,
@@ -443,13 +481,15 @@ fn zero_delay_intervals_keep_registration_order_across_windows_and_handler_types
         "#,
         "schedule.js",
         timeout,
-    ).unwrap();
+    )
+    .unwrap();
     page.advance_timers(Duration::ZERO, timeout).unwrap();
     page.evaluate(
         "if (log.join() !== 'string,frame,timeout,interval') throw Error(log)",
         "check.js",
         timeout,
-    ).unwrap();
+    )
+    .unwrap();
 }
 
 #[test]
@@ -607,10 +647,18 @@ fn javascript_navigation_is_canceled_by_document_open_and_respects_script_restri
 fn navigation_uses_parsed_urls_before_queuing_side_effects() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(
-        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
-        "<base href='/assets/'><body><a></a>", "https://example.test/page", None,
-    ).unwrap();
-    page.set_csp_header("script-src 'none' 'report-sample'").unwrap();
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<base href='/assets/'><body><a></a>",
+        "https://example.test/page",
+        None,
+    )
+    .unwrap();
+    page.set_csp_header("script-src 'none' 'report-sample'")
+        .unwrap();
     page.evaluate(r#"
         const a = document.querySelector('a'), samples = [];
         document.addEventListener('securitypolicyviolation', e => samples.push(e.sample));
@@ -625,9 +673,14 @@ fn navigation_uses_parsed_urls_before_queuing_side_effects() {
         if (globalThis.__cdpDownloadsQueue?.length) throw Error('queued a download');
         if (open('child').location.href !== 'https://example.test/assets/child') throw Error('wrong base');
     "#, "navigate.js", timeout).unwrap();
-    page.advance_timers(Duration::from_millis(5), timeout).unwrap();
-    page.evaluate("if (samples.join() !== 'javascript:void 0;//file.pdf') throw Error(samples)",
-                  "check.js", timeout).unwrap();
+    page.advance_timers(Duration::from_millis(5), timeout)
+        .unwrap();
+    page.evaluate(
+        "if (samples.join() !== 'javascript:void 0;//file.pdf') throw Error(samples)",
+        "check.js",
+        timeout,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -851,11 +904,19 @@ fn handler_attribute_reports_at_assignment_and_stays_blocked_after_adoption() {
 fn pointer_moves_reach_a_nested_frame_window_once() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::load_html(
-        Limits { memory_bytes: 16 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
-        r#"<iframe srcdoc="<iframe></iframe>"></iframe>"#, "https://example.test/",
-        None, timeout,
-    ).unwrap();
-    page.evaluate(r#"
+        Limits {
+            memory_bytes: 16 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        r#"<iframe srcdoc="<iframe></iframe>"></iframe>"#,
+        "https://example.test/",
+        None,
+        timeout,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
         const outer = document.querySelector('iframe');
         const inner = outer.contentDocument.querySelector('iframe');
         const win = inner.contentWindow;
@@ -866,5 +927,9 @@ fn pointer_moves_reach_a_nested_frame_window_once() {
         for (let i = 0; i < 2; i++)
             __dispatchIframeMouseEvent(outer, 'mouseMoved', 1, 1, 0, {}, 0);
         if (moves !== 1) throw Error('nested pointer listener fired ' + moves + ' times');
-    "#, "frame-pointer.js", timeout).unwrap();
+    "#,
+        "frame-pointer.js",
+        timeout,
+    )
+    .unwrap();
 }

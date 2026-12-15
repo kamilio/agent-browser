@@ -2,10 +2,10 @@
 //! network/CSP/cookie enforcement, and deterministic timer/event-loop scheduler.
 
 mod async_fetch;
+mod canvas_pixels;
 pub mod dom_bridge;
 mod form_data;
 mod script_cache;
-mod canvas_pixels;
 mod software_authenticator;
 mod stylesheets;
 mod video_color;
@@ -393,7 +393,11 @@ impl PageRuntime {
                     .is_some_and(|end| Instant::now() >= end)
         })));
         Ok(Self {
-            engine: Some(Engine { run_timer: None, context, runtime }),
+            engine: Some(Engine {
+                run_timer: None,
+                context,
+                runtime,
+            }),
             dom: None,
             module_slot,
             limits,
@@ -417,10 +421,12 @@ impl PageRuntime {
                 .catch(&ctx)
                 .map_err(|err| RuntimeError::Engine(err.to_string()))?;
             let globals = ctx.globals();
-            let run: Function = globals.get("__agentBrowserRunTimer")
+            let run: Function = globals
+                .get("__agentBrowserRunTimer")
                 .catch(&ctx)
                 .map_err(|err| RuntimeError::Engine(err.to_string()))?;
-            globals.remove("__agentBrowserRunTimer")
+            globals
+                .remove("__agentBrowserRunTimer")
                 .catch(&ctx)
                 .map_err(|err| RuntimeError::Engine(err.to_string()))?;
             Ok::<_, RuntimeError>(Persistent::save(&ctx, run))
@@ -507,8 +513,11 @@ impl PageRuntime {
             let mut sync_list = Vec::new();
             let mut defer_list = Vec::new();
             let body = tree.body().ok().flatten().filter(|&id| {
-                tree.get(id)
-                    .is_ok_and(|node| node.attributes.iter().any(|(name, _)| name.starts_with("on")))
+                tree.get(id).is_ok_and(|node| {
+                    node.attributes
+                        .iter()
+                        .any(|(name, _)| name.starts_with("on"))
+                })
             });
             let mut body_at = None;
             let setup_changed_tree = tree.revision() != parsed_revision;
@@ -527,7 +536,8 @@ impl PageRuntime {
                         continue;
                     }
                     let attr = |name| {
-                        node.attribute_index_ns(None, name).map(|i| node.attributes[i].1.as_str())
+                        node.attribute_index_ns(None, name)
+                            .map(|i| node.attributes[i].1.as_str())
                     };
                     let src = node.script_src();
                     let code = tree.child_text_content(id).unwrap_or_default();
@@ -535,13 +545,15 @@ impl PageRuntime {
                         dom.unstarted_scripts.insert(id);
                         continue;
                     }
-                    let Some(kind) = script_kind(node) else { continue };
+                    let Some(kind) = script_kind(node) else {
+                        continue;
+                    };
                     let skip = kind == ScriptKind::Classic && skip_classic_script(node);
                     if !skip && kind != ScriptKind::SpeculationRules {
                         let nonce = attr("nonce").map(str::to_owned);
                         let credentials = dom_bridge::script_credentials(attr("crossorigin"));
-                        let is_deferred = src.is_some()
-                            && (attr("defer").is_some() || attr("async").is_some());
+                        let is_deferred =
+                            src.is_some() && (attr("defer").is_some() || attr("async").is_some());
                         let src = src.map(str::to_owned);
                         if kind == ScriptKind::ImportMap {
                             sync_list.push(ScriptItem::ImportMap(id, code, nonce));
@@ -549,7 +561,8 @@ impl PageRuntime {
                             defer_list.push(ScriptItem::Module {
                                 node_id: id,
                                 src,
-                                nonce, credentials,
+                                nonce,
+                                credentials,
                                 code,
                             });
                         } else {
@@ -605,7 +618,7 @@ impl PageRuntime {
             count
         }
         let ssr_control_count = if is_live_socket {
-            page.with_tree(|tree| count_dom_controls(tree))?
+            page.with_tree(count_dom_controls)?
         } else {
             0
         };
@@ -676,7 +689,12 @@ impl PageRuntime {
             match item {
                 ScriptItem::ImportMap(node_id, json_text, nonce) => {
                     if !page.with_dom_mut(|dom| {
-                        dom.check_inline_script(dom.tree.root(), node_id, nonce.as_deref(), &json_text)
+                        dom.check_inline_script(
+                            dom.tree.root(),
+                            node_id,
+                            nonce.as_deref(),
+                            &json_text,
+                        )
                     })?? {
                         continue;
                     }
@@ -689,7 +707,8 @@ impl PageRuntime {
                 ScriptItem::Classic {
                     node_id,
                     src,
-                    nonce, credentials,
+                    nonce,
+                    credentials,
                     code,
                 } => {
                     if let Some(src_spec) = src {
@@ -778,7 +797,12 @@ impl PageRuntime {
                             }
                         }
                         let allowed = page.with_dom_mut(|dom| {
-                            dom.check_inline_script(dom.tree.root(), node_id, nonce.as_deref(), &code)
+                            dom.check_inline_script(
+                                dom.tree.root(),
+                                node_id,
+                                nonce.as_deref(),
+                                &code,
+                            )
                         })??;
                         if !allowed {
                             continue;
@@ -822,7 +846,8 @@ impl PageRuntime {
                 ScriptItem::Module {
                     node_id,
                     src,
-                    nonce, credentials,
+                    nonce,
+                    credentials,
                     code,
                 } => {
                     if let Some(src_spec) = src {
@@ -894,7 +919,12 @@ impl PageRuntime {
                             break;
                         }
                         let allowed = page.with_dom_mut(|dom| {
-                            dom.check_inline_script(dom.tree.root(), node_id, nonce.as_deref(), &code)
+                            dom.check_inline_script(
+                                dom.tree.root(),
+                                node_id,
+                                nonce.as_deref(),
+                                &code,
+                            )
                         })??;
                         if !allowed {
                             continue;
@@ -910,9 +940,20 @@ impl PageRuntime {
                         } else {
                             timeout
                         };
-                        match page.evaluate_module_with_reporting(&code, &mod_url, eval_timeout, Some((credentials, nonce))) {
+                        match page.evaluate_module_with_reporting(
+                            &code,
+                            &mod_url,
+                            eval_timeout,
+                            Some((credentials, nonce)),
+                        ) {
                             Ok(false) => {
-                                page.dispatch_event(EventTargetId::Node(node_id), "error", false, false, timeout)?;
+                                page.dispatch_event(
+                                    EventTargetId::Node(node_id),
+                                    "error",
+                                    false,
+                                    false,
+                                    timeout,
+                                )?;
                             }
                             Err(err) if !is_live_socket => return Err(err),
                             _ => {}
@@ -970,8 +1011,13 @@ impl PageRuntime {
         if page.with_dom_mut(|dom| {
             dom.load_waiting_for_scripts = !dom.pending_scripts.is_empty();
             !dom.load_waiting_for_scripts
-        })? && let Err(err) = page.dispatch_event(EventTargetId::Window, "load", false, false, lifecycle_timeout)
-            && !is_live_socket
+        })? && let Err(err) = page.dispatch_event(
+            EventTargetId::Window,
+            "load",
+            false,
+            false,
+            lifecycle_timeout,
+        ) && !is_live_socket
         {
             return Err(err);
         }
@@ -1155,6 +1201,10 @@ impl PageRuntime {
         self.with_dom(|dom| dom.cookies.clone())
     }
 
+    #[allow(
+        clippy::type_complexity,
+        reason = "Return the existing local/session storage maps without a wrapper"
+    )]
     pub fn export_web_storage(
         &self,
     ) -> Result<
@@ -1207,7 +1257,8 @@ impl PageRuntime {
         target_url: &str,
     ) -> Result<(), RuntimeError> {
         self.with_dom_mut(|dom| -> Result<(), DomError> {
-            dom.add_import_entry(&dom.document_base()?.into_owned(), None, specifier, Some(target_url));
+            let base = dom.document_base()?.into_owned();
+            dom.add_import_entry(&base, None, specifier, Some(target_url));
             Ok(())
         })??;
         Ok(())
@@ -1250,6 +1301,10 @@ impl PageRuntime {
         .map_err(RuntimeError::from)
     }
 
+    #[allow(
+        clippy::type_complexity,
+        reason = "QuickJS decodes the JavaScript scope/key/target tuples directly"
+    )]
     fn parse_and_register_import_map(&mut self, json_text: &str) -> Result<(), RuntimeError> {
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let entries: Vec<rquickjs::prelude::List<(Option<String>, String, Option<String>)>> = engine.context.with(|ctx| {
@@ -1310,16 +1365,25 @@ impl PageRuntime {
                 .map_err(|e| NetError::InvalidUrl(e.to_string()))?;
             let timeout = || {
                 dom.live_load_deadline
-                    .map(|d| d.saturating_duration_since(Instant::now()).min(Duration::from_millis(500)))
+                    .map(|d| {
+                        d.saturating_duration_since(Instant::now())
+                            .min(Duration::from_millis(500))
+                    })
                     .unwrap_or(Duration::from_millis(500))
             };
             if !module
                 && !dom.virtual_responses.is_empty()
                 && matches!(url.protocol(), "http:" | "https:")
-                && dom.virtual_responses.contains_key(url.href().split('#').next().unwrap())
+                && dom
+                    .virtual_responses
+                    .contains_key(url.href().split('#').next().unwrap())
             {
                 let loaded = dom.fetch_registered_classic(
-                    node_id, doc_url, url.href().to_owned(), limit, timeout(),
+                    node_id,
+                    doc_url,
+                    url.href().to_owned(),
+                    limit,
+                    timeout(),
                 )?;
                 return Ok(Some((loaded.url, loaded.code, Some(loaded.muted))));
             }
@@ -1347,7 +1411,8 @@ impl PageRuntime {
                 return Ok(Some((href, code, None)));
             }
             if let Some(credentials) = credentials {
-                let code = dom.fetch_http_module(&href, nonce, credentials, limit, timeout(), false)?;
+                let code =
+                    dom.fetch_http_module(&href, nonce, credentials, limit, timeout(), false)?;
                 return Ok(Some((href, code, None)));
             }
             if let Some(code) = dom.script_source(&href) {
@@ -1726,19 +1791,19 @@ impl PageRuntime {
                 } else if input_type == "radio" {
                     tree.set_control_checked(element, true)?;
                 }
-            } else if node.is_html_element() && node.tag_name == "summary" {
-                if let Some(parent_id) = node.parent {
-                    if let Ok(parent_node) = tree.get(parent_id) {
-                        if parent_node.is_html_element() && parent_node.tag_name == "details" {
-                            if parent_node.get_attribute("open").is_some() {
-                                tree.remove_attribute(parent_id, "open")?;
-                            } else {
-                                tree.set_attribute(parent_id, "open", "")?;
-                            }
-                            toggled_details = Some(parent_id);
-                        }
-                    }
+            } else if node.is_html_element()
+                && node.tag_name == "summary"
+                && let Some(parent_id) = node.parent
+                && let Ok(parent_node) = tree.get(parent_id)
+                && parent_node.is_html_element()
+                && parent_node.tag_name == "details"
+            {
+                if parent_node.get_attribute("open").is_some() {
+                    tree.remove_attribute(parent_id, "open")?;
+                } else {
+                    tree.set_attribute(parent_id, "open", "")?;
                 }
+                toggled_details = Some(parent_id);
             }
             Ok(())
         })??;
@@ -1784,8 +1849,12 @@ impl PageRuntime {
                 ));
             }
             let node = tree.get(element)?;
-            if matches!(node.tag_name.as_str(), "input" | "textarea") && node.get_attribute("readonly").is_some() {
-                return Err(DomError::InvalidInput("Cannot fill a readonly control".to_owned()));
+            if matches!(node.tag_name.as_str(), "input" | "textarea")
+                && node.get_attribute("readonly").is_some()
+            {
+                return Err(DomError::InvalidInput(
+                    "Cannot fill a readonly control".to_owned(),
+                ));
             }
             tree.set_active_element(Some(element))?;
             let is_editable = tree.is_content_editable(element);
@@ -2117,11 +2186,10 @@ impl PageRuntime {
             if let Some(i) = val.as_int() {
                 return Ok(i.to_string());
             }
-            if let Some(s) = val.as_string() {
-                if let Ok(rust_str) = s.to_string() {
+            if let Some(s) = val.as_string()
+                && let Ok(rust_str) = s.to_string() {
                     return Ok(rust_str);
                 }
-            }
             let stringify: Function = match ctx.globals().get("__agentBrowserStringifyVal") {
                 Ok(f) => f,
                 Err(_) => {
@@ -2198,8 +2266,13 @@ impl PageRuntime {
                         bytes.push(0);
                         unsafe {
                             let raw = ctx.as_raw().as_ptr();
-                            let value = qjs::JS_Eval(raw, bytes.as_ptr().cast(), len as _,
-                                filename.as_ptr(), qjs::JS_EVAL_TYPE_GLOBAL as _);
+                            let value = qjs::JS_Eval(
+                                raw,
+                                bytes.as_ptr().cast(),
+                                len as _,
+                                filename.as_ptr(),
+                                qjs::JS_EVAL_TYPE_GLOBAL as _,
+                            );
                             if qjs::JS_IsException(value) {
                                 Err(rquickjs::Error::Exception)
                             } else {
@@ -2385,8 +2458,13 @@ impl PageRuntime {
             })();
             match compiled {
                 Ok(promise) => Ok(promise),
-                Err(rquickjs::Error::Exception) if report_to_window
-                    && self.dom.as_ref().is_some_and(|dom| dom.borrow().module_fetch_failed.get()) => {
+                Err(rquickjs::Error::Exception)
+                    if report_to_window
+                        && self
+                            .dom
+                            .as_ref()
+                            .is_some_and(|dom| dom.borrow().module_fetch_failed.get()) =>
+                {
                     ctx.catch();
                     fetched = false;
                     Ok(None)
@@ -2493,8 +2571,13 @@ impl PageRuntime {
                             )?;
                             "load"
                         }
-                        dom_bridge::PreparedKind::ExternalModule | dom_bridge::PreparedKind::InlineModule => {
-                            if !self.execute_module_internal(&script.code, &script.url, Some(script.fetch_options))? {
+                        dom_bridge::PreparedKind::ExternalModule
+                        | dom_bridge::PreparedKind::InlineModule => {
+                            if !self.execute_module_internal(
+                                &script.code,
+                                &script.url,
+                                Some(script.fetch_options),
+                            )? {
                                 "error"
                             } else if kind == dom_bridge::PreparedKind::InlineModule {
                                 continue;
@@ -2557,10 +2640,13 @@ impl PageRuntime {
                     None
                 };
             let call_res = engine.context.with(|ctx| {
-                let run_fn = run_timer.clone().restore(&ctx)
+                let run_fn = run_timer
+                    .clone()
+                    .restore(&ctx)
                     .map_err(|e| RuntimeError::Engine(e.to_string()))?;
                 let revision = dom.borrow().tree.revision() as f64;
-                run_fn.call::<_, ()>((timer.id as i64, timer.due_ms as f64, revision))
+                run_fn
+                    .call::<_, ()>((timer.id as i64, timer.due_ms as f64, revision))
                     .catch(&ctx)
                     .map_err(|e| self.map_js_error(&ctx, e))
             });
@@ -2650,7 +2736,12 @@ impl PageRuntime {
         };
         let (path, no_listeners) = {
             let borrow = dom.borrow();
-            (borrow.events.compute_path(&borrow.tree, target, type_name)?, borrow.events.listener_count() == 0)
+            (
+                borrow
+                    .events
+                    .compute_path(&borrow.tree, target, type_name)?,
+                borrow.events.listener_count() == 0,
+            )
         };
         let encode_target = |t: EventTargetId| -> i64 {
             match t {
@@ -2668,7 +2759,14 @@ impl PageRuntime {
                 .catch(&ctx)
                 .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
             let ev: Value = begin
-                .call((target_raw, type_name, bubbles, cancelable, raw_path, no_listeners))
+                .call((
+                    target_raw,
+                    type_name,
+                    bubbles,
+                    cancelable,
+                    raw_path,
+                    no_listeners,
+                ))
                 .catch(&ctx)
                 .map_err(|e| {
                     self.stop_reason()
@@ -3013,7 +3111,8 @@ enum ScriptKind {
 
 fn has_script_text(tree: &DocumentTree, node: &agent_browser_dom::DocumentNode) -> bool {
     node.children.iter().any(|&id| {
-        tree.get(id).is_ok_and(|child| child.kind.is_text() && !child.data.is_empty())
+        tree.get(id)
+            .is_ok_and(|child| child.kind.is_text() && !child.data.is_empty())
     })
 }
 

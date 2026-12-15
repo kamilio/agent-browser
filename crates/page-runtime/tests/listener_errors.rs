@@ -41,9 +41,16 @@ fn listener_exceptions_are_reported_without_canceling_dispatch_or_anchor_activat
 fn explicit_reports_stay_with_the_receiver_and_do_not_inspect_page_objects() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(
-        Limits { memory_bytes: 24 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
-        "<iframe></iframe>", "https://events.example/", None,
-    ).unwrap();
+        Limits {
+            memory_bytes: 24 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<iframe></iframe>",
+        "https://events.example/",
+        None,
+    )
+    .unwrap();
     page.evaluate(r#"
         const frame = document.querySelector('iframe').contentWindow, calls = [];
         let accessed = 0;
@@ -86,9 +93,16 @@ fn explicit_reports_stay_with_the_receiver_and_do_not_inspect_page_objects() {
 fn worker_reports_are_local_unless_the_error_is_unhandled() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(
-        Limits { memory_bytes: 24 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
-        "<body>", "https://events.example/", None,
-    ).unwrap();
+        Limits {
+            memory_bytes: 24 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body>",
+        "https://events.example/",
+        None,
+    )
+    .unwrap();
     page.evaluate(r#"
         const seen = [], forwarded = [];
         window.onerror = () => { seen.push('wrong window'); };
@@ -110,21 +124,35 @@ fn worker_reports_are_local_unless_the_error_is_unhandled() {
         worker.onmessage = e => seen.push(...e.data);
         worker.onerror = e => forwarded.push(e.message, e.error, e.isTrusted);
     "#, "worker-report.js", timeout).unwrap();
-    page.advance_timers(Duration::from_millis(50), timeout).unwrap();
-    page.evaluate(r#"
+    page.advance_timers(Duration::from_millis(50), timeout)
+        .unwrap();
+    page.evaluate(
+        r#"
         if (seen.join() !== 'true,5,synthetic,true,handled,true,true,unhandled,true,true' ||
             forwarded.join() !== 'unhandled,,true') throw Error(JSON.stringify({seen,forwarded}));
-    "#, "check.js", timeout).unwrap();
+    "#,
+        "check.js",
+        timeout,
+    )
+    .unwrap();
 }
 
 #[test]
 fn child_window_error_handlers_distinguish_error_events_from_ordinary_events() {
     let timeout = Duration::from_secs(2);
     let mut page = PageRuntime::from_html(
-        Limits { memory_bytes: 24 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
-        "<iframe srcdoc='<frameset></frameset>'></iframe>", "https://events.example/", None,
-    ).unwrap();
-    page.evaluate(r#"
+        Limits {
+            memory_bytes: 24 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<iframe srcdoc='<frameset></frameset>'></iframe>",
+        "https://events.example/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(
+        r#"
         const win = document.querySelector("iframe").contentWindow;
         const frameset = win.document.querySelector("frameset"), reason = {}, seen = [];
         frameset.onerror = function(...args) { seen.push([this, ...args]); return true; };
@@ -141,7 +169,11 @@ fn child_window_error_handlers_distinguish_error_events_from_ordinary_events() {
             if (args.length !== 2 || args[0] !== win || args[1] !== ordinary)
                 throw Error("wrong Event arguments");
         }
-    "#, "child-errors.js", timeout).unwrap();
+    "#,
+        "child-errors.js",
+        timeout,
+    )
+    .unwrap();
 }
 
 #[test]

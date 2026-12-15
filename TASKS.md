@@ -10,13 +10,6 @@ Current capabilities and the deployed Zoom/Okta integration are documented in
 history. Keep this file limited to unresolved work and the evidence needed to
 close it; remove items when their acceptance gates pass.
 
-## Test and development blockers
-
-- [ ] Resolve the reference browser's “No usable sandbox” startup failure so
-  candidate builds can complete independent live Zoom media checks.
-- [ ] Resolve repository-wide formatting drift and existing Clippy warnings
-  without bundling unrelated code changes into feature patches.
-
 ## Zoom media acceptance
 
 Live testing is authorized in `https://quora.zoom.us/j/7982110526`.

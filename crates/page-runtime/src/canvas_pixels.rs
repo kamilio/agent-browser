@@ -26,10 +26,10 @@ pub(crate) fn style(raw: String, p3: bool) -> Option<List<(String, u32, u32)>> {
                 {
                     return None;
                 }
-            } else if name.eq_ignore_ascii_case("hsl") || name.eq_ignore_ascii_case("hsla") {
-                if !fields[1].ends_with('%') || !fields[2].ends_with('%') {
-                    return None;
-                }
+            } else if (name.eq_ignore_ascii_case("hsl") || name.eq_ignore_ascii_case("hsla"))
+                && (!fields[1].ends_with('%') || !fields[2].ends_with('%'))
+            {
+                return None;
             }
             normalized = format!("{name}({})", fields.join(","));
             &normalized

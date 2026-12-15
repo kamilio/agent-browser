@@ -540,10 +540,10 @@ impl NativeAudioGraph {
 
     pub fn disconnect(&mut self, from: AudioNodeId, to: Option<AudioNodeId>) -> Result<(), String> {
         if let Some(dest) = to {
-            if let Some(node) = self.nodes.get_mut(&dest) {
-                if node.inputs.remove(&from) {
-                    self.edges = self.edges.saturating_sub(1);
-                }
+            if let Some(node) = self.nodes.get_mut(&dest)
+                && node.inputs.remove(&from)
+            {
+                self.edges = self.edges.saturating_sub(1);
             }
         } else {
             for node in self.nodes.values_mut() {

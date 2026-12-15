@@ -173,10 +173,10 @@ impl AsyncFetchResponses {
     }
 
     pub(crate) fn cancel(&self, id: u64) {
-        if let Ok(mut state) = self.0.lock() {
-            if let Some(Response::Ready(response)) = state.responses.remove(&id) {
-                state.bytes -= response_bytes(&response);
-            }
+        if let Ok(mut state) = self.0.lock()
+            && let Some(Response::Ready(response)) = state.responses.remove(&id)
+        {
+            state.bytes -= response_bytes(&response);
         }
     }
 

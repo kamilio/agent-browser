@@ -172,19 +172,20 @@ fn format_ax_node(node: &AccessibilityNode, depth: usize, out: &mut Vec<String>)
     if let Some(ref_id) = &node.ref_id {
         line.push_str(&format!(" [{ref_id}]"));
     }
-    if let Some(val) = &node.value {
-        if !val.is_empty() && val != &node.name {
-            let escaped = val.replace('"', "\\\"");
-            line.push_str(&format!(" value=\"{escaped}\""));
-        }
+    if let Some(val) = &node.value
+        && !val.is_empty()
+        && val != &node.name
+    {
+        let escaped = val.replace('"', "\\\"");
+        line.push_str(&format!(" value=\"{escaped}\""));
     }
     if node.disabled {
         line.push_str(" [disabled]");
     }
-    if let Some(checked) = node.checked {
-        if checked {
-            line.push_str(" [checked]");
-        }
+    if let Some(checked) = node.checked
+        && checked
+    {
+        line.push_str(" [checked]");
     }
     if node.focused {
         line.push_str(" [focused]");
@@ -396,10 +397,10 @@ fn is_subtree_hidden(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId) 
             return true;
         }
     }
-    if let Some(style) = layout.style_of(node_id) {
-        if style.display == Display::None || !style.is_visible() {
-            return true;
-        }
+    if let Some(style) = layout.style_of(node_id)
+        && (style.display == Display::None || !style.is_visible())
+    {
+        return true;
     }
     false
 }
@@ -704,13 +705,13 @@ fn compute_accessible_name(
             }
         }
     }
-    if tag == "img" || tag == "input" {
-        if let Some(alt) = node.get_attribute("alt") {
-            let trimmed = collapse_whitespace(alt);
-            let lower = trimmed.to_ascii_lowercase();
-            if !trimmed.is_empty() && !lower.contains("[object object]") && lower != "undefined" {
-                return trimmed;
-            }
+    if (tag == "img" || tag == "input")
+        && let Some(alt) = node.get_attribute("alt")
+    {
+        let trimmed = collapse_whitespace(alt);
+        let lower = trimmed.to_ascii_lowercase();
+        if !trimmed.is_empty() && !lower.contains("[object object]") && lower != "undefined" {
+            return trimmed;
         }
     }
     let text = extract_visible_text_from_node(tree, layout, node_id);
@@ -997,7 +998,7 @@ fn dedup_repeating_children(
             .collect();
         if texts.iter().all(|t| !t.is_empty()) {
             for k in 2..=(elem_children.len() / 2) {
-                if elem_children.len() % k == 0 {
+                if elem_children.len().is_multiple_of(k) {
                     let is_periodic = (k..elem_children.len()).all(|i| texts[i] == texts[i % k]);
                     if is_periodic {
                         let keep_set: std::collections::HashSet<NodeId> =
@@ -1865,8 +1866,7 @@ fn render_markdown_node(
                             || (node.children.iter().any(|&cid| {
                                 tree.get(cid)
                                     .map(|cn| {
-                                        cn.kind.is_text()
-                                            && cn.data.trim().chars().count() >= 2
+                                        cn.kind.is_text() && cn.data.trim().chars().count() >= 2
                                     })
                                     .unwrap_or(false)
                             }) && node
@@ -1955,7 +1955,11 @@ pub fn serialize_form(tree: &DocumentTree, form_or_control_id: NodeId) -> Option
         tree,
         tree.root(),
         form_id,
-        if form_or_control_id != form_id { Some(form_or_control_id) } else { None },
+        if form_or_control_id != form_id {
+            Some(form_or_control_id)
+        } else {
+            None
+        },
         &mut fields,
     );
 
@@ -1972,8 +1976,14 @@ fn find_enclosing_form(tree: &DocumentTree, start: NodeId) -> Option<NodeId> {
     if let Ok(start_node) = tree.get(start)
         && let Some(form_attr) = start_node.get_attribute("form")
     {
-        let target = agent_browser_dom::DocumentQueries::get_element_by_id(tree, tree.root(), form_attr).ok()??;
-        return tree.get(target).ok().filter(|node| node.tag_name.eq_ignore_ascii_case("form")).map(|_| target);
+        let target =
+            agent_browser_dom::DocumentQueries::get_element_by_id(tree, tree.root(), form_attr)
+                .ok()??;
+        return tree
+            .get(target)
+            .ok()
+            .filter(|node| node.tag_name.eq_ignore_ascii_case("form"))
+            .map(|_| target);
     }
     let mut cur = Some(start);
     while let Some(id) = cur {
@@ -2002,50 +2012,49 @@ fn collect_form_controls(
     if node.kind == NodeKind::Element {
         let tag = node.tag_name.to_ascii_lowercase();
         let disabled = tree.is_disabled(node_id);
-        if !disabled {
-            if let Some(name) = node.get_attribute("name").filter(|name| !name.is_empty())
-                && find_enclosing_form(tree, node_id) == Some(form_id)
-            {
-                match tag.as_str() {
-                    "input" => {
-                        let input_type = node
-                            .get_attribute("type")
-                            .unwrap_or("text")
-                            .to_ascii_lowercase();
-                        match input_type.as_str() {
-                            "checkbox" | "radio" => {
-                                if tree.control_checked(node_id).unwrap_or(false) {
-                                    let val = tree
-                                        .control_value(node_id)
-                                        .ok()
-                                        .filter(|v| !v.is_empty())
-                                        .unwrap_or_else(|| "on".to_owned());
-                                    fields.push((name.to_owned(), val));
-                                }
+        if !disabled
+            && let Some(name) = node.get_attribute("name").filter(|name| !name.is_empty())
+            && find_enclosing_form(tree, node_id) == Some(form_id)
+        {
+            match tag.as_str() {
+                "input" => {
+                    let input_type = node
+                        .get_attribute("type")
+                        .unwrap_or("text")
+                        .to_ascii_lowercase();
+                    match input_type.as_str() {
+                        "checkbox" | "radio" => {
+                            if tree.control_checked(node_id).unwrap_or(false) {
+                                let val = tree
+                                    .control_value(node_id)
+                                    .ok()
+                                    .filter(|v| !v.is_empty())
+                                    .unwrap_or_else(|| "on".to_owned());
+                                fields.push((name.to_owned(), val));
                             }
-                            "submit" | "button" | "image" => {
-                                if submitter == Some(node_id) {
-                                    let val = tree.control_value(node_id).unwrap_or_default();
-                                    fields.push((name.to_owned(), val));
-                                }
-                            }
-                            "reset" | "file" => {}
-                            _ => {
+                        }
+                        "submit" | "button" | "image" => {
+                            if submitter == Some(node_id) {
                                 let val = tree.control_value(node_id).unwrap_or_default();
                                 fields.push((name.to_owned(), val));
                             }
                         }
+                        "reset" | "file" => {}
+                        _ => {
+                            let val = tree.control_value(node_id).unwrap_or_default();
+                            fields.push((name.to_owned(), val));
+                        }
                     }
-                    "textarea" | "select" => {
-                        let val = tree.control_value(node_id).unwrap_or_default();
-                        fields.push((name.to_owned(), val));
-                    }
-                    "button" if submitter == Some(node_id) => {
-                        let val = tree.control_value(node_id).unwrap_or_default();
-                        fields.push((name.to_owned(), val));
-                    }
-                    _ => {}
                 }
+                "textarea" | "select" => {
+                    let val = tree.control_value(node_id).unwrap_or_default();
+                    fields.push((name.to_owned(), val));
+                }
+                "button" if submitter == Some(node_id) => {
+                    let val = tree.control_value(node_id).unwrap_or_default();
+                    fields.push((name.to_owned(), val));
+                }
+                _ => {}
             }
         }
     }
@@ -2355,12 +2364,11 @@ pub fn resolve_target_locator(
         TargetLocator::TestId { value } => {
             let mut out = Vec::new();
             for node_id in walk_tree(tree, tree.root()) {
-                if let Ok(node) = tree.get(node_id) {
-                    if node.kind == NodeKind::Element
-                        && node.get_attribute("data-testid") == Some(value.as_str())
-                    {
-                        out.push(node_id);
-                    }
+                if let Ok(node) = tree.get(node_id)
+                    && node.kind == NodeKind::Element
+                    && node.get_attribute("data-testid") == Some(value.as_str())
+                {
+                    out.push(node_id);
                 }
             }
             Ok(out)
@@ -2368,13 +2376,12 @@ pub fn resolve_target_locator(
         TargetLocator::Placeholder { value, exact } => {
             let mut out = Vec::new();
             for node_id in walk_tree(tree, tree.root()) {
-                if let Ok(node) = tree.get(node_id) {
-                    if node.kind == NodeKind::Element
-                        && let Some(attr) = node.get_attribute("placeholder")
-                        && match_locator_text(attr, value, *exact, false)
-                    {
-                        out.push(node_id);
-                    }
+                if let Ok(node) = tree.get(node_id)
+                    && node.kind == NodeKind::Element
+                    && let Some(attr) = node.get_attribute("placeholder")
+                    && match_locator_text(attr, value, *exact, false)
+                {
+                    out.push(node_id);
                 }
             }
             Ok(out)
@@ -2382,13 +2389,12 @@ pub fn resolve_target_locator(
         TargetLocator::AltText { value, exact } => {
             let mut out = Vec::new();
             for node_id in walk_tree(tree, tree.root()) {
-                if let Ok(node) = tree.get(node_id) {
-                    if node.kind == NodeKind::Element
-                        && let Some(attr) = node.get_attribute("alt")
-                        && match_locator_text(attr, value, *exact, false)
-                    {
-                        out.push(node_id);
-                    }
+                if let Ok(node) = tree.get(node_id)
+                    && node.kind == NodeKind::Element
+                    && let Some(attr) = node.get_attribute("alt")
+                    && match_locator_text(attr, value, *exact, false)
+                {
+                    out.push(node_id);
                 }
             }
             Ok(out)
@@ -2396,13 +2402,12 @@ pub fn resolve_target_locator(
         TargetLocator::Title { value, exact } => {
             let mut out = Vec::new();
             for node_id in walk_tree(tree, tree.root()) {
-                if let Ok(node) = tree.get(node_id) {
-                    if node.kind == NodeKind::Element
-                        && let Some(attr) = node.get_attribute("title")
-                        && match_locator_text(attr, value, *exact, false)
-                    {
-                        out.push(node_id);
-                    }
+                if let Ok(node) = tree.get(node_id)
+                    && node.kind == NodeKind::Element
+                    && let Some(attr) = node.get_attribute("title")
+                    && match_locator_text(attr, value, *exact, false)
+                {
+                    out.push(node_id);
                 }
             }
             Ok(out)
@@ -2418,17 +2423,16 @@ pub fn resolve_target_locator(
                         continue;
                     }
                     let tag = node.tag_name.to_ascii_lowercase();
-                    if let Some(inferred) = infer_role(tree, node_id, &tag) {
-                        if inferred == *role {
-                            if let Some(expected_name) = name {
-                                let actual_name =
-                                    compute_accessible_name(tree, layout, node_id, &tag);
-                                if match_locator_text(&actual_name, expected_name, *exact, true) {
-                                    out.push(node_id);
-                                }
-                            } else {
+                    if let Some(inferred) = infer_role(tree, node_id, &tag)
+                        && inferred == *role
+                    {
+                        if let Some(expected_name) = name {
+                            let actual_name = compute_accessible_name(tree, layout, node_id, &tag);
+                            if match_locator_text(&actual_name, expected_name, *exact, true) {
                                 out.push(node_id);
                             }
+                        } else {
+                            out.push(node_id);
                         }
                     }
                 }
@@ -2540,10 +2544,10 @@ pub struct ExtractedTable {
 impl ExtractedTable {
     pub fn to_markdown(&self) -> String {
         let mut out = String::new();
-        if let Some(cap) = &self.caption {
-            if !cap.is_empty() {
-                out.push_str(&format!("**{cap}**\n\n"));
-            }
+        if let Some(cap) = &self.caption
+            && !cap.is_empty()
+        {
+            out.push_str(&format!("**{cap}**\n\n"));
         }
         let cols = self
             .rows
@@ -2952,18 +2956,18 @@ pub fn generate_playwright_locator(
             break;
         }
         let mut nth = 1usize;
-        if let Some(pid) = cnode.parent {
-            if let Ok(pnode) = tree.get(pid) {
-                let mut idx = 0usize;
-                for &sib in &pnode.children {
-                    if let Ok(snode) = tree.get(sib) {
-                        if snode.kind == NodeKind::Element {
-                            idx += 1;
-                            if sib == cid {
-                                nth = idx;
-                                break;
-                            }
-                        }
+        if let Some(pid) = cnode.parent
+            && let Ok(pnode) = tree.get(pid)
+        {
+            let mut idx = 0usize;
+            for &sib in &pnode.children {
+                if let Ok(snode) = tree.get(sib)
+                    && snode.kind == NodeKind::Element
+                {
+                    idx += 1;
+                    if sib == cid {
+                        nth = idx;
+                        break;
                     }
                 }
             }

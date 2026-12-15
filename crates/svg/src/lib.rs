@@ -536,21 +536,20 @@ pub fn rasterize_svg_tree<S: SvgSurface>(
     let mut vb_w = svg_rect.width.max(1.0);
     let mut vb_h = svg_rect.height.max(1.0);
 
-    if let Ok(node) = tree.get(svg_node) {
-        if node.kind == NodeKind::Element {
-            if let Some(vb) = get_attr(&node.attributes, "viewBox") {
-                let nums: Vec<f32> = vb
-                    .split(|c: char| c.is_ascii_whitespace() || c == ',')
-                    .filter(|s| !s.is_empty())
-                    .filter_map(|s| s.parse::<f32>().ok())
-                    .collect();
-                if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
-                    vb_x = nums[0];
-                    vb_y = nums[1];
-                    vb_w = nums[2];
-                    vb_h = nums[3];
-                }
-            }
+    if let Ok(node) = tree.get(svg_node)
+        && node.kind == NodeKind::Element
+        && let Some(vb) = get_attr(&node.attributes, "viewBox")
+    {
+        let nums: Vec<f32> = vb
+            .split(|c: char| c.is_ascii_whitespace() || c == ',')
+            .filter(|s| !s.is_empty())
+            .filter_map(|s| s.parse::<f32>().ok())
+            .collect();
+        if nums.len() == 4 && nums[2] > 0.0 && nums[3] > 0.0 {
+            vb_x = nums[0];
+            vb_y = nums[1];
+            vb_w = nums[2];
+            vb_h = nums[3];
         }
     }
 
@@ -572,69 +571,67 @@ pub fn rasterize_svg_tree<S: SvgSurface>(
         if node.kind == NodeKind::Element
             && (node.tag_name.eq_ignore_ascii_case("lineargradient")
                 || node.tag_name.eq_ignore_ascii_case("radialgradient"))
+            && let Some(id) = get_attr(&node.attributes, "id")
         {
-            if let Some(id) = get_attr(&node.attributes, "id") {
-                let spread_method = get_attr(&node.attributes, "spreadMethod")
-                    .map_or(SvgSpreadMethod::Pad, SvgSpreadMethod::parse);
-                let mut stops = Vec::new();
-                for &stop_id in &node.children {
-                    if let Ok(stop_node) = tree.get(stop_id) {
-                        if stop_node.kind == NodeKind::Element
-                            && stop_node.tag_name.eq_ignore_ascii_case("stop")
-                        {
-                            let offset = get_attr(&stop_node.attributes, "offset")
-                                .map_or(0.0, |v| parse_percent_or_float(v, 0.0))
-                                .clamp(0.0, 1.0);
-                            let mut color = get_attr(&stop_node.attributes, "stop-color")
-                                .map(parse_svg_color)
-                                .unwrap_or([0, 0, 0, 255]);
-                            if let Some(op) = get_attr(&stop_node.attributes, "stop-opacity")
-                                .and_then(|v| v.trim().parse::<f32>().ok())
-                            {
-                                color[3] = ((color[3] as f32) * op.clamp(0.0, 1.0)).round() as u8;
-                            }
-                            stops.push(SvgGradientStop { offset, color });
-                        }
+            let spread_method = get_attr(&node.attributes, "spreadMethod")
+                .map_or(SvgSpreadMethod::Pad, SvgSpreadMethod::parse);
+            let mut stops = Vec::new();
+            for &stop_id in &node.children {
+                if let Ok(stop_node) = tree.get(stop_id)
+                    && stop_node.kind == NodeKind::Element
+                    && stop_node.tag_name.eq_ignore_ascii_case("stop")
+                {
+                    let offset = get_attr(&stop_node.attributes, "offset")
+                        .map_or(0.0, |v| parse_percent_or_float(v, 0.0))
+                        .clamp(0.0, 1.0);
+                    let mut color = get_attr(&stop_node.attributes, "stop-color")
+                        .map(parse_svg_color)
+                        .unwrap_or([0, 0, 0, 255]);
+                    if let Some(op) = get_attr(&stop_node.attributes, "stop-opacity")
+                        .and_then(|v| v.trim().parse::<f32>().ok())
+                    {
+                        color[3] = ((color[3] as f32) * op.clamp(0.0, 1.0)).round() as u8;
                     }
+                    stops.push(SvgGradientStop { offset, color });
                 }
-                if node.tag_name.eq_ignore_ascii_case("radialgradient") {
-                    let cx = get_attr(&node.attributes, "cx")
-                        .map_or(0.5, |v| parse_percent_or_float(v, 0.5));
-                    let cy = get_attr(&node.attributes, "cy")
-                        .map_or(0.5, |v| parse_percent_or_float(v, 0.5));
-                    let r = get_attr(&node.attributes, "r")
-                        .map_or(0.5, |v| parse_percent_or_float(v, 0.5));
-                    radial_gradients.insert(
-                        id.to_owned(),
-                        SvgRadialGradient {
-                            cx,
-                            cy,
-                            r,
-                            stops,
-                            spread_method,
-                        },
-                    );
-                } else {
-                    let x1 = get_attr(&node.attributes, "x1")
-                        .map_or(0.0, |v| parse_percent_or_float(v, 0.0));
-                    let y1 = get_attr(&node.attributes, "y1")
-                        .map_or(0.0, |v| parse_percent_or_float(v, 0.0));
-                    let x2 = get_attr(&node.attributes, "x2")
-                        .map_or(1.0, |v| parse_percent_or_float(v, 1.0));
-                    let y2 = get_attr(&node.attributes, "y2")
-                        .map_or(0.0, |v| parse_percent_or_float(v, 0.0));
-                    gradients.insert(
-                        id.to_owned(),
-                        SvgLinearGradient {
-                            x1,
-                            y1,
-                            x2,
-                            y2,
-                            stops,
-                            spread_method,
-                        },
-                    );
-                }
+            }
+            if node.tag_name.eq_ignore_ascii_case("radialgradient") {
+                let cx = get_attr(&node.attributes, "cx")
+                    .map_or(0.5, |v| parse_percent_or_float(v, 0.5));
+                let cy = get_attr(&node.attributes, "cy")
+                    .map_or(0.5, |v| parse_percent_or_float(v, 0.5));
+                let r =
+                    get_attr(&node.attributes, "r").map_or(0.5, |v| parse_percent_or_float(v, 0.5));
+                radial_gradients.insert(
+                    id.to_owned(),
+                    SvgRadialGradient {
+                        cx,
+                        cy,
+                        r,
+                        stops,
+                        spread_method,
+                    },
+                );
+            } else {
+                let x1 = get_attr(&node.attributes, "x1")
+                    .map_or(0.0, |v| parse_percent_or_float(v, 0.0));
+                let y1 = get_attr(&node.attributes, "y1")
+                    .map_or(0.0, |v| parse_percent_or_float(v, 0.0));
+                let x2 = get_attr(&node.attributes, "x2")
+                    .map_or(1.0, |v| parse_percent_or_float(v, 1.0));
+                let y2 = get_attr(&node.attributes, "y2")
+                    .map_or(0.0, |v| parse_percent_or_float(v, 0.0));
+                gradients.insert(
+                    id.to_owned(),
+                    SvgLinearGradient {
+                        x1,
+                        y1,
+                        x2,
+                        y2,
+                        stops,
+                        spread_method,
+                    },
+                );
             }
         }
     }
@@ -715,16 +712,16 @@ pub fn rasterize_svg_tree<S: SvgSurface>(
                                 }
                             }
                         }
-                    } else if let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255])) {
-                        if get_attr(&el.attributes, "fill") != Some("none") {
-                            let x0 = (rx0.max(0.0) as u32).min(surface.width());
-                            let y0 = (ry0.max(0.0) as u32).min(surface.height());
-                            let x1 = ((rx0 + rw).ceil().max(0.0) as u32).min(surface.width());
-                            let y1 = ((ry0 + rh).ceil().max(0.0) as u32).min(surface.height());
-                            for py in y0..y1 {
-                                for px in x0..x1 {
-                                    surface.set_pixel(px, py, rgba);
-                                }
+                    } else if let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255]))
+                        && get_attr(&el.attributes, "fill") != Some("none")
+                    {
+                        let x0 = (rx0.max(0.0) as u32).min(surface.width());
+                        let y0 = (ry0.max(0.0) as u32).min(surface.height());
+                        let x1 = ((rx0 + rw).ceil().max(0.0) as u32).min(surface.width());
+                        let y1 = ((ry0 + rh).ceil().max(0.0) as u32).min(surface.height());
+                        for py in y0..y1 {
+                            for px in x0..x1 {
+                                surface.set_pixel(px, py, rgba);
                             }
                         }
                     }
@@ -767,15 +764,15 @@ pub fn rasterize_svg_tree<S: SvgSurface>(
                                 }
                             }
                         }
-                    } else if let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255])) {
-                        if get_attr(&el.attributes, "fill") != Some("none") {
-                            for py in y0..y1 {
-                                for px in x0..x1 {
-                                    let dx = (px as f32) + 0.5 - cx;
-                                    let dy = (py as f32) + 0.5 - cy;
-                                    if dx * dx + dy * dy <= rad * rad {
-                                        surface.set_pixel(px, py, rgba);
-                                    }
+                    } else if let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255]))
+                        && get_attr(&el.attributes, "fill") != Some("none")
+                    {
+                        for py in y0..y1 {
+                            for px in x0..x1 {
+                                let dx = (px as f32) + 0.5 - cx;
+                                let dy = (py as f32) + 0.5 - cy;
+                                if dx * dx + dy * dy <= rad * rad {
+                                    surface.set_pixel(px, py, rgba);
                                 }
                             }
                         }
@@ -801,21 +798,21 @@ pub fn rasterize_svg_tree<S: SvgSurface>(
                     .and_then(|v| v.parse::<f32>().ok())
                     .unwrap_or(0.0)
                     * scale_y;
-                if rx > 0.0 && ry > 0.0 {
-                    if let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255])) {
-                        if get_attr(&el.attributes, "fill") != Some("none") {
-                            let x0 = ((cx - rx).max(0.0) as u32).min(surface.width());
-                            let y0 = ((cy - ry).max(0.0) as u32).min(surface.height());
-                            let x1 = ((cx + rx).ceil().max(0.0) as u32).min(surface.width());
-                            let y1 = ((cy + ry).ceil().max(0.0) as u32).min(surface.height());
-                            for py in y0..y1 {
-                                for px in x0..x1 {
-                                    let nx = ((px as f32) + 0.5 - cx) / rx;
-                                    let ny = ((py as f32) + 0.5 - cy) / ry;
-                                    if nx * nx + ny * ny <= 1.0 {
-                                        surface.set_pixel(px, py, rgba);
-                                    }
-                                }
+                if rx > 0.0
+                    && ry > 0.0
+                    && let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255]))
+                    && get_attr(&el.attributes, "fill") != Some("none")
+                {
+                    let x0 = ((cx - rx).max(0.0) as u32).min(surface.width());
+                    let y0 = ((cy - ry).max(0.0) as u32).min(surface.height());
+                    let x1 = ((cx + rx).ceil().max(0.0) as u32).min(surface.width());
+                    let y1 = ((cy + ry).ceil().max(0.0) as u32).min(surface.height());
+                    for py in y0..y1 {
+                        for px in x0..x1 {
+                            let nx = ((px as f32) + 0.5 - cx) / rx;
+                            let ny = ((py as f32) + 0.5 - cy) / ry;
+                            if nx * nx + ny * ny <= 1.0 {
+                                surface.set_pixel(px, py, rgba);
                             }
                         }
                     }
@@ -825,12 +822,11 @@ pub fn rasterize_svg_tree<S: SvgSurface>(
                 if let Some(points_str) = get_attr(&el.attributes, "points") {
                     let pts = parse_svg_points(points_str);
                     let mapped: Vec<(f32, f32)> = pts.iter().map(|&(x, y)| map_pt(x, y)).collect();
-                    if el.tag_name.eq_ignore_ascii_case("polygon") {
-                        if let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255])) {
-                            if get_attr(&el.attributes, "fill") != Some("none") {
-                                fill_polygon(surface, &mapped, rgba);
-                            }
-                        }
+                    if el.tag_name.eq_ignore_ascii_case("polygon")
+                        && let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255]))
+                        && get_attr(&el.attributes, "fill") != Some("none")
+                    {
+                        fill_polygon(surface, &mapped, rgba);
                     }
                     if let Some(rgba) = stroke_rgba {
                         for pair in mapped.windows(2) {
@@ -871,13 +867,13 @@ pub fn rasterize_svg_tree<S: SvgSurface>(
                 if let Some(d) = get_attr(&el.attributes, "d") {
                     let cmds = parse_svg_path(d);
                     let subpaths = flatten_svg_path(&cmds);
-                    if let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255])) {
-                        if get_attr(&el.attributes, "fill") != Some("none") {
-                            for sp in &subpaths {
-                                let mapped: Vec<(f32, f32)> =
-                                    sp.iter().map(|&(x, y)| (map_x(x), map_y(y))).collect();
-                                fill_polygon(surface, &mapped, rgba);
-                            }
+                    if let Some(rgba) = fill_rgba.or(Some([0, 0, 0, 255]))
+                        && get_attr(&el.attributes, "fill") != Some("none")
+                    {
+                        for sp in &subpaths {
+                            let mapped: Vec<(f32, f32)> =
+                                sp.iter().map(|&(x, y)| (map_x(x), map_y(y))).collect();
+                            fill_polygon(surface, &mapped, rgba);
                         }
                     }
                     if let Some(rgba) = stroke_rgba {

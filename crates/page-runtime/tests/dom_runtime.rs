@@ -481,7 +481,9 @@ fn document_position_tracks_attribute_owners_and_live_tree_order() {
         None,
     )
     .unwrap();
-    eval(&mut page, r#"
+    eval(
+        &mut page,
+        r#"
         const compare = Node.prototype.compareDocumentPosition;
         function pair(a, b, expected, reverse) {
             if (compare.call(a,b) !== expected || compare.call(b,a) !== reverse)
@@ -513,7 +515,9 @@ fn document_position_tracks_attribute_owners_and_live_tree_order() {
             try { compare.call(receiver,arg); } catch (e) { if (e instanceof TypeError) continue; }
             throw Error('expected a Node brand check');
         }
-    "#).unwrap();
+    "#,
+    )
+    .unwrap();
 }
 
 #[test]
@@ -3027,9 +3031,13 @@ fn supports_html5_form_attribute_password_masking_and_xhr_post_headers() {
 
     let submit_node = page
         .with_tree(|tree| {
-            agent_browser_dom::DocumentQueries::get_element_by_id(tree, tree.root(), "detached-submit")
-                .unwrap()
-                .unwrap()
+            agent_browser_dom::DocumentQueries::get_element_by_id(
+                tree,
+                tree.root(),
+                "detached-submit",
+            )
+            .unwrap()
+            .unwrap()
         })
         .expect("submit_node");
 
@@ -4054,5 +4062,9 @@ fn parser_classic_script_errors_respect_the_fetched_response_origin() {
         },
     )
     .unwrap();
-    eval(&mut page, "if (seen.join() !== 'Script error.,visible') throw Error(seen)").unwrap();
+    eval(
+        &mut page,
+        "if (seen.join() !== 'Script error.,visible') throw Error(seen)",
+    )
+    .unwrap();
 }

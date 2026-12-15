@@ -950,10 +950,11 @@ pub fn compute_table_row_sizing(
 
     let mut baselines: Vec<Option<f32>> = vec![None; row_count];
     for c in contributions {
-        if c.row < row_count && c.vertical_align == TableVerticalAlign::Baseline {
-            if let Some(b) = c.baseline {
-                baselines[c.row] = Some(baselines[c.row].map_or(b, |prev| prev.max(b)));
-            }
+        if c.row < row_count
+            && c.vertical_align == TableVerticalAlign::Baseline
+            && let Some(b) = c.baseline
+        {
+            baselines[c.row] = Some(baselines[c.row].map_or(b, |prev| prev.max(b)));
         }
     }
 
@@ -1391,10 +1392,10 @@ pub fn parse_css_outline_from_properties(
     {
         width = w;
     }
-    if let Some(c) = props.get("outline-color") {
-        if !c.trim().eq_ignore_ascii_case("auto") {
-            color_str = crate::style::normalize_css_color(c);
-        }
+    if let Some(c) = props.get("outline-color")
+        && !c.trim().eq_ignore_ascii_case("auto")
+    {
+        color_str = crate::style::normalize_css_color(c);
     }
     let offset = props
         .get("outline-offset")
@@ -3010,14 +3011,15 @@ pub fn parse_flex_declarations(property: &str, value: &str) -> Option<Vec<(&'sta
             }
             let parts: Vec<&str> = val.split_whitespace().collect();
             if parts.len() == 1 {
-                if let Ok(n) = parts[0].parse::<f32>() {
-                    if n >= 0.0 && n.is_finite() {
-                        return Some(vec![
-                            ("flex-grow", format!("{n}")),
-                            ("flex-shrink", "1".to_owned()),
-                            ("flex-basis", "0%".to_owned()),
-                        ]);
-                    }
+                if let Ok(n) = parts[0].parse::<f32>()
+                    && n >= 0.0
+                    && n.is_finite()
+                {
+                    return Some(vec![
+                        ("flex-grow", format!("{n}")),
+                        ("flex-shrink", "1".to_owned()),
+                        ("flex-basis", "0%".to_owned()),
+                    ]);
                 }
                 return Some(vec![
                     ("flex-grow", "1".to_owned()),
@@ -3219,44 +3221,44 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
     if parts.is_empty() {
         return None;
     }
-    if let Some(suffix) = prop.strip_prefix("border-") {
-        if matches!(suffix, "width" | "style" | "color") {
-            if parts.len() > 4 {
-                return None;
-            }
-            let mut vals = Vec::with_capacity(parts.len());
-            for part in &parts {
-                let norm = match suffix {
-                    "width" => normalize_border_width(part)?,
-                    "style" => normalize_border_style(part)?,
-                    "color" => {
-                        let low = part.to_ascii_lowercase();
-                        if low == "currentcolor" || is_valid_css_color(&low) {
-                            low
-                        } else {
-                            return None;
-                        }
-                    }
-                    _ => unreachable!(),
-                };
-                vals.push(norm);
-            }
-            let top = vals[0].clone();
-            let right = vals.get(1).unwrap_or(&vals[0]).clone();
-            let bottom = vals.get(2).unwrap_or(&vals[0]).clone();
-            let left = vals
-                .get(3)
-                .unwrap_or(vals.get(1).unwrap_or(&vals[0]))
-                .clone();
-            let expanded = [top, right, bottom, left];
-            return Some(
-                sides
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| (format!("border-{s}-{suffix}"), expanded[i].clone()))
-                    .collect(),
-            );
+    if let Some(suffix) = prop.strip_prefix("border-")
+        && matches!(suffix, "width" | "style" | "color")
+    {
+        if parts.len() > 4 {
+            return None;
         }
+        let mut vals = Vec::with_capacity(parts.len());
+        for part in &parts {
+            let norm = match suffix {
+                "width" => normalize_border_width(part)?,
+                "style" => normalize_border_style(part)?,
+                "color" => {
+                    let low = part.to_ascii_lowercase();
+                    if low == "currentcolor" || is_valid_css_color(&low) {
+                        low
+                    } else {
+                        return None;
+                    }
+                }
+                _ => unreachable!(),
+            };
+            vals.push(norm);
+        }
+        let top = vals[0].clone();
+        let right = vals.get(1).unwrap_or(&vals[0]).clone();
+        let bottom = vals.get(2).unwrap_or(&vals[0]).clone();
+        let left = vals
+            .get(3)
+            .unwrap_or(vals.get(1).unwrap_or(&vals[0]))
+            .clone();
+        let expanded = [top, right, bottom, left];
+        return Some(
+            sides
+                .iter()
+                .enumerate()
+                .map(|(i, s)| (format!("border-{s}-{suffix}"), expanded[i].clone()))
+                .collect(),
+        );
     }
     let target_sides: Vec<&str> = if prop == "border" {
         sides.to_vec()
@@ -5446,11 +5448,11 @@ pub fn paginate_document_pdf_clips(
     });
     let mut joined: Vec<(f64, f64)> = Vec::new();
     for (top, bottom) in sorted {
-        if let Some(last) = joined.last_mut() {
-            if top < last.1 {
-                last.1 = last.1.max(bottom);
-                continue;
-            }
+        if let Some(last) = joined.last_mut()
+            && top < last.1
+        {
+            last.1 = last.1.max(bottom);
+            continue;
         }
         joined.push((top, bottom));
     }
@@ -5604,26 +5606,26 @@ pub fn extract_markdown_source_links(source: &str) -> Vec<MarkdownSourceLinkEntr
                 let col = i + 1;
                 if let Some(close_bracket) = line[i + 1..].find(']') {
                     let label_end = i + 1 + close_bracket;
-                    if bytes.get(label_end + 1) == Some(&b'(') {
-                        if let Some(close_paren) = line[label_end + 2..].find(')') {
-                            let dest_end = label_end + 2 + close_paren;
-                            let label = line[i + 1..label_end].to_owned();
-                            let destination = line[label_end + 2..dest_end]
-                                .trim()
-                                .trim_start_matches('<')
-                                .trim_end_matches('>')
-                                .to_owned();
-                            if !destination.is_empty() {
-                                links.push(MarkdownSourceLinkEntry {
-                                    label,
-                                    destination,
-                                    line: line_idx + 1,
-                                    column: col,
-                                });
-                            }
-                            i = dest_end + 1;
-                            continue;
+                    if bytes.get(label_end + 1) == Some(&b'(')
+                        && let Some(close_paren) = line[label_end + 2..].find(')')
+                    {
+                        let dest_end = label_end + 2 + close_paren;
+                        let label = line[i + 1..label_end].to_owned();
+                        let destination = line[label_end + 2..dest_end]
+                            .trim()
+                            .trim_start_matches('<')
+                            .trim_end_matches('>')
+                            .to_owned();
+                        if !destination.is_empty() {
+                            links.push(MarkdownSourceLinkEntry {
+                                label,
+                                destination,
+                                line: line_idx + 1,
+                                column: col,
+                            });
                         }
+                        i = dest_end + 1;
+                        continue;
                     }
                 }
             } else if bytes[i] == b'<'

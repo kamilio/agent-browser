@@ -9,7 +9,10 @@ static PUBLISHER: OnceLock<PathBuf> = OnceLock::new();
 // Compile the producer and consumer protocol into one release. Editing a source
 // checkout must never change the publisher loaded by an installed browser.
 const SCRIPTS: &[(&str, &str)] = &[
-    ("zoom-participant-audio.mjs", include_str!("../../../scripts/zoom-participant-audio.mjs")),
+    (
+        "zoom-participant-audio.mjs",
+        include_str!("../../../scripts/zoom-participant-audio.mjs"),
+    ),
     (
         "zoom-video-state.mjs",
         include_str!("../../../scripts/zoom-video-state.mjs"),

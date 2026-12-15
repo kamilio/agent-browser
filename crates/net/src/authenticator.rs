@@ -246,10 +246,10 @@ impl SoftwareAuthenticator {
             return Err(AuthenticatorError::Storage);
         }
         for id in excluded {
-            if let Some(credential) = self.read(id)? {
-                if credential.rp_id == rp_id {
-                    return Err(AuthenticatorError::Excluded);
-                }
+            if let Some(credential) = self.read(id)?
+                && credential.rp_id == rp_id
+            {
+                return Err(AuthenticatorError::Excluded);
             }
         }
         let rng = SystemRandom::new();

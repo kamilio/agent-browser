@@ -56,11 +56,11 @@ impl DocumentTree {
                     if !self.contains(removed, pos.node) {
                         continue;
                     }
-                    if pos.before {
-                        if let Some(node) = following(self, it.root, removed) {
-                            cursor.set(Position { node, before: true });
-                            continue;
-                        }
+                    if pos.before
+                        && let Some(node) = following(self, it.root, removed)
+                    {
+                        cursor.set(Position { node, before: true });
+                        continue;
                     }
                     // The removed node is strictly below root and still attached.
                     cursor.set(Position {

@@ -89,15 +89,15 @@ pub(crate) fn apply_translations(
                         .is_some_and(|parent| {
                             matches!(parent.display, Display::Flex | Display::Grid)
                         });
-                if transformable {
-                    if let Some((x, y)) = style.properties.get("transform").and_then(|raw| {
+                if transformable
+                    && let Some((x, y)) = style.properties.get("transform").and_then(|raw| {
                         translation(raw, *rect, style.font_size, viewport_width, viewport_height)
-                    }) {
-                        if (dx + x).is_finite() && (dy + y).is_finite() {
-                            dx += x;
-                            dy += y;
-                        }
-                    }
+                    })
+                    && (dx + x).is_finite()
+                    && (dy + y).is_finite()
+                {
+                    dx += x;
+                    dy += y;
                 }
             }
             if dx != 0.0 || dy != 0.0 {

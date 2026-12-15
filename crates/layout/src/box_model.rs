@@ -48,26 +48,24 @@ pub struct LayoutTree {
 
 fn resolve_padding_pct_factor(raw: &str) -> Option<f32> {
     let s = raw.trim().to_ascii_lowercase();
-    if let Some(num) = s.strip_suffix('%') {
-        if let Ok(v) = num.trim().parse::<f32>() {
-            return Some((v / 100.0).max(0.0));
-        }
+    if let Some(num) = s.strip_suffix('%')
+        && let Ok(v) = num.trim().parse::<f32>()
+    {
+        return Some((v / 100.0).max(0.0));
     }
     if let Some(inner) = s.strip_prefix("calc(").and_then(|r| r.strip_suffix(')')) {
         let clean = inner.replace(' ', "");
         if let Some(ratio_str) = clean
             .strip_suffix("*100%")
             .or_else(|| clean.strip_prefix("100%*"))
+            && let Some((num_s, den_s)) = ratio_str.split_once('/')
+            && let (Ok(n), Ok(d)) = (
+                num_s.trim_matches(|c| c == '(' || c == ')').parse::<f32>(),
+                den_s.trim_matches(|c| c == '(' || c == ')').parse::<f32>(),
+            )
+            && d.abs() > f32::EPSILON
         {
-            if let Some((num_s, den_s)) = ratio_str.split_once('/')
-                && let (Ok(n), Ok(d)) = (
-                    num_s.trim_matches(|c| c == '(' || c == ')').parse::<f32>(),
-                    den_s.trim_matches(|c| c == '(' || c == ')').parse::<f32>(),
-                )
-                && d.abs() > f32::EPSILON
-            {
-                return Some((n / d).max(0.0));
-            }
+            return Some((n / d).max(0.0));
         }
     }
     None
@@ -116,12 +114,11 @@ fn shift_subtree(
     boxes: &mut BTreeMap<NodeId, Rect>,
     is_root: bool,
 ) {
-    if !is_root {
-        if let Some(cs) = styles.get(&node_id) {
-            if cs.position == Position::Fixed {
-                return;
-            }
-        }
+    if !is_root
+        && let Some(cs) = styles.get(&node_id)
+        && cs.position == Position::Fixed
+    {
+        return;
     }
     if let Some(r) = boxes.get_mut(&node_id) {
         r.x += dx;
@@ -163,27 +160,25 @@ impl LayoutTree {
                 let rect = boxes.get(&node_id).copied().unwrap_or_default();
                 let mut dx = 0.0f32;
                 let mut dy = 0.0f32;
-                if style.left.is_none() {
-                    if let Some(r) = style
+                if style.left.is_none()
+                    && let Some(r) = style
                         .properties
                         .get("right")
                         .and_then(|v| v.trim().strip_suffix("px").or(Some(v.trim())))
                         .and_then(|v| v.trim().parse::<f32>().ok())
-                    {
-                        let target_x = (viewport_width - rect.width - r).max(0.0);
-                        dx = target_x - rect.x;
-                    }
+                {
+                    let target_x = (viewport_width - rect.width - r).max(0.0);
+                    dx = target_x - rect.x;
                 }
-                if style.top.is_none() {
-                    if let Some(b) = style
+                if style.top.is_none()
+                    && let Some(b) = style
                         .properties
                         .get("bottom")
                         .and_then(|v| v.trim().strip_suffix("px").or(Some(v.trim())))
                         .and_then(|v| v.trim().parse::<f32>().ok())
-                    {
-                        let target_y = (viewport_height - rect.height - b).max(0.0);
-                        dy = target_y - rect.y;
-                    }
+                {
+                    let target_y = (viewport_height - rect.height - b).max(0.0);
+                    dy = target_y - rect.y;
                 }
                 if dx.abs() > 0.01 || dy.abs() > 0.01 {
                     shift_subtree(tree, node_id, dx, dy, &styles, &mut boxes, true);
@@ -462,12 +457,12 @@ fn layout_node(
             let mut is_nowrap = false;
             let mut cur_parent = node.parent;
             while let Some(pid) = cur_parent {
-                if let Some(ps) = styles.get(&pid) {
-                    if let Some(ws) = ps.properties.get("white-space") {
-                        is_nowrap = ws.trim().eq_ignore_ascii_case("nowrap")
-                            || ws.trim().eq_ignore_ascii_case("pre");
-                        break;
-                    }
+                if let Some(ps) = styles.get(&pid)
+                    && let Some(ws) = ps.properties.get("white-space")
+                {
+                    is_nowrap = ws.trim().eq_ignore_ascii_case("nowrap")
+                        || ws.trim().eq_ignore_ascii_case("pre");
+                    break;
                 }
                 cur_parent = tree.get(pid).ok().and_then(|n| n.parent);
             }
@@ -1146,21 +1141,21 @@ fn layout_node(
             // Widths were resolved against the content box during child layout.
             for &child in &node.children {
                 let mut pct_top_dy = 0.0;
-                if let Some(cs) = styles.get(&child) {
-                    if cs.display != Display::None {
-                        if let Some(cr) = boxes.get_mut(&child) {
-                            if let Some(hp) = cs.height_pct {
-                                cr.height = total_h * (hp / 100.0);
-                            }
-                        }
-                        if cs.top.is_none()
-                            && matches!(cs.position, Position::Absolute | Position::Relative)
-                            && let Some(raw_top) = cs.properties.get("top")
-                            && let Some(pct_str) = raw_top.trim().strip_suffix('%')
-                            && let Ok(top_pct) = pct_str.trim().parse::<f32>()
-                        {
-                            pct_top_dy = total_h * (top_pct / 100.0);
-                        }
+                if let Some(cs) = styles.get(&child)
+                    && cs.display != Display::None
+                {
+                    if let Some(cr) = boxes.get_mut(&child)
+                        && let Some(hp) = cs.height_pct
+                    {
+                        cr.height = total_h * (hp / 100.0);
+                    }
+                    if cs.top.is_none()
+                        && matches!(cs.position, Position::Absolute | Position::Relative)
+                        && let Some(raw_top) = cs.properties.get("top")
+                        && let Some(pct_str) = raw_top.trim().strip_suffix('%')
+                        && let Ok(top_pct) = pct_str.trim().parse::<f32>()
+                    {
+                        pct_top_dy = total_h * (top_pct / 100.0);
                     }
                 }
                 if pct_top_dy.abs() > 0.01 {
@@ -1200,16 +1195,14 @@ fn layout_node(
                             }
                             if let Ok(cnode) = tree.get(child) {
                                 for &gc in &cnode.children {
-                                    if let Some(gcs) = styles.get(&gc) {
-                                        if gcs.display != Display::None {
-                                            if let Some(hp) = gcs.height_pct {
-                                                if let Some(gcr) = boxes.get_mut(&gc) {
-                                                    gcr.height = new_child_h * (hp / 100.0);
-                                                    if let Some(wp) = gcs.width_pct {
-                                                        gcr.width = new_child_w * (wp / 100.0);
-                                                    }
-                                                }
-                                            }
+                                    if let Some(gcs) = styles.get(&gc)
+                                        && gcs.display != Display::None
+                                        && let Some(hp) = gcs.height_pct
+                                        && let Some(gcr) = boxes.get_mut(&gc)
+                                    {
+                                        gcr.height = new_child_h * (hp / 100.0);
+                                        if let Some(wp) = gcs.width_pct {
+                                            gcr.width = new_child_w * (wp / 100.0);
                                         }
                                     }
                                 }
@@ -1227,7 +1220,7 @@ fn layout_node(
             };
             let clips_box = !matches!(node.tag_name.to_ascii_lowercase().as_str(), "html" | "body")
                 && ["overflow", "overflow-x", "overflow-y"].iter().any(|k| {
-                    style.properties.get(*k).is_some_and(|v| {
+                    style.properties.get(k).is_some_and(|v| {
                         v.split_whitespace().any(|tok| {
                             tok.eq_ignore_ascii_case("hidden") || tok.eq_ignore_ascii_case("clip")
                         })

@@ -39,17 +39,16 @@ pub fn classify_browser_challenge(
         .headers
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case("cf-mitigated"))
+        && val.trim() == "challenge"
     {
-        if val.trim() == "challenge" {
-            return Some(BrowserChallengeDiagnostic {
-                kind: "challenge".to_owned(),
-                provider: "cloudflare".to_owned(),
-                confidence: "confirmed".to_owned(),
-                evidence: vec!["cf-mitigated-challenge".to_owned()],
-                action: "stop-and-request-user-handoff".to_owned(),
-                retry_after_seconds: retry_after,
-            });
-        }
+        return Some(BrowserChallengeDiagnostic {
+            kind: "challenge".to_owned(),
+            provider: "cloudflare".to_owned(),
+            confidence: "confirmed".to_owned(),
+            evidence: vec!["cf-mitigated-challenge".to_owned()],
+            action: "stop-and-request-user-handoff".to_owned(),
+            retry_after_seconds: retry_after,
+        });
     }
 
     if input.status < 200 || matches!(input.status, 204 | 205) || (300..400).contains(&input.status)

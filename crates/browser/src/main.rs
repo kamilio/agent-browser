@@ -354,49 +354,50 @@ fn extract_interactive_items(browser: &mut MultiTabBrowser) -> Vec<InteractiveIt
                 && !it.value.trim().starts_with("<iframe")
         })
     });
-    if let Some(first_pos) = first_primary_input_pos {
-        if first_pos >= 1 && items.len() > 4 {
-            let mut priority = Vec::new();
-            let mut rest = Vec::new();
-            for (idx, it) in items.into_iter().enumerate() {
-                let l = it.label.to_ascii_lowercase();
-                let is_utility_btn = l.contains("toggle")
-                    || l.contains("copy link")
-                    || l.contains("embed")
-                    || l.contains("close")
-                    || l.contains("open menu")
-                    || l.contains("sidebar");
-                let in_form_region = idx >= first_pos && idx <= first_pos + 10;
-                let is_form_control = in_form_region
-                    && (idx == first_pos
-                        || is_non_search_input(&it)
-                        || it.kind == "input:search"
-                        || it.kind == "searchbox"
-                        || it.kind == "input:text"
-                        || it.kind == "select"
-                        || it.kind == "combobox"
-                        || it.kind == "input:checkbox"
-                        || it.kind == "checkbox"
-                        || (it.kind == "button" && !is_utility_btn)
-                        || (it.kind == "link"
-                            && (l.contains("forgot")
-                                || l.contains("sign up")
-                                || l.contains("create account")
-                                || l.contains("register")
-                                || l.contains("sign in")
-                                || l.contains("log in"))));
-                if is_form_control {
-                    priority.push(it);
-                } else {
-                    rest.push(it);
-                }
+    if let Some(first_pos) = first_primary_input_pos
+        && first_pos >= 1
+        && items.len() > 4
+    {
+        let mut priority = Vec::new();
+        let mut rest = Vec::new();
+        for (idx, it) in items.into_iter().enumerate() {
+            let l = it.label.to_ascii_lowercase();
+            let is_utility_btn = l.contains("toggle")
+                || l.contains("copy link")
+                || l.contains("embed")
+                || l.contains("close")
+                || l.contains("open menu")
+                || l.contains("sidebar");
+            let in_form_region = idx >= first_pos && idx <= first_pos + 10;
+            let is_form_control = in_form_region
+                && (idx == first_pos
+                    || is_non_search_input(&it)
+                    || it.kind == "input:search"
+                    || it.kind == "searchbox"
+                    || it.kind == "input:text"
+                    || it.kind == "select"
+                    || it.kind == "combobox"
+                    || it.kind == "input:checkbox"
+                    || it.kind == "checkbox"
+                    || (it.kind == "button" && !is_utility_btn)
+                    || (it.kind == "link"
+                        && (l.contains("forgot")
+                            || l.contains("sign up")
+                            || l.contains("create account")
+                            || l.contains("register")
+                            || l.contains("sign in")
+                            || l.contains("log in"))));
+            if is_form_control {
+                priority.push(it);
+            } else {
+                rest.push(it);
             }
-            priority.extend(rest);
-            for (new_idx, it) in priority.iter_mut().enumerate() {
-                it.index = new_idx + 1;
-            }
-            return priority;
         }
+        priority.extend(rest);
+        for (new_idx, it) in priority.iter_mut().enumerate() {
+            it.index = new_idx + 1;
+        }
+        return priority;
     }
     items
 }
@@ -960,14 +961,14 @@ fn run_tui(browser: &mut MultiTabBrowser, initial_url: &str) -> Result<(), Strin
         let full_cols = term_cols.saturating_sub(2).max(60);
         if page_dirty {
             items = extract_interactive_items(browser);
-            if status_msg.contains("6-digit") || status_msg.contains("Step 2/2") {
-                if let Some(pos) = items.iter().position(|it| {
+            if (status_msg.contains("6-digit") || status_msg.contains("Step 2/2"))
+                && let Some(pos) = items.iter().position(|it| {
                     it.selector == "#two-factor-code"
                         || it.selector == "#step2-password"
                         || it.label.to_ascii_lowercase().contains("confirmation code")
-                }) {
-                    selected_idx = pos;
-                }
+                })
+            {
+                selected_idx = pos;
             }
             let session = browser.active_session_mut().map_err(|e| e.to_string())?;
             if let Ok((b_split, b_full, md_str, ax_str)) = session.render_tui_views(
@@ -2161,7 +2162,6 @@ fn run_repl(browser: &mut MultiTabBrowser) {
         }
         if let Some(rest) = trimmed.strip_prefix("tui") {
             let url = rest
-                .trim()
                 .split_whitespace()
                 .next()
                 .unwrap_or("https://www.quora.com/");

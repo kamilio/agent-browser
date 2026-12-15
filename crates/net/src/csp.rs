@@ -162,7 +162,10 @@ impl ContentSecurityPolicy {
     pub fn report_eval(&self, mut report: impl FnMut(&std::sync::Arc<str>, bool)) {
         for policy in &self.policies {
             if !policy.has_keyword("script-src", "'unsafe-eval'") {
-                report(&policy.serialized, policy.has_keyword("script-src", "'report-sample'"));
+                report(
+                    &policy.serialized,
+                    policy.has_keyword("script-src", "'report-sample'"),
+                );
             }
         }
     }

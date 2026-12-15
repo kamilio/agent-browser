@@ -2,6 +2,7 @@
 
 mod doctype;
 pub use doctype::{HtmlDoctypeToken, read_html_doctype, resolve_doctype_mode};
+mod encoding;
 pub mod entities;
 pub mod events;
 pub mod html;
@@ -10,7 +11,6 @@ pub mod node_iterator;
 pub mod selectors;
 pub mod tree;
 mod xml;
-mod encoding;
 pub use encoding::decode_document;
 pub use xml::{serialize_xml, serialize_xml_fragment};
 
@@ -79,10 +79,10 @@ pub fn reconstruct_react_streams(tree: &mut DocumentTree) -> ReactStreamingRepor
         };
         let mut src_text = String::new();
         for &ch_id in &script_node.children {
-            if let Ok(ch_node) = tree.get(ch_id) {
-                if ch_node.kind.is_text() {
-                    src_text.push_str(&ch_node.data);
-                }
+            if let Ok(ch_node) = tree.get(ch_id)
+                && ch_node.kind.is_text()
+            {
+                src_text.push_str(&ch_node.data);
             }
         }
         for marker in ["$RC(\"", "$RS(\""] {
@@ -97,16 +97,15 @@ pub fn reconstruct_react_streams(tree: &mut DocumentTree) -> ReactStreamingRepor
                         .trim_start()
                         .strip_prefix(',')
                         .and_then(|s| s.trim_start().strip_prefix('"'))
+                        && let Some(end2) = rest_arg2.find('"')
                     {
-                        if let Some(end2) = rest_arg2.find('"') {
-                            let arg2 = &rest_arg2[..end2];
-                            let (boundary_name, segment_name) = if kind == 'C' {
-                                (arg1.to_owned(), arg2.to_owned())
-                            } else {
-                                (arg2.to_owned(), arg1.to_owned())
-                            };
-                            pairs.push((kind, boundary_name, segment_name));
-                        }
+                        let arg2 = &rest_arg2[..end2];
+                        let (boundary_name, segment_name) = if kind == 'C' {
+                            (arg1.to_owned(), arg2.to_owned())
+                        } else {
+                            (arg2.to_owned(), arg1.to_owned())
+                        };
+                        pairs.push((kind, boundary_name, segment_name));
                     }
                 }
                 rest = &rest[pos + marker.len()..];
@@ -1770,12 +1769,11 @@ impl RadioCheckednessGroup {
     }
 
     pub fn select_radio(&mut self, id: NodeId) {
-        if let Some(group_key) = self.members.get(&id).cloned() {
-            if let Some(prev) = self.selected.insert(group_key, id)
-                && prev != id
-            {
-                self.checked.remove(&prev);
-            }
+        if let Some(group_key) = self.members.get(&id).cloned()
+            && let Some(prev) = self.selected.insert(group_key, id)
+            && prev != id
+        {
+            self.checked.remove(&prev);
         }
         self.checked.insert(id);
     }
@@ -4980,10 +4978,11 @@ pub fn first_details_summary(tree: &DocumentTree, details_id: NodeId) -> Option<
         return None;
     }
     for &child_id in &details.children {
-        if let Ok(child) = tree.get(child_id) {
-            if child.kind == NodeKind::Element && child.tag_name.eq_ignore_ascii_case("summary") {
-                return Some(child_id);
-            }
+        if let Ok(child) = tree.get(child_id)
+            && child.kind == NodeKind::Element
+            && child.tag_name.eq_ignore_ascii_case("summary")
+        {
+            return Some(child_id);
         }
     }
     None
@@ -5056,10 +5055,10 @@ impl<'a> ElementTraversal<'a> {
     pub fn first(&self, parent_id: NodeId) -> Option<NodeId> {
         let parent = self.tree.get(parent_id).ok()?;
         for &child_id in &parent.children {
-            if let Ok(child) = self.tree.get(child_id) {
-                if child.kind == NodeKind::Element {
-                    return Some(child_id);
-                }
+            if let Ok(child) = self.tree.get(child_id)
+                && child.kind == NodeKind::Element
+            {
+                return Some(child_id);
             }
         }
         None
@@ -5068,10 +5067,10 @@ impl<'a> ElementTraversal<'a> {
     pub fn last(&self, parent_id: NodeId) -> Option<NodeId> {
         let parent = self.tree.get(parent_id).ok()?;
         for &child_id in parent.children.iter().rev() {
-            if let Ok(child) = self.tree.get(child_id) {
-                if child.kind == NodeKind::Element {
-                    return Some(child_id);
-                }
+            if let Ok(child) = self.tree.get(child_id)
+                && child.kind == NodeKind::Element
+            {
+                return Some(child_id);
             }
         }
         None
@@ -8364,23 +8363,22 @@ pub fn extract_research_source_data_json_tables(
         let Ok(node) = tree.get(id) else {
             continue;
         };
-        if node.kind == NodeKind::Element {
-            if let Some((_, raw_json)) = node
+        if node.kind == NodeKind::Element
+            && let Some((_, raw_json)) = node
                 .attributes
                 .iter()
                 .find(|(k, _)| k.eq_ignore_ascii_case("data-json"))
-            {
-                let elem_id = node
-                    .attributes
-                    .iter()
-                    .find(|(k, _)| k.eq_ignore_ascii_case("id"))
-                    .map(|(_, v)| v.clone());
-                out.push(ResearchSourceDataTable {
-                    tag: node.tag_name.to_ascii_lowercase(),
-                    id: elem_id,
-                    raw_json: raw_json.clone(),
-                });
-            }
+        {
+            let elem_id = node
+                .attributes
+                .iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case("id"))
+                .map(|(_, v)| v.clone());
+            out.push(ResearchSourceDataTable {
+                tag: node.tag_name.to_ascii_lowercase(),
+                id: elem_id,
+                raw_json: raw_json.clone(),
+            });
         }
         for &child in node.children.iter().rev() {
             stack.push(child);

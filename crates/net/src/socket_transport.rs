@@ -290,19 +290,16 @@ impl LiveSocketTransport {
         mut raw: &[u8],
         body_already_decoded: bool,
     ) -> Result<RawHttpExchange, NetError> {
-        loop {
-            let Some((pos, sep_len)) = raw
-                .windows(4)
-                .position(|window| window == b"\r\n\r\n")
-                .map(|p| (p, 4))
-                .or_else(|| {
-                    raw.windows(2)
-                        .position(|window| window == b"\n\n")
-                        .map(|p| (p, 2))
-                })
-            else {
-                break;
-            };
+        while let Some((pos, sep_len)) = raw
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .map(|p| (p, 4))
+            .or_else(|| {
+                raw.windows(2)
+                    .position(|window| window == b"\n\n")
+                    .map(|p| (p, 2))
+            })
+        {
             let first_line = String::from_utf8_lossy(&raw[..pos]);
             let code = first_line
                 .lines()
@@ -432,7 +429,9 @@ impl LiveSocketTransport {
                 }
                 let raw_exchange = (entry.http_handler)(&req);
                 if wire_limit.is_some_and(|limit| raw_exchange.body.len() > limit) {
-                    return Err(NetError::ResourceLimit("HTTP response exceeds byte limit".into()));
+                    return Err(NetError::ResourceLimit(
+                        "HTTP response exceeds byte limit".into(),
+                    ));
                 }
                 let wire_response = Self::format_raw_http_response(&raw_exchange);
                 return Self::parse_raw_http_response(&wire_response);
@@ -481,8 +480,10 @@ impl LiveSocketTransport {
                         ));
                     }
                     response_bytes.extend_from_slice(&buf[..n]);
-                    if http_response_is_complete(&response_bytes, request_bytes.starts_with(b"HEAD "))
-                    {
+                    if http_response_is_complete(
+                        &response_bytes,
+                        request_bytes.starts_with(b"HEAD "),
+                    ) {
                         break;
                     }
                 }
@@ -548,7 +549,9 @@ impl LiveSocketTransport {
                 }
                 let raw_exchange = (entry.http_handler)(&req);
                 if wire_limit.is_some_and(|limit| raw_exchange.body.len() > limit) {
-                    return Err(NetError::ResourceLimit("HTTP response exceeds byte limit".into()));
+                    return Err(NetError::ResourceLimit(
+                        "HTTP response exceeds byte limit".into(),
+                    ));
                 }
                 let wire_response = Self::format_raw_http_response(&raw_exchange);
                 return Self::parse_raw_http_response(&wire_response);
@@ -704,12 +707,15 @@ impl LiveSocketTransport {
         let has_body = !req_body.is_empty() || matches!(method, "POST" | "PUT" | "PATCH");
         if has_body {
             // --data-binary supplies a form content type unless explicitly suppressed.
-            if parsed_req.as_ref().is_none_or(|req| req.header("content-type").is_none()) {
+            if parsed_req
+                .as_ref()
+                .is_none_or(|req| req.header("content-type").is_none())
+            {
                 curl_cmd.args(["-H", "Content-Type:"]);
             }
             curl_cmd.args(["--data-binary", "@-"]);
         }
-        curl_cmd.arg(&url.href());
+        curl_cmd.arg(url.href());
         curl_cmd.stdin(if has_body {
             Stdio::piped()
         } else {

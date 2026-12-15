@@ -191,8 +191,7 @@ pub(crate) fn resolve_rows(
         .filter(|child| {
             in_flow(styles.get(child))
                 && tree.get(*child).is_ok_and(|n| {
-                    n.kind == NodeKind::Element
-                        || (n.kind.is_text() && !n.data.trim().is_empty())
+                    n.kind == NodeKind::Element || (n.kind.is_text() && !n.data.trim().is_empty())
                 })
         })
         .collect();

@@ -2823,7 +2823,7 @@ fn relative_left_percentage_and_negative_vw_margin_keep_full_bleed_hero_onscreen
     let cta_rect = layout.rect_of(cta);
     let (cx, cy) = cta_rect.center();
     assert!(
-        cx >= 0.0 && cx < 1280.0,
+        (0.0..1280.0).contains(&cx),
         "cta center should be onscreen, got {:?}",
         cta_rect
     );

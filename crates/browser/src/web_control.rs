@@ -516,12 +516,11 @@ impl LiveWebControlServer {
         let tx_for_ws = Arc::clone(&tx_mutex);
         let handler = Arc::new(move |req: &IncomingHttpRequest| -> RawHttpExchange {
             let (reply_tx, reply_rx) = std::sync::mpsc::channel();
-            if let Ok(guard) = tx_mutex.lock() {
-                if guard.send((req.clone(), reply_tx)).is_ok()
-                    && let Ok(resp) = reply_rx.recv_timeout(Duration::from_secs(10))
-                {
-                    return resp;
-                }
+            if let Ok(guard) = tx_mutex.lock()
+                && guard.send((req.clone(), reply_tx)).is_ok()
+                && let Ok(resp) = reply_rx.recv_timeout(Duration::from_secs(10))
+            {
+                return resp;
             }
             json_error(500, "Browser worker channel closed")
         });

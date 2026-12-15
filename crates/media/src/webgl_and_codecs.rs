@@ -236,21 +236,15 @@ pub fn decompress_deflate(input: &[u8]) -> Result<Vec<u8>, String> {
                                     .last()
                                     .ok_or_else(|| "repeat code 16 with no previous".to_owned())?;
                                 let repeat = (reader.read_bits(2)? as usize) + 3;
-                                for _ in 0..repeat {
-                                    lengths.push(prev);
-                                }
+                                lengths.extend(std::iter::repeat_n(prev, repeat));
                             }
                             17 => {
                                 let repeat = (reader.read_bits(3)? as usize) + 3;
-                                for _ in 0..repeat {
-                                    lengths.push(0);
-                                }
+                                lengths.extend(std::iter::repeat_n(0, repeat));
                             }
                             18 => {
                                 let repeat = (reader.read_bits(7)? as usize) + 11;
-                                for _ in 0..repeat {
-                                    lengths.push(0);
-                                }
+                                lengths.extend(std::iter::repeat_n(0, repeat));
                             }
                             _ => return Err("invalid code length symbol".to_owned()),
                         }
@@ -550,7 +544,7 @@ impl ZoomWebGlGalleryCompositor {
 
         let count = tiles.len().max(1);
         let cols = (count as f64).sqrt().ceil() as u32;
-        let rows = ((count as u32) + cols - 1) / cols;
+        let rows = (count as u32).div_ceil(cols);
         let pad = 8u32;
         let cell_w = (width.saturating_sub(pad * (cols + 1))) / cols.max(1);
         let cell_h = (height.saturating_sub(pad * (rows + 1))) / rows.max(1);
@@ -579,12 +573,8 @@ impl ZoomWebGlGalleryCompositor {
                     (34 + ((py_idx as u32 + seed) % 28)) as u8
                 };
             }
-            for b in &mut u_plane {
-                *b = if tile.is_active_speaker { 110 } else { 136 };
-            }
-            for b in &mut v_plane {
-                *b = if tile.is_active_speaker { 154 } else { 122 };
-            }
+            u_plane.fill(if tile.is_active_speaker { 110 } else { 136 });
+            v_plane.fill(if tile.is_active_speaker { 154 } else { 122 });
 
             gl.tex_image_2d(y_tex, tw, th, WebGlTextureFormat::Luminance, &y_plane)?;
             gl.tex_image_2d(

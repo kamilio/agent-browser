@@ -130,9 +130,9 @@ impl CommandRunner {
                         escape_json(&ws_page_url),
                     ));
                 }
-                return Ok(format!(
+                Ok(format!(
                     "DevTools listening on {ws_browser_url} (HTTP discovery: {base_url}/json/version, Page target: {ws_page_url})"
-                ));
+                ))
             }
             "zoom-join" => {
                 let url = invocation
@@ -821,15 +821,15 @@ impl CommandRunner {
                     .map_err(|e| e.to_string())?
                     .with_tree(|tree| {
                         let node = tree.get(node_id).ok()?;
-                        if let Some(id) = node.get_attribute("id") {
-                            if !id.is_empty() {
-                                return Some(format!("#{id}"));
-                            }
+                        if let Some(id) = node.get_attribute("id")
+                            && !id.is_empty()
+                        {
+                            return Some(format!("#{id}"));
                         }
-                        if let Some(name) = node.get_attribute("name") {
-                            if !name.is_empty() {
-                                return Some(format!(r#"{}[name="{}"]"#, node.tag_name, name));
-                            }
+                        if let Some(name) = node.get_attribute("name")
+                            && !name.is_empty()
+                        {
+                            return Some(format!(r#"{}[name="{}"]"#, node.tag_name, name));
                         }
                         Some(node.tag_name.clone())
                     })

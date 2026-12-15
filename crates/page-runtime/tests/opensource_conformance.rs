@@ -2898,7 +2898,8 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
         Duration::from_secs(5),
     ).unwrap();
 
-    rt.advance_timers(Duration::ZERO, Duration::from_secs(5)).unwrap();
+    rt.advance_timers(Duration::ZERO, Duration::from_secs(5))
+        .unwrap();
     let eval_res = rt.evaluate_to_string(
         "JSON.stringify({receivedMessages, screenCursor:getComputedStyle(document.getElementById('screen')).cursor})",
         "messages.js", Duration::from_secs(5)
@@ -2939,7 +2940,7 @@ fn suite_25_identity_client_hints_worker_blob_and_screencast_conformance() {
     )
     .unwrap();
 
-    let _ = page.evaluate(
+    page.evaluate(
         r#"
         (() => {
             const blob = URL.createObjectURL(new Blob(['postMessage(navigator.userAgent)'], { type: 'text/javascript' }));
@@ -3029,7 +3030,7 @@ fn suite_26_request_response_audioworklet_processor_and_live_slicing_conformance
         Duration::from_secs(5),
     )
     .unwrap();
-    let _ = page.evaluate(
+    page.evaluate(
         r#"
         (async () => {
             const req = new Request("/api/test", { method: "post", headers: { "x-custom": "val" }, body: JSON.stringify({ hello: "world" }) });
@@ -3157,7 +3158,7 @@ fn suite_28_webauthn_credentials_container_rejects_unenrolled_credentials() {
         Duration::from_secs(5),
     )
     .unwrap();
-    let _ = page
+    page
         .evaluate(
             r#"
             (async () => {

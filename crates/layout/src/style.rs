@@ -748,41 +748,41 @@ fn evaluate_media_conjunction(
         if cond.is_empty() {
             continue;
         }
-        if let Some(inner) = cond.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-            if let Some((k, v)) = inner.split_once(':') {
-                let key = k.trim();
-                let val_str = v.trim();
-                let px = val_str
-                    .trim_end_matches("px")
-                    .trim()
-                    .parse::<f32>()
-                    .unwrap_or(0.0);
-                match key {
-                    "min-width" | "min-device-width" if viewport_w < px => return false,
-                    "max-width" | "max-device-width" if viewport_w > px => return false,
-                    "min-height" | "min-device-height" if viewport_h < px => return false,
-                    "max-height" | "max-device-height" if viewport_h > px => return false,
-                    "pointer" | "any-pointer" => {
-                        if coarse_pointer {
-                            if val_str != "coarse" && val_str != "fine" {
-                                return false;
-                            }
-                        } else if val_str != "fine" {
+        if let Some(inner) = cond.strip_prefix('(').and_then(|s| s.strip_suffix(')'))
+            && let Some((k, v)) = inner.split_once(':')
+        {
+            let key = k.trim();
+            let val_str = v.trim();
+            let px = val_str
+                .trim_end_matches("px")
+                .trim()
+                .parse::<f32>()
+                .unwrap_or(0.0);
+            match key {
+                "min-width" | "min-device-width" if viewport_w < px => return false,
+                "max-width" | "max-device-width" if viewport_w > px => return false,
+                "min-height" | "min-device-height" if viewport_h < px => return false,
+                "max-height" | "max-device-height" if viewport_h > px => return false,
+                "pointer" | "any-pointer" => {
+                    if coarse_pointer {
+                        if val_str != "coarse" && val_str != "fine" {
                             return false;
                         }
+                    } else if val_str != "fine" {
+                        return false;
                     }
-                    "hover" | "any-hover" => {
-                        if coarse_pointer {
-                            if val_str != "none" && val_str != "hover" {
-                                return false;
-                            }
-                        } else if val_str != "hover" {
-                            return false;
-                        }
-                    }
-                    "prefers-reduced-motion" if val_str != "no-preference" => return false,
-                    _ => {}
                 }
+                "hover" | "any-hover" => {
+                    if coarse_pointer {
+                        if val_str != "none" && val_str != "hover" {
+                            return false;
+                        }
+                    } else if val_str != "hover" {
+                        return false;
+                    }
+                }
+                "prefers-reduced-motion" if val_str != "no-preference" => return false,
+                _ => {}
             }
         }
     }
@@ -1191,22 +1191,22 @@ fn compute_single_element_style(
                 .properties
                 .insert("display".to_owned(), "none".to_owned());
         }
-        if let Some(parent_id) = node.parent {
-            if let Ok(parent_node) = tree.get(parent_id) {
-                let is_rustdoc_decl_toggle = parent_node
-                    .get_attribute("class")
-                    .is_some_and(|c| c.split_whitespace().any(|t| t == "type-contents-toggle"));
-                if parent_node.kind == NodeKind::Element
-                    && parent_node.tag_name.eq_ignore_ascii_case("details")
-                    && parent_node.get_attribute("open").is_none()
-                    && !is_rustdoc_decl_toggle
-                    && tag != "summary"
-                {
-                    style.display = Display::None;
-                    style
-                        .properties
-                        .insert("display".to_owned(), "none".to_owned());
-                }
+        if let Some(parent_id) = node.parent
+            && let Ok(parent_node) = tree.get(parent_id)
+        {
+            let is_rustdoc_decl_toggle = parent_node
+                .get_attribute("class")
+                .is_some_and(|c| c.split_whitespace().any(|t| t == "type-contents-toggle"));
+            if parent_node.kind == NodeKind::Element
+                && parent_node.tag_name.eq_ignore_ascii_case("details")
+                && parent_node.get_attribute("open").is_none()
+                && !is_rustdoc_decl_toggle
+                && tag != "summary"
+            {
+                style.display = Display::None;
+                style
+                    .properties
+                    .insert("display".to_owned(), "none".to_owned());
             }
         }
 
@@ -1379,23 +1379,21 @@ fn compute_single_element_style(
         }
 
         // Width/height HTML attributes fallback for img/svg/canvas/input
-        if style.width.is_none() && style.width_pct.is_none() {
-            if let Some(w_attr) = node.get_attribute("width") {
-                if let Some(px) =
-                    parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h)
-                {
-                    style.width = Some(px);
-                }
-            }
+        if style.width.is_none()
+            && style.width_pct.is_none()
+            && let Some(w_attr) = node.get_attribute("width")
+            && let Some(px) =
+                parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h)
+        {
+            style.width = Some(px);
         }
-        if style.height.is_none() && style.height_pct.is_none() {
-            if let Some(h_attr) = node.get_attribute("height") {
-                if let Some(px) =
-                    parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h)
-                {
-                    style.height = Some(px);
-                }
-            }
+        if style.height.is_none()
+            && style.height_pct.is_none()
+            && let Some(h_attr) = node.get_attribute("height")
+            && let Some(px) =
+                parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h)
+        {
+            style.height = Some(px);
         }
 
         let is_suppressed_banner_or_popup = is_hidden_wiki_menu
@@ -2202,12 +2200,11 @@ fn eval_simple_math_expr(
 
 pub fn parse_grid_columns_count(raw: &str) -> usize {
     let s = raw.trim().to_ascii_lowercase();
-    if let Some(rest) = s.strip_prefix("repeat(").and_then(|r| r.strip_suffix(')')) {
-        if let Some((count_str, _track)) = rest.split_once(',') {
-            if let Ok(c) = count_str.trim().parse::<usize>() {
-                return c.max(1);
-            }
-        }
+    if let Some(rest) = s.strip_prefix("repeat(").and_then(|r| r.strip_suffix(')'))
+        && let Some((count_str, _track)) = rest.split_once(',')
+        && let Ok(c) = count_str.trim().parse::<usize>()
+    {
+        return c.max(1);
     }
     let count = s.split_whitespace().count();
     count.max(1)
@@ -2257,11 +2254,11 @@ fn parse_border_shorthand(val: &str, font_size: f32) -> Option<(f32, Option<Stri
         ) {
             continue;
         }
-        if width.is_none() {
-            if let Some(px) = parse_px(token, font_size) {
-                width = Some(px);
-                continue;
-            }
+        if width.is_none()
+            && let Some(px) = parse_px(token, font_size)
+        {
+            width = Some(px);
+            continue;
         }
         color = Some(normalize_css_color(token));
     }

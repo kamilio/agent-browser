@@ -122,7 +122,7 @@ See the [provider interface](crates/net/src/authenticator.rs),
 
 ## Build
 
-Requires Rust/Cargo, a C compiler for QuickJS, and a C++20 compiler for the bundled
+Requires Rust 1.91 or newer, Cargo, a C compiler for QuickJS, and a C++20 compiler for the bundled
 Ada URL parser. From the repository root:
 
 ```bash
@@ -180,6 +180,14 @@ interruption, delayed stream completion, pipe fragmentation/backpressure, video 
 blocked diagnostic writes, worker transport and the bundled Rust/JS handoff.
 The old 40 ms audio buffer is a fault-injection control which must reproduce gaps.
 Live websites, SafeJS, sockets and TTY/PTY checks are separate acceptance gates.
+
+For the independent Zoom receiver on Ubuntu hosts with restricted user
+namespaces, use the installed Chrome covered by its AppArmor profile. The
+Automations verifier `scripts/test-agent-browser-zoom.ts` accepts
+`--chromium-executable=/opt/chrome-for-testing/chrome-linux64/chrome` and
+`--agent-browser-executable=/absolute/path/to/candidate/agent-browser`.
+This keeps the reference browser sandbox enabled and tests the native candidate
+without replacing the deployed executable.
 
 To check codec initialization with already cached Zoom assets, including roster
 updates arriving before WASM finishes loading:

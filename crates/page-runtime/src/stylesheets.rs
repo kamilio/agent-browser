@@ -193,12 +193,11 @@ impl DomState {
             {
                 return Err(NetError::InvalidUrl("Invalid stylesheet response".into()));
             }
-            if let Some(metadata) = &integrity {
-                if (cross && cors.is_none())
-                    || !verify_integrity(&response.body, metadata, limit).unwrap_or(false)
-                {
-                    return Err(NetError::InvalidUrl("Stylesheet integrity mismatch".into()));
-                }
+            if let Some(metadata) = &integrity
+                && ((cross && cors.is_none())
+                    || !verify_integrity(&response.body, metadata, limit).unwrap_or(false))
+            {
+                return Err(NetError::InvalidUrl("Stylesheet integrity mismatch".into()));
             }
             return Ok(encoding_rs::UTF_8
                 .decode_with_bom_removal(&response.body)

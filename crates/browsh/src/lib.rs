@@ -89,6 +89,10 @@ impl BrowshFrame {
 
     /// Blits an RGBA8888 pixel buffer (such as a SoftwareWebGl2Context video gallery)
     /// into a rectangular cell region using half-block (`▀`) 2x vertical sub-pixel sampling.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "Keep source dimensions and destination rectangle explicit in the existing pixel API"
+    )]
     pub fn blit_rgba_subregion(
         &mut self,
         start_col: usize,
@@ -467,7 +471,7 @@ pub fn render_browsh_with_snapshot_and_framebuffer(
         let (col, rel_row) = if same_visual_line
             && cur_row < body_rows
             && row_cursor[cur_row] > 0
-            && desired_col >= row_cursor[cur_row] + 1
+            && desired_col > row_cursor[cur_row]
             && desired_col + width <= cols
         {
             row_cursor[cur_row] = (desired_col + width).min(cols);
@@ -603,17 +607,20 @@ fn allocate_row_and_col(
             row_cursor[r] = (c + width).min(cols);
             return Some((c, r));
         }
-        if desired_col >= cur + 1 && desired_col + width <= cols {
+        if desired_col > cur && desired_col + width <= cols {
             row_cursor[r] = (desired_col + width).min(cols);
             return Some((desired_col, r));
         }
         r += 1;
     }
-    for fallback_r in 0..desired_row.min(body_rows) {
-        let cur = row_cursor[fallback_r];
-        if cur == 0 {
+    for (fallback_r, cursor) in row_cursor
+        .iter_mut()
+        .enumerate()
+        .take(desired_row.min(body_rows))
+    {
+        if *cursor == 0 {
             let c = desired_col.min(cols.saturating_sub(width));
-            row_cursor[fallback_r] = (c + width).min(cols);
+            *cursor = (c + width).min(cols);
             return Some((c, fallback_r));
         }
     }
@@ -1338,14 +1345,14 @@ impl TerminalView {
                     self.prompt_kind = None;
                     if kind_done == "open" {
                         return TerminalAction::Command(vec!["open".to_owned(), val]);
-                    } else if kind_done == "fill" {
-                        if let Some(hs) = frame.hotspots.get(self.selected_hotspot) {
-                            return TerminalAction::Command(vec![
-                                "fill".to_owned(),
-                                hs.ref_id.clone(),
-                                val,
-                            ]);
-                        }
+                    } else if kind_done == "fill"
+                        && let Some(hs) = frame.hotspots.get(self.selected_hotspot)
+                    {
+                        return TerminalAction::Command(vec![
+                            "fill".to_owned(),
+                            hs.ref_id.clone(),
+                            val,
+                        ]);
                     }
                     return TerminalAction::None;
                 }
@@ -1483,10 +1490,10 @@ pub fn format_terminal_snapshot_entry(
     if readonly {
         states.push("readonly".to_owned());
     }
-    if let Some(val) = value {
-        if !is_protected {
-            states.push(format!("value={val}"));
-        }
+    if let Some(val) = value
+        && !is_protected
+    {
+        states.push(format!("value={val}"));
     }
     if let Some(h) = href {
         states.push(format!("href={h}"));

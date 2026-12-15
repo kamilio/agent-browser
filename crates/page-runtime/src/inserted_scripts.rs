@@ -552,7 +552,8 @@ impl ScriptRequest {
         let code = if self.module {
             if !crate::javascript_mime_essence(mime) {
                 let parsed = mime.parse::<data_url::mime::Mime>().ok()?;
-                if !crate::javascript_mime_essence(&format!("{}/{}", parsed.type_, parsed.subtype)) {
+                if !crate::javascript_mime_essence(&format!("{}/{}", parsed.type_, parsed.subtype))
+                {
                     return None;
                 }
             }
@@ -561,13 +562,18 @@ impl ScriptRequest {
             let mime = mime.parse::<data_url::mime::Mime>().ok();
             if mime.as_ref().is_some_and(|m| {
                 matches!(m.type_.as_str(), "audio" | "image" | "video") || m.matches("text", "csv")
-            }) || nosniff && !mime.as_ref().is_some_and(|m| {
-                crate::javascript_mime_essence(&format!("{}/{}", m.type_, m.subtype))
-            }) {
+            }) || nosniff
+                && !mime.as_ref().is_some_and(|m| {
+                    crate::javascript_mime_essence(&format!("{}/{}", m.type_, m.subtype))
+                })
+            {
                 return None;
             }
-            let encoding = mime.as_ref().and_then(|m| m.get_parameter("charset"))
-                .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes())).unwrap_or(self.charset);
+            let encoding = mime
+                .as_ref()
+                .and_then(|m| m.get_parameter("charset"))
+                .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes()))
+                .unwrap_or(self.charset);
             encoding.decode(bytes).0
         };
         (code.len() <= limit).then(|| code.into_owned())

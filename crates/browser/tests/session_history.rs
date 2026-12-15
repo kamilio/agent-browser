@@ -260,10 +260,9 @@ fn live_https_cross_document_history_back_and_screenshot_stay_fast_under_heavy_s
     );
 }
 
-
-
 #[test]
-fn live_https_cdp_mouse_wheel_scrolls_despite_oom_wheel_listener_and_pointer_capture_tracks_owners() {
+fn live_https_cdp_mouse_wheel_scrolls_despite_oom_wheel_listener_and_pointer_capture_tracks_owners()
+{
     use std::time::Duration;
 
     let mut session = BrowserSession::default();
@@ -316,10 +315,14 @@ fn live_https_cdp_mouse_wheel_scrolls_despite_oom_wheel_listener_and_pointer_cap
         return true;
     })()"#;
 
-    let res = session
-        .page_mut()
-        .unwrap()
-        .evaluate(cdp_wheel_js, "cdp_mouse.js", Duration::from_millis(500));
+    let res = session.page_mut().unwrap().evaluate(
+        cdp_wheel_js,
+        "cdp_mouse.js",
+        Duration::from_millis(500),
+    );
     assert!(res.is_ok(), "expected cdp_mouse.js to succeed: {res:?}");
-    assert_eq!(session.page_mut().unwrap().viewport_render_metrics().1, 360.0);
+    assert_eq!(
+        session.page_mut().unwrap().viewport_render_metrics().1,
+        360.0
+    );
 }

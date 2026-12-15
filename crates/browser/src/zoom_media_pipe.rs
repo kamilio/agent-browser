@@ -93,7 +93,7 @@ fn receive(input: &mut impl Read, state: &Mutex<Received>) -> io::Result<()> {
         let mut state = state.lock().map_err(|_| failure())?;
         match header[0] {
             READY if data == b"pipe-v1" && !state.ready => state.ready = true,
-            PCM if state.ready && length % 2 == 0 => {
+            PCM if state.ready && length.is_multiple_of(2) => {
                 state.capture_end += length;
                 state.capture_page_ms = std::time::SystemTime::now()
                     .duration_since(std::time::UNIX_EPOCH)
@@ -105,12 +105,18 @@ fn receive(input: &mut impl Read, state: &Mutex<Received>) -> io::Result<()> {
             // Worker/socket diagnostics share the protocol's bounded payload
             // limit. Growing counters must not disconnect subsequent PCM.
             20 if state.ready => {
-                if !state.track_owner.is_empty() && data.starts_with(state.track_owner.as_bytes()) {
-                    if let Ok(row) = std::str::from_utf8(&data[state.track_owner.len()..]) {
-                        if row == r#"{"ended":true}"# { state.track_finished = true; }
-                        else if row.starts_with('{') && row.ends_with('}') && !state.track_failed {
-                            if state.track_bytes + row.len() > MAX_TRACK_BYTES { state.track_failed = true; }
-                            else { state.track_bytes += row.len(); state.tracks.push_back(row.to_owned()); }
+                if !state.track_owner.is_empty()
+                    && data.starts_with(state.track_owner.as_bytes())
+                    && let Ok(row) = std::str::from_utf8(&data[state.track_owner.len()..])
+                {
+                    if row == r#"{"ended":true}"# {
+                        state.track_finished = true;
+                    } else if row.starts_with('{') && row.ends_with('}') && !state.track_failed {
+                        if state.track_bytes + row.len() > MAX_TRACK_BYTES {
+                            state.track_failed = true;
+                        } else {
+                            state.track_bytes += row.len();
+                            state.tracks.push_back(row.to_owned());
                         }
                     }
                 }
@@ -194,62 +200,101 @@ fn send(kind: u8, bytes: &[u8], require_ready: bool) -> io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn participant_audio(target: &str, owner: &str, op: &str, receipt: Option<u64>) -> Option<String> {
-    if owner.len()!=36 || !owner.bytes().all(|b| b.is_ascii_hexdigit() || b==b'-') { return None; }
-    let current=CURRENT.lock().ok()?;
-    let pipe=current.as_ref()?;
+pub(crate) fn participant_audio(
+    target: &str,
+    owner: &str,
+    op: &str,
+    receipt: Option<u64>,
+) -> Option<String> {
+    if owner.len() != 36 || !owner.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        return None;
+    }
+    let current = CURRENT.lock().ok()?;
+    let pipe = current.as_ref()?;
     participant_audio_from(pipe, target, owner, op, receipt)
 }
 
-fn participant_audio_from(pipe: &Pipe, target: &str, owner: &str, op: &str, receipt: Option<u64>) -> Option<String> {
-    let mut state=pipe.received.lock().ok()?;
-    if op=="start" && state.ready && !state.failed && state.track_owner.is_empty() {
-        pipe.sender.try_send(packet(4,owner.as_bytes()).ok()?).ok()?;
-        state.track_owner=owner.to_owned();
-        state.track_target=target.to_owned();
-        state.track_failed=false;
-        state.track_finished=false;
-        state.track_finishing=false;
-        state.track_batch=0;
-        state.track_receipt=0;
-        state.track_bytes=0;
+fn participant_audio_from(
+    pipe: &Pipe,
+    target: &str,
+    owner: &str,
+    op: &str,
+    receipt: Option<u64>,
+) -> Option<String> {
+    let mut state = pipe.received.lock().ok()?;
+    if op == "start" && state.ready && !state.failed && state.track_owner.is_empty() {
+        pipe.sender
+            .try_send(packet(4, owner.as_bytes()).ok()?)
+            .ok()?;
+        state.track_owner = owner.to_owned();
+        state.track_target = target.to_owned();
+        state.track_failed = false;
+        state.track_finished = false;
+        state.track_finishing = false;
+        state.track_batch = 0;
+        state.track_receipt = 0;
+        state.track_bytes = 0;
         state.tracks.clear();
         return Some(r#"{"running":true,"acknowledged":true}"#.into());
     }
-    if state.track_owner!=owner || state.track_target!=target {return None;}
-    if op=="start" { return Some(r#"{"running":true,"acknowledged":true}"#.into()); }
-    if op=="stop" {
+    if state.track_owner != owner || state.track_target != target {
+        return None;
+    }
+    if op == "start" {
+        return Some(r#"{"running":true,"acknowledged":true}"#.into());
+    }
+    if op == "stop" {
         state.track_owner.clear();
         state.track_target.clear();
         state.tracks.clear();
-        state.track_bytes=0;
-        state.track_batch=0;
-        let _ = pipe.sender.try_send(packet(4,b"stop").ok()?);
+        state.track_bytes = 0;
+        state.track_batch = 0;
+        let _ = pipe.sender.try_send(packet(4, b"stop").ok()?);
         return Some(r#"{"running":false}"#.into());
     }
-    if op=="finish" {
+    if op == "finish" {
         if !state.track_finished && !state.track_finishing {
-            pipe.sender.try_send(packet(4,b"finish").ok()?).ok()?;
-            state.track_finishing=true;
+            pipe.sender.try_send(packet(4, b"finish").ok()?).ok()?;
+            state.track_finishing = true;
         }
         return Some(r#"{"running":true}"#.into());
     }
-    if op=="ack" {
-        let receipt=receipt?;
-        if receipt==state.track_receipt+1 && state.track_batch>0 {
-            let count=state.track_batch;
-            for _ in 0..count { let row=state.tracks.pop_front()?; state.track_bytes-=row.len(); }
-            state.track_batch=0;
-            state.track_receipt=receipt;
-        } else if receipt>state.track_receipt { return None; }
+    if op == "ack" {
+        let receipt = receipt?;
+        if receipt == state.track_receipt + 1 && state.track_batch > 0 {
+            let count = state.track_batch;
+            for _ in 0..count {
+                let row = state.tracks.pop_front()?;
+                state.track_bytes -= row.len();
+            }
+            state.track_batch = 0;
+            state.track_receipt = receipt;
+        } else if receipt > state.track_receipt {
+            return None;
+        }
         return Some(r#"{"running":true,"acknowledged":true}"#.into());
     }
-    if op=="drain" {
-        if state.track_batch==0 { state.track_batch=state.tracks.len().min(16); }
-        let rows=state.tracks.iter().take(state.track_batch).cloned().collect::<Vec<_>>().join(",");
-        let failure = if state.tracks.is_empty() && (state.failed || state.track_failed) { r#","failure":"TRACK_CAPTURE_FAILED""# } else { "" };
-        return Some(format!(r#"{{"running":true,"receipt":{},"finished":{},"chunks":[{rows}]{failure}}}"#,
-            state.track_receipt+1,state.track_finished && state.tracks.is_empty()));
+    if op == "drain" {
+        if state.track_batch == 0 {
+            state.track_batch = state.tracks.len().min(16);
+        }
+        let rows = state
+            .tracks
+            .iter()
+            .take(state.track_batch)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(",");
+        let failure = if state.tracks.is_empty() && (state.failed || state.track_failed) {
+            r#","failure":"TRACK_CAPTURE_FAILED""#
+        } else {
+            ""
+        };
+        return Some(format!(
+            r#"{{"running":true,"receipt":{},"finished":{},"chunks":[{rows}]{failure}}}"#,
+            state.track_receipt + 1,
+            state.track_finished && state.tracks.is_empty()
+        ));
     }
     None
 }
@@ -288,9 +333,8 @@ pub(crate) fn start_audio_capture(path: &str) -> io::Result<()> {
             }
             let _ = stream.shutdown(std::net::Shutdown::Both);
         })
-        .map_err(|error| {
+        .inspect_err(|_error| {
             state.independent_capture = false;
-            error
         })?;
     Ok(())
 }
@@ -499,7 +543,8 @@ fn capture_from(pipe: &Pipe, cursor: &mut CaptureCursor) -> Vec<u8> {
     let bytes = state.pcm.iter().skip(offset).take(count).copied().collect();
     cursor.position += count;
     // A newly attached recorder can drain several seconds of buffered samples at once.
-    cursor.end_page_ms = state.capture_page_ms - (state.capture_end - cursor.position) as f64 / 32.0;
+    cursor.end_page_ms =
+        state.capture_page_ms - (state.capture_end - cursor.position) as f64 / 32.0;
     bytes
 }
 
@@ -614,7 +659,13 @@ pub(crate) fn stats() -> Option<String> {
     let pipe = current.as_ref()?;
     let state = pipe.received.lock().ok()?;
     let json = state.stats.as_deref().unwrap_or("{}");
-    let delays = CDP_DELAYS.lock().ok()?.iter().cloned().collect::<Vec<_>>().join(",");
+    let delays = CDP_DELAYS
+        .lock()
+        .ok()?
+        .iter()
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(",");
     Some(format!(
         "{{\"transport\":\"stdio-pipes\",\"transportReady\":{},\"transportFailed\":{},\"transportFailure\":\"{}\",\"captureOverrunSamples\":{},\"captureSamplesReceived\":{},\"captureBufferedSamples\":{},\"captureDeliveryRetries\":{},\"cdpDelays\":[{}]{}{}",
         state.ready,
@@ -637,15 +688,26 @@ mod tests {
     #[test]
     fn participant_batches_survive_forty_seconds_and_lost_replies() {
         let (sender, _receiver) = mpsc::sync_channel(32);
-        let pipe = Pipe { generation: 1, sender, last_video: String::new(),
-            received: Arc::new(Mutex::new(Received { ready: true, ..Default::default() })) };
+        let pipe = Pipe {
+            generation: 1,
+            sender,
+            last_video: String::new(),
+            received: Arc::new(Mutex::new(Received {
+                ready: true,
+                ..Default::default()
+            })),
+        };
         let owner = "11111111-1111-1111-1111-111111111111";
-        let command = |op, receipt| participant_audio_from(&pipe, "target", owner, op, receipt).unwrap();
+        let command =
+            |op, receipt| participant_audio_from(&pipe, "target", owner, op, receipt).unwrap();
         assert!(command("start", None).contains("acknowledged"));
         let mut expected = Vec::new();
         for sequence in 0..80 {
             for channel in 0..16 {
-                let row = format!(r#"{{"channel":{channel},"sequence":{sequence},"data":"{}"}}"#, "a".repeat(21336));
+                let row = format!(
+                    r#"{{"channel":{channel},"sequence":{sequence},"data":"{}"}}"#,
+                    "a".repeat(21336)
+                );
                 let bytes = packet(20, format!("{owner}{row}").as_bytes()).unwrap();
                 let _ = receive(&mut bytes.as_slice(), &pipe.received);
                 expected.push(row);
@@ -661,7 +723,9 @@ mod tests {
             assert!(first.contains(&batch.join(",")));
             let receipt = (i + 1) as u64;
             assert!(participant_audio_from(&pipe, "wrong", owner, "ack", Some(receipt)).is_none());
-            assert!(participant_audio_from(&pipe, "target", owner, "ack", Some(receipt + 1)).is_none());
+            assert!(
+                participant_audio_from(&pipe, "target", owner, "ack", Some(receipt + 1)).is_none()
+            );
             command("ack", Some(receipt));
             command("ack", Some(receipt)); // ACK committed, reply lost
         }
@@ -675,8 +739,15 @@ mod tests {
     #[test]
     fn participant_overflow_preserves_retained_audio_and_reports_incomplete() {
         let (sender, _receiver) = mpsc::sync_channel(32);
-        let pipe = Pipe { generation: 1, sender, last_video: String::new(),
-            received: Arc::new(Mutex::new(Received { ready: true, ..Default::default() })) };
+        let pipe = Pipe {
+            generation: 1,
+            sender,
+            last_video: String::new(),
+            received: Arc::new(Mutex::new(Received {
+                ready: true,
+                ..Default::default()
+            })),
+        };
         let owner = "11111111-1111-1111-1111-111111111111";
         participant_audio_from(&pipe, "target", owner, "start", None).unwrap();
         {
@@ -690,7 +761,11 @@ mod tests {
         assert!(read.contains("retained"));
         assert!(!read.contains("failure"));
         participant_audio_from(&pipe, "target", owner, "ack", Some(1)).unwrap();
-        assert!(participant_audio_from(&pipe, "target", owner, "drain", None).unwrap().contains("TRACK_CAPTURE_FAILED"));
+        assert!(
+            participant_audio_from(&pipe, "target", owner, "drain", None)
+                .unwrap()
+                .contains("TRACK_CAPTURE_FAILED")
+        );
         assert!(!pipe.received.lock().unwrap().failed);
     }
 
@@ -987,10 +1062,15 @@ mod tests {
     fn buffered_audio_keeps_sample_end_times_when_read_in_a_burst() {
         let (sender, _receiver) = mpsc::sync_channel(1);
         let pipe = Pipe {
-            generation: 1, sender, last_video: String::new(),
+            generation: 1,
+            sender,
+            last_video: String::new(),
             received: Arc::new(Mutex::new(Received {
-                ready: true, pcm: vec![7; 64_000].into(), capture_end: 64_000,
-                capture_page_ms: 12_000.0, ..Received::default()
+                ready: true,
+                pcm: vec![7; 64_000].into(),
+                capture_end: 64_000,
+                capture_page_ms: 12_000.0,
+                ..Received::default()
             })),
         };
         let mut cursor = CaptureCursor::default();
@@ -1063,7 +1143,7 @@ mod tests {
     #[test]
     fn expanded_worker_diagnostics_do_not_disconnect_following_audio() {
         let socket = r#"{"mode":7,"sent":123456,"received":123456,"sendGapMs":60.123456789,"receiveGapMs":780.123456789,"bufferedBytes":0,"mediaReceived":123456,"mediaReceiveGapMs":780.123456789,"mediaReceiveGapAt":1791265552000,"lastSendAgeMs":20.123456789,"lastReceiveAgeMs":20.123456789,"lastMediaReceiveAgeMs":20.123456789}"#;
-        let sockets = vec![socket; 4].join(",");
+        let sockets = [socket; 4].join(",");
         let worker = format!(
             r#"{{"worker":"audio-network","health":{{"ticks":123456,"maxTimerLateMs":12.123456789,"sockets":[{sockets}]}}}}"#
         );
@@ -1195,7 +1275,11 @@ mod tests {
             last_video: String::new(),
             received: Arc::new(Mutex::new(Received::default())),
         };
-        let initial = [packet(READY, b"pipe-v1").unwrap(), packet(PCM, &[0; 3200]).unwrap()].concat();
+        let initial = [
+            packet(READY, b"pipe-v1").unwrap(),
+            packet(PCM, &[0; 3200]).unwrap(),
+        ]
+        .concat();
         assert!(receive(&mut initial.as_slice(), &pipe.received).is_err());
         let mut cursor = CaptureCursor::default();
         assert_eq!(capture_from(&pipe, &mut cursor), vec![0; 3200]);
@@ -1212,7 +1296,9 @@ mod tests {
         let mut recovered = Vec::new();
         loop {
             let chunk = capture_from(&pipe, &mut cursor);
-            if chunk.is_empty() { break; }
+            if chunk.is_empty() {
+                break;
+            }
             recovered.extend(chunk);
         }
         assert_eq!(recovered.len(), expected.len());

@@ -390,10 +390,11 @@ pub fn parse_zoom_meeting_url(raw_url: &str) -> Result<ZoomMeetingRoute, Runtime
     let mut passcode = None;
     if let Some(ref query) = parsed.query {
         for pair in query.split('&') {
-            if let Some((k, v)) = pair.split_once('=') {
-                if k == "pwd" && !v.is_empty() {
-                    passcode = Some(v.to_owned());
-                }
+            if let Some((k, v)) = pair.split_once('=')
+                && k == "pwd"
+                && !v.is_empty()
+            {
+                passcode = Some(v.to_owned());
             }
         }
     }
@@ -67331,15 +67332,14 @@ impl LiveWssWasmZoomMeetingEngine {
         jar: &mut std::collections::BTreeMap<String, String>,
     ) {
         for (k, v) in headers {
-            if k.eq_ignore_ascii_case("set-cookie") {
-                if let Some(first_part) = v.split(';').next() {
-                    if let Some((cname, cval)) = first_part.split_once('=') {
-                        let cname = cname.trim();
-                        let cval = cval.trim();
-                        if !cname.is_empty() && !cval.is_empty() {
-                            jar.insert(cname.to_owned(), cval.to_owned());
-                        }
-                    }
+            if k.eq_ignore_ascii_case("set-cookie")
+                && let Some(first_part) = v.split(';').next()
+                && let Some((cname, cval)) = first_part.split_once('=')
+            {
+                let cname = cname.trim();
+                let cval = cval.trim();
+                if !cname.is_empty() && !cval.is_empty() {
+                    jar.insert(cname.to_owned(), cval.to_owned());
                 }
             }
         }
@@ -67371,11 +67371,11 @@ impl LiveWssWasmZoomMeetingEngine {
                         && !val.is_empty()
                         && dom != "hub.zoom.us"
                         && !val.contains('"')
+                        && (dom == "app.zoom.us"
+                            || dom == ".zoom.us"
+                            || !cookies.contains_key(&name))
                     {
-                        if dom == "app.zoom.us" || dom == ".zoom.us" || !cookies.contains_key(&name)
-                        {
-                            cookies.insert(name, val);
-                        }
+                        cookies.insert(name, val);
                     }
                 }
                 if !cookies.is_empty() {
@@ -67449,22 +67449,20 @@ impl LiveWssWasmZoomMeetingEngine {
                         break;
                     };
                     Self::collect_set_cookies(&exchange.headers, &mut guest_cookies);
-                    if matches!(exchange.status, 301 | 302 | 303 | 307 | 308) {
-                        if let Some((_, loc)) = exchange
+                    if matches!(exchange.status, 301 | 302 | 303 | 307 | 308)
+                        && let Some((_, loc)) = exchange
                             .headers
                             .iter()
                             .find(|(k, _)| k.eq_ignore_ascii_case("location"))
-                        {
-                            current_url =
-                                if loc.starts_with("http://") || loc.starts_with("https://") {
-                                    loc.clone()
-                                } else if loc.starts_with('/') {
-                                    format!("{}://{}{}", parsed_step.scheme, parsed_step.host, loc)
-                                } else {
-                                    format!("{}://{}/{}", parsed_step.scheme, parsed_step.host, loc)
-                                };
-                            continue;
-                        }
+                    {
+                        current_url = if loc.starts_with("http://") || loc.starts_with("https://") {
+                            loc.clone()
+                        } else if loc.starts_with('/') {
+                            format!("{}://{}{}", parsed_step.scheme, parsed_step.host, loc)
+                        } else {
+                            format!("{}://{}/{}", parsed_step.scheme, parsed_step.host, loc)
+                        };
+                        continue;
                     }
                     wc_html = String::from_utf8_lossy(&exchange.body).into_owned();
                     break;
@@ -67844,9 +67842,8 @@ impl LiveWssWasmZoomMeetingEngine {
                                         }
                                     }
                                     if let Ok(bo_act) = std::fs::read_to_string(
-                                            live_zoom_media_path("breakout-actions.jsonl"),
-                                        )
-                                    {
+                                        live_zoom_media_path("breakout-actions.jsonl"),
+                                    ) {
                                         let nid =
                                             node_bg.load(std::sync::atomic::Ordering::Relaxed);
                                         if nid > 0 {
@@ -68080,20 +68077,19 @@ impl LiveWssWasmZoomMeetingEngine {
                                             let _ = ws.send_text(&format!(r#"{{"evt":4097,"body":{{"meetingtoken":"{}"}},"seq":2}}"#, tok));
                                             let _ = ws.send_text(r#"{"evt":0,"seq":3}"#);
                                         }
-                                        if txt.contains(r#""evt":4098"#) {
-                                            if let Some(nid) =
+                                        if txt.contains(r#""evt":4098"#)
+                                            && let Some(nid) =
                                                 Self::extract_json_u32_field(&txt, "id").or_else(
                                                     || Self::extract_json_u32_field(&txt, "userId"),
                                                 )
-                                                && nid >= 16_000_000
-                                            {
-                                                my_node_id = nid;
-                                                node_id_shared.store(
-                                                    my_node_id,
-                                                    std::sync::atomic::Ordering::Relaxed,
-                                                );
-                                                log(&format!("evt 4098 my_node_id={my_node_id}"));
-                                            }
+                                            && nid >= 16_000_000
+                                        {
+                                            my_node_id = nid;
+                                            node_id_shared.store(
+                                                my_node_id,
+                                                std::sync::atomic::Ordering::Relaxed,
+                                            );
+                                            log(&format!("evt 4098 my_node_id={my_node_id}"));
                                         }
                                         if txt.contains(r#""evt":7937"#) {
                                             if let Some(dn2_pos) =
@@ -68242,7 +68238,7 @@ impl LiveWssWasmZoomMeetingEngine {
                                         }
                                         if my_node_id > 0
                                             && audio_ssrc > 0
-                                            && audio_key_type.is_some()
+                                            && let Some(audio_key_type) = audio_key_type
                                             && !audio_encrypt_key.is_empty()
                                             && !con_id.is_empty()
                                             && !encrypt_key.is_empty()
@@ -68290,7 +68286,7 @@ impl LiveWssWasmZoomMeetingEngine {
                                                     "--audio-ssrc",
                                                     &audio_ssrc.to_string(),
                                                     "--audio-key-type",
-                                                    &audio_key_type.unwrap().to_string(),
+                                                    &audio_key_type.to_string(),
                                                     "--audio-encrypt-key",
                                                     &audio_encrypt_key,
                                                     "--e2e-encrypt",
@@ -68412,9 +68408,12 @@ impl LiveWssWasmZoomMeetingEngine {
                         alive_shared.store(false, std::sync::atomic::Ordering::Relaxed);
                         if let Some(mut child) = video_publisher_child {
                             if host_ended {
-                                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                                let deadline =
+                                    std::time::Instant::now() + std::time::Duration::from_secs(2);
                                 while std::time::Instant::now() < deadline {
-                                    if child.try_wait().ok().flatten().is_some() { break; }
+                                    if child.try_wait().ok().flatten().is_some() {
+                                        break;
+                                    }
                                     std::thread::sleep(std::time::Duration::from_millis(10));
                                 }
                             }
@@ -68502,22 +68501,21 @@ impl LiveWssWasmZoomMeetingEngine {
                 .send("GET", &parsed_step, &req_headers, None)
                 .map_err(RuntimeError::Net)?;
             Self::collect_set_cookies(&exchange.headers, &mut guest_cookies);
-            if matches!(exchange.status, 301 | 302 | 303 | 307 | 308) {
-                if let Some((_, loc)) = exchange
+            if matches!(exchange.status, 301 | 302 | 303 | 307 | 308)
+                && let Some((_, loc)) = exchange
                     .headers
                     .iter()
                     .find(|(k, _)| k.eq_ignore_ascii_case("location"))
-                {
-                    let next_url = if loc.starts_with("http://") || loc.starts_with("https://") {
-                        loc.clone()
-                    } else if loc.starts_with('/') {
-                        format!("{}://{}{}", parsed_step.scheme, parsed_step.host, loc)
-                    } else {
-                        format!("{}://{}/{}", parsed_step.scheme, parsed_step.host, loc)
-                    };
-                    current_url = next_url;
-                    continue;
-                }
+            {
+                let next_url = if loc.starts_with("http://") || loc.starts_with("https://") {
+                    loc.clone()
+                } else if loc.starts_with('/') {
+                    format!("{}://{}{}", parsed_step.scheme, parsed_step.host, loc)
+                } else {
+                    format!("{}://{}/{}", parsed_step.scheme, parsed_step.host, loc)
+                };
+                current_url = next_url;
+                continue;
             }
             wc_html = String::from_utf8_lossy(&exchange.body).into_owned();
             break;

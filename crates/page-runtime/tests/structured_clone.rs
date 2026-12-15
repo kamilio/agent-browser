@@ -98,8 +98,15 @@ fn structured_messages_preserve_graphs_and_validate_ownership() {
         catch (e) { if (e.name !== 'DataCloneError') throw e; }
     "#, "structured-clone.js", timeout).unwrap();
     page.advance_timers(Duration::ZERO, timeout).unwrap();
-    assert_eq!(page.evaluate_to_string("JSON.stringify([delivered, received, queued])", "received.js", timeout).unwrap(),
-               r#"[1,"moved","queued"]"#);
+    assert_eq!(
+        page.evaluate_to_string(
+            "JSON.stringify([delivered, received, queued])",
+            "received.js",
+            timeout
+        )
+        .unwrap(),
+        r#"[1,"moved","queued"]"#
+    );
 }
 
 #[test]

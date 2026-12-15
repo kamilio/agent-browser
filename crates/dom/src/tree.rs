@@ -280,7 +280,8 @@ impl DocumentNode {
     pub fn script_src(&self) -> Option<&str> {
         let index = match self.namespace_uri.as_deref() {
             Some(HTML_NAMESPACE) => self.attribute_index_ns(None, "src"),
-            Some(SVG_NAMESPACE) => self.attribute_index_ns(None, "href")
+            Some(SVG_NAMESPACE) => self
+                .attribute_index_ns(None, "href")
                 .or_else(|| self.attribute_index_ns(Some(crate::XLINK_NAMESPACE), "href")),
             _ => None,
         }?;
@@ -617,7 +618,8 @@ impl DocumentTree {
         let mut stack = vec![document];
         while let Some(node_id) = stack.pop() {
             let node = self.nodes.get(&node_id)?;
-            if node.tag_name == "base" && node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
+            if node.tag_name == "base"
+                && node.namespace_uri.as_deref() == Some(HTML_NAMESPACE)
                 && let Some(index) = attribute(node)
             {
                 return Some(&node.attributes[index].1);
@@ -1256,7 +1258,13 @@ impl DocumentTree {
     }
 
     pub(super) fn create_doctype_node(&mut self, doctype: Doctype) -> Result<NodeId, DomError> {
-        self.allocate_node(NodeKind::Doctype, String::new(), None, String::new(), Some(doctype))
+        self.allocate_node(
+            NodeKind::Doctype,
+            String::new(),
+            None,
+            String::new(),
+            Some(doctype),
+        )
     }
 
     pub fn template_content(&self, template_id: NodeId) -> Result<Option<NodeId>, DomError> {
@@ -1298,17 +1306,16 @@ impl DocumentTree {
         units: Option<&[u16]>,
     ) -> Result<(), DomError> {
         let namespace = namespace.filter(|value| !value.is_empty());
-        if let Some((prefix, local)) = name.split_once(':') {
-            if prefix.is_empty()
+        if let Some((prefix, local)) = name.split_once(':')
+            && (prefix.is_empty()
                 || local.is_empty()
                 || namespace.is_none()
                 || (prefix == "xml" && namespace != Some(crate::XML_NAMESPACE))
-                || (prefix == "xmlns" && namespace != Some(crate::XMLNS_NAMESPACE))
-            {
-                return Err(DomError::InvalidInput(
-                    "Invalid attribute namespace".to_owned(),
-                ));
-            }
+                || (prefix == "xmlns" && namespace != Some(crate::XMLNS_NAMESPACE)))
+        {
+            return Err(DomError::InvalidInput(
+                "Invalid attribute namespace".to_owned(),
+            ));
         }
         if (name == "xmlns" && namespace != Some(crate::XMLNS_NAMESPACE))
             || (namespace == Some(crate::XMLNS_NAMESPACE)
@@ -1421,7 +1428,12 @@ impl DocumentTree {
         value: &str,
     ) -> Result<(), DomError> {
         self.set_attribute_impl(
-            element, namespace, name, (value, None), AttributeMatch::Namespace, true,
+            element,
+            namespace,
+            name,
+            (value, None),
+            AttributeMatch::Namespace,
+            true,
         )
     }
 
@@ -1609,15 +1621,9 @@ impl DocumentTree {
                     );
                 }
             }
-            if input
-                && normalized_name == "checked"
-                && !node_mut.control.dirty_checked
-            {
+            if input && normalized_name == "checked" && !node_mut.control.dirty_checked {
                 node_mut.control.checked = Some(true);
-            } else if option
-                && normalized_name == "selected"
-                && !node_mut.control.dirty_selected
-            {
+            } else if option && normalized_name == "selected" && !node_mut.control.dirty_selected {
                 node_mut.control.selected = Some(true);
             }
         }
@@ -2880,7 +2886,11 @@ impl DocumentTree {
     }
 
     pub fn radio_value_missing(&self, id: NodeId) -> Result<bool, DomError> {
-        if self.get(id)?.input_attribute("name").is_none_or(str::is_empty) {
+        if self
+            .get(id)?
+            .input_attribute("name")
+            .is_none_or(str::is_empty)
+        {
             return Ok(false);
         }
         let mut required = false;
@@ -2953,15 +2963,15 @@ impl DocumentTree {
             return false;
         }
         while let Some(node) = self.nodes.get(&id) {
-            if node.is_html_element() {
-                if let Some(attr) = node.get_attribute("contenteditable") {
-                    let v = attr.trim().to_ascii_lowercase();
-                    if v.is_empty() || v == "true" || v == "plaintext-only" {
-                        return true;
-                    }
-                    if v == "false" {
-                        return false;
-                    }
+            if node.is_html_element()
+                && let Some(attr) = node.get_attribute("contenteditable")
+            {
+                let v = attr.trim().to_ascii_lowercase();
+                if v.is_empty() || v == "true" || v == "plaintext-only" {
+                    return true;
+                }
+                if v == "false" {
+                    return false;
                 }
             }
             let Some(p) = node.parent else {
@@ -3116,10 +3126,10 @@ pub fn extract_hostname(url: &str) -> String {
         None => rest,
     };
     let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    if host_port.starts_with('[') {
-        if let Some(end) = host_port.find(']') {
-            return host_port[..=end].to_ascii_lowercase();
-        }
+    if host_port.starts_with('[')
+        && let Some(end) = host_port.find(']')
+    {
+        return host_port[..=end].to_ascii_lowercase();
     }
     host_port
         .split_once(':')

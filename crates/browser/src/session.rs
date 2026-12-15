@@ -341,18 +341,17 @@ fn recover_from_origin_feed_or_sitemap<T: HttpTransport>(
             continue;
         }
         let mut xml = resp.body_text();
-        if xml.contains("<sitemapindex") {
-            if let Some(child_loc) = extract_xml_tag_text(&xml, "loc")
-                && child_loc.starts_with(&origin_prefix)
-                && !child_loc.ends_with(".gz")
+        if xml.contains("<sitemapindex")
+            && let Some(child_loc) = extract_xml_tag_text(&xml, "loc")
+            && child_loc.starts_with(&origin_prefix)
+            && !child_loc.ends_with(".gz")
+        {
+            let child_url = child_loc.replace("&amp;", "&");
+            if let Ok(child_resp) =
+                http_client.fetch(transport, cookies, "GET", &child_url, Vec::new(), None, 3)
+                && child_resp.status == 200
             {
-                let child_url = child_loc.replace("&amp;", "&");
-                if let Ok(child_resp) =
-                    http_client.fetch(transport, cookies, "GET", &child_url, Vec::new(), None, 3)
-                    && child_resp.status == 200
-                {
-                    xml = child_resp.body_text();
-                }
+                xml = child_resp.body_text();
             }
         }
         let mut articles: Vec<(String, String, String)> = Vec::new();
@@ -757,10 +756,10 @@ impl BrowserSession {
         mut headers: Vec<(String, String)>,
         body: Option<&[u8]>,
     ) -> Result<&mut PageRuntime, RuntimeError> {
-        if let Some(prev) = &self.page {
-            if let Ok(jar) = prev.cookie_jar() {
-                self.cookies = jar;
-            }
+        if let Some(prev) = &self.page
+            && let Ok(jar) = prev.cookie_jar()
+        {
+            self.cookies = jar;
         }
         if !headers
             .iter()
@@ -897,19 +896,19 @@ impl BrowserSession {
                 .unwrap_or("download")
                 .to_owned();
             for (k, v) in &resp.headers {
-                if k.eq_ignore_ascii_case("content-disposition") {
-                    if let Some(idx) = v.to_ascii_lowercase().find("filename=") {
-                        let rest = v[idx + 9..].trim();
-                        let clean = rest
-                            .split(';')
-                            .next()
-                            .unwrap_or(rest)
-                            .trim()
-                            .trim_matches('"')
-                            .trim_matches('\'');
-                        if !clean.is_empty() {
-                            suggested = clean.to_owned();
-                        }
+                if k.eq_ignore_ascii_case("content-disposition")
+                    && let Some(idx) = v.to_ascii_lowercase().find("filename=")
+                {
+                    let rest = v[idx + 9..].trim();
+                    let clean = rest
+                        .split(';')
+                        .next()
+                        .unwrap_or(rest)
+                        .trim()
+                        .trim_matches('"')
+                        .trim_matches('\'');
+                    if !clean.is_empty() {
+                        suggested = clean.to_owned();
                     }
                 }
             }
@@ -919,7 +918,7 @@ impl BrowserSession {
                 final_href, suggested, b64
             );
             let timeout = self.default_timeout;
-            let page = self.page.as_mut().unwrap();
+            let page = self.page.as_mut().ok_or(RuntimeError::Closed)?;
             let _ = page.evaluate(&js, "queue_attachment_download.js", timeout);
             return Ok(page);
         }
@@ -1163,117 +1162,116 @@ impl BrowserSession {
         let csp_headers = resp.csp_headers.clone();
         if html.contains("id=\"content\"></div>")
             && (html.contains("\"content\":\"Mintlify\"") || html.contains("data-page-href="))
+            && let Some(mdx_pos) = html.find("useMDXComponents")
         {
-            if let Some(mdx_pos) = html.find("useMDXComponents") {
-                let slice_end = html.floor_char_boundary((mdx_pos + 120_000).min(html.len()));
-                let chunk = &html[mdx_pos..slice_end];
-                let mut injected = String::new();
-                // Extract HeroCard / Card title + description pairs
-                let mut search_pos = 0;
-                while let Some(t_rel) = chunk[search_pos..].find("title:") {
-                    let t_start = search_pos + t_rel + 6;
-                    let rest = &chunk[t_start..];
-                    let rest_trim = rest.trim_start();
-                    if let Some(delim) = rest_trim
-                        .chars()
-                        .next()
-                        .filter(|&c| c == '`' || c == '"' || c == '\'')
-                    {
-                        let after_open = &rest_trim[delim.len_utf8()..];
-                        if let Some(close_idx) = after_open.find(delim) {
-                            let title_val = after_open[..close_idx].trim_end_matches('\\');
-                            let after_title = &after_open[close_idx + delim.len_utf8()..];
-                            let window_len =
-                                after_title.floor_char_boundary(after_title.len().min(360));
-                            let window = &after_title[..window_len];
-                            if let Some(d_rel) = window.find("description:") {
-                                let d_rest = window[d_rel + 12..].trim_start();
-                                if let Some(d_delim) = d_rest
-                                    .chars()
-                                    .next()
-                                    .filter(|&c| c == '`' || c == '"' || c == '\'')
-                                {
-                                    let d_after = &d_rest[d_delim.len_utf8()..];
-                                    if let Some(d_close) = d_after.find(d_delim) {
-                                        let desc_val = d_after[..d_close].trim_end_matches('\\');
-                                        if !title_val.is_empty() && !desc_val.is_empty() {
-                                            injected.push_str(&format!(
-                                                "<h2>{title_val}</h2><p>{desc_val}</p>"
-                                            ));
-                                        }
-                                    }
-                                }
-                            }
-                            search_pos = t_start + close_idx + 1;
-                            continue;
-                        }
-                    }
-                    search_pos = t_start + 1;
-                }
-                // Extract label + href pairs
-                let mut l_pos = 0;
-                let mut links_html = String::new();
-                let mut link_count = 0usize;
-                while link_count < 40
-                    && let Some(l_rel) = chunk[l_pos..].find("label:")
+            let slice_end = html.floor_char_boundary((mdx_pos + 120_000).min(html.len()));
+            let chunk = &html[mdx_pos..slice_end];
+            let mut injected = String::new();
+            // Extract HeroCard / Card title + description pairs
+            let mut search_pos = 0;
+            while let Some(t_rel) = chunk[search_pos..].find("title:") {
+                let t_start = search_pos + t_rel + 6;
+                let rest = &chunk[t_start..];
+                let rest_trim = rest.trim_start();
+                if let Some(delim) = rest_trim
+                    .chars()
+                    .next()
+                    .filter(|&c| c == '`' || c == '"' || c == '\'')
                 {
-                    let l_start = l_pos + l_rel + 6;
-                    let rest = chunk[l_start..].trim_start();
-                    if let Some(delim) = rest
-                        .chars()
-                        .next()
-                        .filter(|&c| c == '`' || c == '"' || c == '\'')
-                    {
-                        let after_open = &rest[delim.len_utf8()..];
-                        if let Some(close_idx) = after_open.find(delim) {
-                            let label_val = after_open[..close_idx].trim_end_matches('\\');
-                            let after_label = &after_open[close_idx + delim.len_utf8()..];
-                            let w_len = after_label.floor_char_boundary(after_label.len().min(160));
-                            let window = &after_label[..w_len];
-                            if let Some(h_rel) = window.find("href:") {
-                                let mut h_rest = window[h_rel + 5..].trim_start();
-                                if let Some(stripped) = h_rest.strip_prefix("localizeHref(") {
-                                    h_rest = stripped.trim_start();
-                                }
-                                if let Some(h_delim) = h_rest
-                                    .chars()
-                                    .next()
-                                    .filter(|&c| c == '`' || c == '"' || c == '\'')
-                                {
-                                    let h_after = &h_rest[h_delim.len_utf8()..];
-                                    if let Some(h_close) = h_after.find(h_delim) {
-                                        let raw_href = h_after[..h_close].trim_end_matches('\\');
-                                        if !label_val.is_empty() && !raw_href.is_empty() {
-                                            let full_href = if raw_href.starts_with('/')
-                                                && !raw_href.starts_with("/docs")
-                                            {
-                                                format!("/docs{raw_href}")
-                                            } else {
-                                                raw_href.to_owned()
-                                            };
-                                            links_html.push_str(&format!(
-                                                "<li><a href=\"{full_href}\">{label_val}</a></li>"
-                                            ));
-                                            link_count += 1;
-                                        }
+                    let after_open = &rest_trim[delim.len_utf8()..];
+                    if let Some(close_idx) = after_open.find(delim) {
+                        let title_val = after_open[..close_idx].trim_end_matches('\\');
+                        let after_title = &after_open[close_idx + delim.len_utf8()..];
+                        let window_len =
+                            after_title.floor_char_boundary(after_title.len().min(360));
+                        let window = &after_title[..window_len];
+                        if let Some(d_rel) = window.find("description:") {
+                            let d_rest = window[d_rel + 12..].trim_start();
+                            if let Some(d_delim) = d_rest
+                                .chars()
+                                .next()
+                                .filter(|&c| c == '`' || c == '"' || c == '\'')
+                            {
+                                let d_after = &d_rest[d_delim.len_utf8()..];
+                                if let Some(d_close) = d_after.find(d_delim) {
+                                    let desc_val = d_after[..d_close].trim_end_matches('\\');
+                                    if !title_val.is_empty() && !desc_val.is_empty() {
+                                        injected.push_str(&format!(
+                                            "<h2>{title_val}</h2><p>{desc_val}</p>"
+                                        ));
                                     }
                                 }
                             }
-                            l_pos = l_start + close_idx + 1;
-                            continue;
                         }
+                        search_pos = t_start + close_idx + 1;
+                        continue;
                     }
-                    l_pos = l_start + 1;
                 }
-                if link_count > 0 {
-                    injected.push_str("<ul>");
-                    injected.push_str(&links_html);
-                    injected.push_str("</ul>");
+                search_pos = t_start + 1;
+            }
+            // Extract label + href pairs
+            let mut l_pos = 0;
+            let mut links_html = String::new();
+            let mut link_count = 0usize;
+            while link_count < 40
+                && let Some(l_rel) = chunk[l_pos..].find("label:")
+            {
+                let l_start = l_pos + l_rel + 6;
+                let rest = chunk[l_start..].trim_start();
+                if let Some(delim) = rest
+                    .chars()
+                    .next()
+                    .filter(|&c| c == '`' || c == '"' || c == '\'')
+                {
+                    let after_open = &rest[delim.len_utf8()..];
+                    if let Some(close_idx) = after_open.find(delim) {
+                        let label_val = after_open[..close_idx].trim_end_matches('\\');
+                        let after_label = &after_open[close_idx + delim.len_utf8()..];
+                        let w_len = after_label.floor_char_boundary(after_label.len().min(160));
+                        let window = &after_label[..w_len];
+                        if let Some(h_rel) = window.find("href:") {
+                            let mut h_rest = window[h_rel + 5..].trim_start();
+                            if let Some(stripped) = h_rest.strip_prefix("localizeHref(") {
+                                h_rest = stripped.trim_start();
+                            }
+                            if let Some(h_delim) = h_rest
+                                .chars()
+                                .next()
+                                .filter(|&c| c == '`' || c == '"' || c == '\'')
+                            {
+                                let h_after = &h_rest[h_delim.len_utf8()..];
+                                if let Some(h_close) = h_after.find(h_delim) {
+                                    let raw_href = h_after[..h_close].trim_end_matches('\\');
+                                    if !label_val.is_empty() && !raw_href.is_empty() {
+                                        let full_href = if raw_href.starts_with('/')
+                                            && !raw_href.starts_with("/docs")
+                                        {
+                                            format!("/docs{raw_href}")
+                                        } else {
+                                            raw_href.to_owned()
+                                        };
+                                        links_html.push_str(&format!(
+                                            "<li><a href=\"{full_href}\">{label_val}</a></li>"
+                                        ));
+                                        link_count += 1;
+                                    }
+                                }
+                            }
+                        }
+                        l_pos = l_start + close_idx + 1;
+                        continue;
+                    }
                 }
-                if !injected.is_empty() {
-                    let replacement = format!("id=\"content\">{injected}</div>");
-                    html = html.replacen("id=\"content\"></div>", &replacement, 1);
-                }
+                l_pos = l_start + 1;
+            }
+            if link_count > 0 {
+                injected.push_str("<ul>");
+                injected.push_str(&links_html);
+                injected.push_str("</ul>");
+            }
+            if !injected.is_empty() {
+                let replacement = format!("id=\"content\">{injected}</div>");
+                html = html.replacen("id=\"content\"></div>", &replacement, 1);
             }
         }
         if html.contains("<div hidden=\"\"><!--$--><!--/$--></div>")
@@ -2436,7 +2434,6 @@ impl BrowserSession {
             }
         }
         let mut cur_url_obj = resp.final_url.clone();
-        let mut final_href = final_href;
         for _redir_hop in 0..3 {
             let Ok(client_redir) = page.evaluate_to_string(
                 r#"(() => {
@@ -2614,10 +2611,10 @@ impl BrowserSession {
         init_script: &str,
         replace_current: bool,
     ) -> Result<&mut PageRuntime, RuntimeError> {
-        if let Some(prev) = &self.page {
-            if let Ok(jar) = prev.cookie_jar() {
-                self.cookies = jar;
-            }
+        if let Some(prev) = &self.page
+            && let Ok(jar) = prev.cookie_jar()
+        {
+            self.cookies = jar;
         }
         let _ = self.sync_page_history();
         let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
@@ -2697,10 +2694,10 @@ impl BrowserSession {
     }
 
     pub fn cookie_jar(&self) -> CookieJar {
-        if let Some(prev) = &self.page {
-            if let Ok(jar) = prev.cookie_jar() {
-                return jar;
-            }
+        if let Some(prev) = &self.page
+            && let Ok(jar) = prev.cookie_jar()
+        {
+            return jar;
         }
         self.cookies.clone()
     }
@@ -2749,10 +2746,10 @@ impl BrowserSession {
         {
             let _ = self.snapshot()?;
         }
-        if let Some(ref snap) = self.last_snapshot {
-            if let Some(node_id) = snap.resolve_ref(trimmed) {
-                return Ok(node_id);
-            }
+        if let Some(ref snap) = self.last_snapshot
+            && let Some(node_id) = snap.resolve_ref(trimmed)
+        {
+            return Ok(node_id);
         }
         self.page()?
             .query_selector(trimmed)?
@@ -3222,10 +3219,10 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             }
             return Ok(true);
         }
-        if let Some(prev) = &self.page {
-            if let Ok(jar) = prev.cookie_jar() {
-                self.cookies = jar;
-            }
+        if let Some(prev) = &self.page
+            && let Ok(jar) = prev.cookie_jar()
+        {
+            self.cookies = jar;
         }
         let prev_storage = self.page.as_ref().and_then(|p| p.export_web_storage().ok());
         if let Some(mut old_page) = self.page.take() {
@@ -4268,10 +4265,10 @@ impl MultiTabBrowser {
             return Err(RuntimeError::JavaScript(format!("Tab not found: {tab_id}")));
         };
         removed.close();
-        if self.active_tab_id == tab_id {
-            if let Some(first_key) = self.tabs.keys().next().cloned() {
-                self.active_tab_id = first_key;
-            }
+        if self.active_tab_id == tab_id
+            && let Some(first_key) = self.tabs.keys().next().cloned()
+        {
+            self.active_tab_id = first_key;
         }
         Ok(())
     }
