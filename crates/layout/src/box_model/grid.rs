@@ -1053,6 +1053,7 @@ fn item_columns(
     width: Option<f32>,
     styles: &BTreeMap<NodeId, ComputedStyle>,
     intrinsic: &HashMap<NodeId, IntrinsicWidths>,
+    baseline_shims: &HashMap<NodeId, (f32, IntrinsicHeight)>,
     viewport: (f32, f32),
     cache: &mut TrackCache,
 ) -> Option<std::sync::Arc<Columns>> {
@@ -1189,7 +1190,8 @@ fn item_columns(
             {
                 continue;
             }
-            let parts = column_contribution(cs, widths);
+            let shim = baseline_shims.get(&id).map_or(0., |(shim, _)| *shim);
+            let parts = column_contribution(cs, widths).map(|n| n + shim);
             if b - a == 1 {
                 for (v, n) in contributions[a].iter_mut().zip(parts) {
                     *v = f32::max(*v, n);
@@ -1356,7 +1358,8 @@ pub(super) fn placed_rows(
     }
 }
 
-// An empty atomic inline contributes its bottom margin edge to its line.
+// An empty atomic inline contributes its bottom margin edge in horizontal
+// writing, or the center of its margin box in vertical writing.
 // Follow in-flow descendants to the first or last such line, clamping the
 // baseline at each clipping ancestor. Other line types need font metrics.
 fn atomic_line_baseline(
@@ -1369,6 +1372,29 @@ fn atomic_line_baseline(
     let node = tree.get(id).ok()?;
     let rect = boxes.get(&id)?;
     let cs = styles.get(&id)?;
+    // These formatting contexts export their own baselines. A vertical line
+    // baseline cannot be inferred by following their first/last DOM child.
+    if cs.has_vertical_writing_mode()
+        && (!matches!(
+            cs.display,
+            super::Display::Block | super::Display::Inline | super::Display::InlineBlock
+        ) || node.tag_name == "fieldset"
+            || [
+                "columns",
+                "column-count",
+                "column-width",
+                "line-clamp",
+                "-webkit-line-clamp",
+            ]
+            .iter()
+            .any(|p| {
+                cs.properties
+                    .get(*p)
+                    .is_some_and(|v| !matches!(v.as_str(), "auto" | "none"))
+            }))
+    {
+        return None;
+    }
     let mut children = node.children.iter().filter(|id| {
         styles.get(id).is_some_and(|s| {
             s.display != super::Display::None
@@ -1386,16 +1412,32 @@ fn atomic_line_baseline(
         children.next()
     };
     if let Some(child) = child {
-        let y = atomic_line_baseline(tree, *child, last, styles, boxes)?;
-        return Some(
-            if super::scroll::overflow_axes(cs).1 != "visible" {
-                y.clamp(rect.y, rect.bottom())
-            } else {
-                y
-            },
-        );
+        if styles
+            .get(child)
+            .is_some_and(|s| s.has_vertical_writing_mode() != cs.has_vertical_writing_mode())
+        {
+            return None;
+        }
+        let baseline = atomic_line_baseline(tree, *child, last, styles, boxes)?;
+        let (overflow, low, high) = if cs.has_vertical_writing_mode() {
+            (super::scroll::overflow_axes(cs).0, rect.x, rect.right())
+        } else {
+            (super::scroll::overflow_axes(cs).1, rect.y, rect.bottom())
+        };
+        return Some(if overflow != "visible" {
+            baseline.clamp(low, high)
+        } else {
+            baseline
+        });
     }
-    (cs.display == super::Display::InlineBlock).then(|| rect.bottom() + cs.layout_margin().bottom)
+    (cs.display == super::Display::InlineBlock).then(|| {
+        let margin = cs.layout_margin();
+        if cs.has_vertical_writing_mode() {
+            rect.x + (rect.width + margin.right - margin.left) / 2.
+        } else {
+            rect.bottom() + margin.bottom
+        }
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1529,6 +1571,87 @@ pub(super) fn layout(
     } else {
         (subcols, subrows, is_rtl, false)
     };
+    // A vertical grid's block-axis baselines affect physical column sizing.
+    // Measure only participating items before resolving those tracks, so a
+    // clipped baseline can enlarge an intrinsic track as well as move an item.
+    let mut column_baselines = HashMap::new();
+    if vertical {
+        let mut groups = HashMap::<(usize, bool), (f32, usize)>::new();
+        let mut measured_boxes = BTreeMap::new();
+        let mut measured_positioned = Vec::new();
+        for &id in &node.children {
+            let Some(cs) = styles.get(&id) else { continue };
+            let Some(area) = plan.as_ref().and_then(|p| p.area(id)) else {
+                continue;
+            };
+            let align = alignment(cs, style, false);
+            if !cs.has_vertical_writing_mode()
+                || cs.auto_margins[1]
+                || cs.auto_margins[3]
+                || !matches!(align, "baseline" | "first baseline" | "last baseline")
+            {
+                continue;
+            }
+            let last = align == "last baseline";
+            let margin = cs.layout_margin();
+            let assigned = (cs.width.is_none() && cs.width_pct.is_none()).then(|| {
+                (
+                    intrinsic[&id].shrink_to_fit((inner_avail_w - margin.horizontal()).max(0.)),
+                    None,
+                )
+            });
+            let (rect, content) = layout_node(
+                tree,
+                id,
+                0.,
+                0.,
+                inner_avail_w,
+                None,
+                assigned,
+                intrinsic,
+                styles,
+                &mut measured_boxes,
+                &mut measured_positioned,
+                pass,
+            );
+            let Some(baseline) = atomic_line_baseline(tree, id, last, styles, &measured_boxes)
+            else {
+                continue;
+            };
+            let distance = if last ^ reverse_x {
+                rect.right() - baseline + margin.right
+            } else {
+                baseline - rect.x + margin.left
+            };
+            let edge = if last { area.column.1 } else { area.column.0 };
+            groups
+                .entry((edge, last))
+                .and_modify(|(max, count)| {
+                    *max = max.max(distance);
+                    *count += 1;
+                })
+                .or_insert((distance, 1));
+            column_baselines.insert(
+                id,
+                (
+                    distance,
+                    IntrinsicHeight {
+                        available: inner_avail_w,
+                        width: rect.width,
+                        height: rect.height,
+                        content,
+                    },
+                ),
+            );
+        }
+        column_baselines.retain(|id, (distance, _)| {
+            let last = alignment(&styles[id], style, false) == "last baseline";
+            let (a, b) = plan.as_ref().unwrap().area(*id).unwrap().column;
+            let (edge, count) = groups[&(if last { b } else { a }, last)];
+            *distance = edge - *distance;
+            count > 1
+        });
+    }
     let columns = subcols.clone().or_else(|| {
         if plan.is_none()
             && style.properties.get("grid-auto-columns").is_none()
@@ -1548,6 +1671,7 @@ pub(super) fn layout(
             width,
             styles,
             intrinsic,
+            &column_baselines,
             pass.viewport,
             &mut pass.tracks,
         )
@@ -1801,7 +1925,21 @@ pub(super) fn layout(
             .intrinsic_heights
             .get(&child)
             .filter(|m| m.available == cell_avail_w)
-            .copied();
+            .copied()
+            .or_else(|| {
+                // Reuse the baseline measurement when track sizing did not
+                // change this item's width. finish_row will place its subtree
+                // using the final row height, as for other measured grid items.
+                let (_, measured) = column_baselines.get(&child)?;
+                (cs.width_pct.is_none()
+                    && !cs.has_percentage_spacing()
+                    && cs.properties.subgrid_axes == 0
+                    && (cs.width.is_some() || assigned.is_some_and(|(w, _)| w == measured.width)))
+                .then_some(IntrinsicHeight {
+                    available: cell_avail_w,
+                    ..*measured
+                })
+            });
         let (mut child_rect, content) = if let Some(m) = cached {
             let relative = cs.position == Position::Relative;
             let dx = margins.left + if relative { cs.left.unwrap_or(0.) } else { 0. };
@@ -1855,13 +1993,16 @@ pub(super) fn layout(
         if !is_oof {
             let mut origin_x = cell_x;
             if !measuring && (reverse_x || align != "normal" || cs.auto_margins[3]) {
-                let dx = alignment_offset(
-                    cs,
-                    area_width - margins.horizontal() - child_rect.width,
-                    baseline_fallback(raw_align),
-                    true,
-                    reverse_x,
-                );
+                let free = area_width - margins.horizontal() - child_rect.width;
+                let dx = if let Some((shim, _)) = column_baselines.get(&child) {
+                    if (raw_align == "last baseline") ^ reverse_x {
+                        free - shim
+                    } else {
+                        *shim
+                    }
+                } else {
+                    alignment_offset(cs, free, baseline_fallback(raw_align), true, reverse_x)
+                };
                 if dx != 0. {
                     if cached.is_none() {
                         shift_subtree(tree, child, dx, 0., boxes);

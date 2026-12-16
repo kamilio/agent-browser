@@ -669,6 +669,90 @@ fn nested_subgrids_contribute_to_the_named_ancestor_track_across_directions() {
 }
 
 #[test]
+fn grid_atomic_baselines_clip_to_the_border_box_in_each_writing_mode() {
+    // Geometry from upstream grid-align-baseline-overflow-001/002/003.
+    for (mode, offsets) in [
+        (
+            "horizontal-tb",
+            [
+                (45., 20.),
+                (55., 20.),
+                (10., 30.),
+                (10., 50.),
+                (110., 20.),
+                (90., 20.),
+            ],
+        ),
+        (
+            "vertical-rl",
+            [
+                (70., 20.),
+                (60., 20.),
+                (100., 20.),
+                (120., 20.),
+                (10., 40.),
+                (10., 20.),
+            ],
+        ),
+        (
+            "vertical-lr",
+            [
+                (40., 20.),
+                (50., 20.),
+                (10., 20.),
+                (10., 40.),
+                (120., 20.),
+                (100., 20.),
+            ],
+        ),
+    ] {
+        for (i, (first, second)) in offsets.into_iter().enumerate() {
+            let align = if i % 2 == 0 {
+                "first baseline"
+            } else {
+                "last baseline"
+            };
+            let margin = [0, -200, 200][i / 2];
+            let tree = parse_html_document(
+                &format!(
+                    r#"<style>
+                #grid {{display:grid;grid-auto-flow:column;position:relative;line-height:0;
+                    font-size:20px;inline-size:300px;padding:10px;border:solid 3px;
+                    writing-mode:{mode};align-items:{align}}}
+                #b {{overflow:hidden;inline-size:100px;block-size:80px;margin:10px;
+                    border:solid 5px;padding:10px;font-size:30px}}
+                span {{display:inline-block;width:1em;height:1em;background:blue}}
+                </style><div id="grid"><div id="a"><span></span><br><span></span></div>
+                <div id="b"><div style="margin-block-start:{margin}px">
+                <span></span><br><span></span></div></div></div>"#
+                ),
+                "about:blank",
+                None,
+            )
+            .unwrap();
+            let layout = LayoutTree::compute(&tree, 500., 500.);
+            let grid = rect(&tree, &layout, "grid");
+            for (id, expected) in [("a", first), ("b", second)] {
+                let item = rect(&tree, &layout, id);
+                let offset = if mode == "horizontal-tb" {
+                    item.y - grid.y
+                } else {
+                    item.x - grid.x
+                };
+                assert_eq!(offset - 3., expected, "{mode} {align} margin={margin} {id}");
+            }
+            // The unclipped participant moves with its painted and hit-tested descendants.
+            let span = DocumentQueries::query_selector(&tree, tree.root(), "#a span")
+                .unwrap()
+                .unwrap();
+            let (x, y) = layout.rect_of(span).center();
+            assert_eq!(layout.element_from_point(x, y), Some(span));
+            let frame = render_page_to_framebuffer(&tree, &layout);
+            assert_eq!(frame.get_pixel(x as u32, y as u32), Some([0, 0, 255, 255]));
+        }
+    }
+}
+#[test]
 fn a_grid_item_without_last_baseline_peers_aligns_to_the_end_of_its_row() {
     let tree = parse_html_document(r#"<style>
         body {margin:0} #grid {display:grid; grid-template-columns:80px; grid-template-rows:100px 20px 100px}

@@ -234,11 +234,94 @@ pub(super) fn layout(
                         s.display,
                         Display::Inline | Display::InlineBlock | Display::InlineGridLanes | Display::TableCell
                     )
+                        || s.properties.get("display").is_some_and(|v| {
+                            matches!(v.as_str(), "inline-grid" | "inline-flex" | "inline-table")
+                        })
                 }),
                 _ => false,
             };
 
-        if is_inline_like {
+        if vertical_block && (is_inline_like || child_node.is_some_and(|n| n.tag_name == "br")) {
+            if child_node.is_some_and(|n| n.tag_name == "br") {
+                block_advance += line_height;
+                line_height = 0.;
+                line_x = inner_x;
+                pending_space = false;
+                boxes.insert(
+                    child,
+                    Rect {
+                        x: inner_x,
+                        y: inner_y,
+                        ..Rect::default()
+                    },
+                );
+                continue;
+            }
+            let text = child_node
+                .filter(|n| n.kind.is_text())
+                .map(|n| n.data.as_str());
+            if text.is_some_and(|s| s.bytes().all(|b| b.is_ascii_whitespace())) {
+                pending_space = true;
+                boxes.insert(
+                    child,
+                    Rect {
+                        x: inner_x,
+                        y: inner_y,
+                        ..Rect::default()
+                    },
+                );
+                continue;
+            }
+            if line_height > 0.
+                && (pending_space || text.is_some_and(|s| s.starts_with(char::is_whitespace)))
+            {
+                line_x += style.font_size * 0.25;
+            }
+            pending_space = text.is_some_and(|s| s.ends_with(char::is_whitespace));
+            let margin = child_style.map(|s| s.layout_margin()).unwrap_or_default();
+            let (mut r, _) = layout_node(
+                tree,
+                child,
+                inner_x,
+                inner_y,
+                inner_avail_w,
+                content_height,
+                None,
+                intrinsic,
+                styles,
+                boxes,
+                positioned_nodes,
+                pass,
+            );
+            let inline_size = r.height + margin.vertical();
+            let block_size = r.width + margin.horizontal();
+            if line_height > 0.
+                && style.wraps_text()
+                && content_height.is_some_and(|h| line_x - inner_x + inline_size > h)
+            {
+                block_advance += line_height;
+                line_height = 0.;
+                line_x = inner_x;
+            }
+            let (rx, ry) = scroll::writing_direction(style);
+            let dx = if rx {
+                inner_avail_w - block_advance - block_size
+            } else {
+                block_advance
+            };
+            let dy = if ry {
+                content_height.unwrap_or(inline_size) - (line_x - inner_x) - inline_size
+            } else {
+                line_x - inner_x
+            };
+            shift_subtree(tree, child, dx, dy, boxes);
+            r.x += dx;
+            r.y += dy;
+            line_x += inline_size;
+            line_height = line_height.max(block_size);
+            children_max_right = children_max_right.max(r.right() + margin.right);
+            children_max_bottom = children_max_bottom.max(r.bottom() + margin.bottom);
+        } else if is_inline_like {
             let text = child_node
                 .filter(|n| n.kind.is_text())
                 .map(|n| n.data.as_str());
@@ -368,7 +451,11 @@ pub(super) fn layout(
                 );
                 float_offset = 0.;
                 pending_space = false;
-                line_y += line_height;
+                if vertical_block {
+                    block_advance += line_height;
+                } else {
+                    line_y += line_height;
+                }
                 line_x = inner_x;
                 line_height = 0.0;
             }
