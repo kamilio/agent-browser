@@ -18,7 +18,8 @@ prototype results do not establish support in the deployed browser.
 
 - [ ] Finish independent frame execution and navigation, including scripts during
   initial parsing, async/deferred and module queues, sandboxed/opaque documents,
-  and cross-origin WindowProxy and named-access behavior. Keep cross-origin documents inaccessible.
+  and cross-origin WindowProxy and named-access behavior. Keep cross-origin
+  documents inaccessible.
 - [ ] Close child-realm constructor/prototype, adopted-element and custom-element
   registry gaps. Complete parser-time reactions, `document.write` during initial
   parsing, reentrant construction and document-stream observer ordering.
@@ -70,11 +71,12 @@ prototype results do not establish support in the deployed browser.
   upstream assertion and reference result, pass adjacent Rust/Zoom/viewport
   checks, and complete independent live Zoom acceptance. Do not replace a
   failed gate with an aggregate pass-count improvement.
-- [ ] Restore the prototype's existing Rust failures in bitmap raster/pointer
-  events, meeting lifecycle hit coordinates, Browsh half-block rendering, and
-  iframe messaging/hit testing (`suite_24`). Each also fails on the unchanged
-  `33aeb445` prototype. Verify the fixtures against browser behavior before
-  changing expectations; `suite_24` currently reaches into a cross-origin frame.
+- [ ] Restore the remaining prototype Rust failure in iframe messaging and
+  nested input (`suite_24`). The corrected fixture passes in Chromium and uses
+  loaded cross-origin documents, asynchronous messages, trusted input and
+  explicit access-denial checks. The prototype returns a null `contentWindow`
+  for the cross-origin child; implement its WindowProxy and execution without
+  exposing its document.
 
 ## Full-suite and live-site coverage
 
