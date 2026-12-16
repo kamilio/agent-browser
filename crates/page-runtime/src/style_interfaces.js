@@ -1,4 +1,4 @@
-((host, getDeclaration, setDeclaration, computedData, computedLonghands, shorthands, TypeError, DOMException) => {
+((host, getDeclaration, setDeclaration, computedData, propertyAliases, TypeError, DOMException) => {
     function writableDeclaration(receiver) {
         const data = getDeclaration(receiver);
         if (data.readonly) throw new DOMException('Computed style is read only', 'NoModificationAllowedError');
@@ -27,14 +27,14 @@
         removeProperty(prop) { return writableDeclaration(this).removeProperty(cssName(prop)); }
     }
     class CSSStyleProperties extends CSSStyleDeclaration {}
-    for (const name of computedLonghands.concat(shorthands)) {
+    for (const name in propertyAliases) {
+        const camel = propertyAliases[name];
         const descriptor = {
             configurable: true, enumerable: true,
             get() { return getDeclaration(this).getPropertyValue(name); },
             set(v) { writableDeclaration(this).setProperty(name, v); },
         };
         Object.defineProperty(CSSStyleProperties.prototype, name, descriptor);
-        const camel = name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
         if (camel !== name) Object.defineProperty(CSSStyleProperties.prototype, camel, descriptor);
     }
     const styleIndex = p => typeof p === 'string' && p.length > 0 && p.charCodeAt(0) <= 57 &&

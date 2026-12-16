@@ -139,3 +139,34 @@ fn lazy_style_bindings_preserve_csp_and_survive_navigation() {
         check(error && error.name === 'EvalError', 'factory disabled page CSP');
     "#, "navigation.js", TIMEOUT).unwrap();
 }
+
+#[test]
+fn lazy_css_interfaces_do_not_consult_page_modified_parent_name_helpers() {
+    let mut page = page();
+    page.evaluate(r#"
+        const fresh = document.createElement('iframe');document.body.append(fresh);
+        const realm = fresh.contentWindow;
+        const element = realm.document.body;
+        element.style.backgroundColor = 'rgb(11, 22, 33)';
+        // Materialize the realm while leaving its CSS interfaces untouched.
+        const OwnFunction = realm.Function;
+        const iterator = Array.prototype[Symbol.iterator], concat = Array.prototype.concat;
+        const replace = String.prototype.replace;
+        let failure, result;
+        try {
+            Array.prototype[Symbol.iterator] = Array.prototype.concat = String.prototype.replace = function() {
+                throw Error('parent name helper called by child CSS setup');
+            };
+            result = realm.getComputedStyle(element);
+        } catch (error) { failure = error; }
+        finally {
+            Array.prototype[Symbol.iterator] = iterator;Array.prototype.concat = concat;
+            String.prototype.replace = replace;
+        }
+        if (failure) throw failure;
+        check(result instanceof realm.CSSStyleDeclaration, 'wrong style realm');
+        check(result.getPropertyValue instanceof OwnFunction, 'wrong method realm');
+        check(result.backgroundColor === 'rgb(11, 22, 33)', 'camel-case alias lost');
+        check(result['background-color'] === result.backgroundColor, 'alias values differ');
+    "#, "private-names.js", TIMEOUT).unwrap();
+}

@@ -1694,6 +1694,9 @@
     const declarations = new WeakMap();
     const getStyleData = declarations.get.bind(declarations), setStyleData = declarations.set.bind(declarations);
     const [computedLonghands, shorthands] = host.stylePropertyNames();
+    const stylePropertyAliases = Object.create(null);
+    for (const name of computedLonghands.concat(shorthands))
+        stylePropertyAliases[name] = name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
     // A used track list can be much larger than the authored repeat(). Keep its
     // serialization until the document or viewport changes.
     const gridColumnValues = new WeakMap();
@@ -1747,14 +1750,14 @@
         const symbol = element && (ID in element ? ID : Object.getOwnPropertySymbols(element)[0]);
         return { __proto__: computedDeclaration, element, pseudo, id: symbol && element[symbol] };
     }
-    const styleInterfaces = makeStyleInterfaces(host, getStyleData, setStyleData, computedData, computedLonghands, shorthands, TypeError, DOMException);
+    const styleInterfaces = makeStyleInterfaces(host, getStyleData, setStyleData, computedData, stylePropertyAliases, TypeError, DOMException);
     const {declarationObject, declarationProxy, styleIndex} = styleInterfaces;
     globalThis.CSSStyleDeclaration = styleInterfaces.CSSStyleDeclaration;
     globalThis.CSSStyleProperties = styleInterfaces.CSSStyleProperties;
     globalThis.getComputedStyle = styleInterfaces.getComputedStyle;
     host.pageStyleDeclaration = declarationObject;
     host.frameStyleInterfaces = (factory, TypeError, DOMException) =>
-        factory(host, getStyleData, setStyleData, computedData, computedLonghands, shorthands, TypeError, DOMException);
+        factory(host, getStyleData, setStyleData, computedData, stylePropertyAliases, TypeError, DOMException);
 
     function createStyleDeclaration(element, parentRule = null) {
         let cachedText, cachedMap, cachedNames, packed, packedStart = 0, packedEnd = 0;
