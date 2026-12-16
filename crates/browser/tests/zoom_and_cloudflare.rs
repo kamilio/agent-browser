@@ -1254,9 +1254,12 @@ fn bitmap_font_background_raster_pointer_events_and_content_editable_work() {
     let hit = layout.element_from_point(10.0, 10.0).expect("hit element");
     assert_eq!(tree.get(hit).unwrap().get_attribute("id"), Some("under"));
 
+    let rect = layout.rect_of(hit);
+    assert_eq!((rect.x, rect.y, rect.width, rect.height), (8.0, 8.0, 100.0, 40.0));
     let fb = render_page_to_framebuffer(&tree, &layout);
-    let left_px = fb.get_pixel(2, 20).unwrap();
-    let right_px = fb.get_pixel(95, 20).unwrap();
+    // Sample inside the gradient, below the text, with the default body margin.
+    let left_px = fb.get_pixel(rect.x as u32 + 2, rect.y as u32 + 20).unwrap();
+    let right_px = fb.get_pixel(rect.x as u32 + 95, rect.y as u32 + 20).unwrap();
     assert!(left_px[0] > left_px[2]);
     assert!(right_px[2] > right_px[0]);
 
@@ -64809,22 +64812,15 @@ fn automations_zoom_meeting_page_full_lifecycle_and_performance() {
     let name_pt_resp = client
         .send(
             "Runtime.evaluate",
-            Some(r#"{"expression":"JSON.stringify(globalThis.__notetaker.point('name'))","returnByValue":true}"#),
+            Some(r#"{"expression":"(() => { const p = globalThis.__notetaker.point('name'); const el = document.getElementById('input-for-name'); const r = el.getBoundingClientRect(); return p !== null && p.x === r.x + r.width / 2 && p.y === r.y + r.height / 2 && document.elementFromPoint(p.x, p.y) === el; })()","returnByValue":true}"#),
         )
         .expect("point(name)");
     assert!(
-        name_pt_resp.contains("120") && name_pt_resp.contains("18"),
-        "point(name) must return valid coordinates: {name_pt_resp}"
+        name_pt_resp.contains(r#""value":true"#),
+        "point(name) must hit the center of the name input: {name_pt_resp}"
     );
 
     // Click and fill name input using coordinate Input.dispatchMouseEvent + beginFill + Input.insertText
-    let click_and_fill_name = client
-        .send(
-            "Runtime.evaluate",
-            Some(r#"{"expression":"(() => { const pt = globalThis.__notetaker.point('name'); return pt; })()","returnByValue":true}"#),
-        )
-        .unwrap();
-    let _ = click_and_fill_name;
     client
         .send(
             "Input.dispatchMouseEvent",
@@ -64837,6 +64833,11 @@ fn automations_zoom_meeting_page_full_lifecycle_and_performance() {
             Some(r#"{"type":"mouseReleased","x":40,"y":18,"button":"left","clickCount":1}"#),
         )
         .unwrap();
+    let focused = client.send(
+        "Runtime.evaluate",
+        Some(r#"{"expression":"document.activeElement === document.getElementById('input-for-name')","returnByValue":true}"#),
+    ).unwrap();
+    assert!(focused.contains(r#""value":true"#), "coordinate click must focus the name input: {focused}");
     let begin_fill = client
         .send(
             "Runtime.evaluate",

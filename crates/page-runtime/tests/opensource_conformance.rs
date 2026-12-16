@@ -2728,26 +2728,7 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
         </div>
       </body>
     </html>"#;
-
-    let mut rt = PageRuntime::load_html(
-        test_limits(),
-        html,
-        "http://127.0.0.1:9999/?owner=first",
-        None,
-        Duration::from_secs(5),
-    ).unwrap();
-
-    let eval_res = rt.evaluate_to_string(
-        r#"
-        (() => {
-            const receivedMessages = [];
-            const clickedPaths = [];
-            window.addEventListener('message', (ev) => {
-                receivedMessages.push({ origin: ev.origin, data: ev.data });
-            });
-
-            const childFrame = document.getElementById('child-frame');
-            childFrame._mockHtml = `
+    let child_html = r#"
                 <!doctype html>
                 <style>
                   button { position: absolute; left: 0px; top: 0px; width: 250px; height: 42px; }
@@ -2769,12 +2750,8 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
                     parent.postMessage({ clickedPath: location.pathname, trusted: event.isTrusted }, '*');
                   };
                 </script>
-            `;
-
-            // Hydrate childFrame and attach _mockHtml to nested-frame inside it
-            const childState = globalThis.__ensureIframeLoaded(childFrame, location.href);
-            const nestedFrame = childState.container.querySelector('#nested-frame');
-            nestedFrame._mockHtml = `
+            "#;
+    let nested_html = r#"
                 <!doctype html>
                 <style>
                   button { position: absolute; left: 0px; top: 0px; width: 250px; height: 42px; }
@@ -2782,62 +2759,66 @@ fn suite_24_iframe_postmessage_nested_hit_test_and_locale_conformance() {
                 <button id="target">Nested control</button>
                 <script>
                   document.querySelector('#target').onclick = (event) => {
-                    parent.postMessage({ clickedPath: location.pathname, trusted: event.isTrusted }, '*');
+                    top.postMessage({ clickedPath: location.pathname, trusted: event.isTrusted }, '*');
                   };
                 </script>
-            `;
+            "#;
+    let mut rt = PageRuntime::load_html_with_setup(
+        test_limits(),
+        html,
+        "http://127.0.0.1:9999/?owner=first",
+        None,
+        Duration::from_secs(5),
+        |page| {
+            for (url, html) in [
+                ("http://localhost:9999/child?owner=first", child_html),
+                ("http://127.0.0.1:9999/nested?owner=first", nested_html),
+            ] {
+                page.register_virtual_response_with_headers(
+                    url,
+                    200,
+                    vec![("Content-Type".into(), "text/html".into())],
+                    html,
+                )?;
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
 
-            // 1. Dispatch mouseMoved at local (60, 70) with modifiers=15 (alt+ctrl+meta+shift)
-            globalThis.__trustedInputDepth = 1;
-            globalThis.__dispatchIframeMouseEvent(
-                childFrame,
-                'mouseMoved',
-                60,
-                70,
-                0,
-                { altKey: true, ctrlKey: true, metaKey: true, shiftKey: true },
-                0
-            );
+    rt.evaluate(
+        r#"
+        globalThis.receivedMessages = [];
+        window.addEventListener('message', ev => {
+            receivedMessages.push({origin: ev.origin, data: ev.data});
+        });
+        const childFrame = document.getElementById('child-frame');
+        if (childFrame.contentDocument !== null) throw Error('cross-origin document exposed');
+        if (childFrame.contentWindow === null) throw Error('Cross-origin WindowProxy missing');
+        try { childFrame.contentWindow.document; throw Error('cross-origin access allowed'); }
+        catch (e) { if (e.name !== 'SecurityError') throw e; }
 
-            // 2. Dispatch click on child frame button at local (30, 20)
-            globalThis.__dispatchIframeMouseEvent(
-                childFrame,
-                'mouseReleased',
-                30,
-                20,
-                0,
-                {},
-                1
-            );
-
-            // 3. Dispatch click on nested frame button at child-local (30, 70) -> nested-local (30, 20)
-            globalThis.__dispatchIframeMouseEvent(
-                childFrame,
-                'mouseReleased',
-                30,
-                70,
-                0,
-                {},
-                1
-            );
-            globalThis.__trustedInputDepth = 0;
-
-            const screenCursor = getComputedStyle(document.getElementById('screen')).cursor;
-            return JSON.stringify({
-                receivedMessages,
-                screenCursor
-            });
-        })()
-        "#,
+        // Move over the child's button, outside the nested frame. Input inside
+        // the nested document does not bubble into its parent document.
+        __dispatchIframeMouseEvent(childFrame, 'mouseMoved', 60, 30, 0,
+            {altKey:true, ctrlKey:true, metaKey:true, shiftKey:true}, 0);
+        __dispatchIframeMouseEvent(childFrame, 'mouseReleased', 30, 20, 0, {}, 1);
+        __dispatchIframeMouseEvent(childFrame, 'mouseReleased', 30, 70, 0, {}, 1);
+        if (receivedMessages.length) throw Error('postMessage delivered synchronously');
+    "#,
         "suite_24.js",
         Duration::from_secs(5),
-    ).unwrap();
-
-    assert!(eval_res.contains(r#"http://localhost:9999"#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""x":60"#) && eval_res.contains(r#""y":70"#) && eval_res.contains(r#""modifiers":15"#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""clickedPath":"/child""#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""clickedPath":"/nested""#), "got: {eval_res}");
-    assert!(eval_res.contains(r#""screenCursor":"auto""#), "got: {eval_res}");
+    )
+    .unwrap();
+    rt.advance_timers(Duration::from_millis(10), Duration::from_secs(5))
+        .unwrap();
+    let eval_res = rt.evaluate_to_string(r#"
+        JSON.stringify({receivedMessages,screenCursor:getComputedStyle(document.getElementById('screen')).cursor})
+    "#, "suite_24_check.js", Duration::from_secs(5)).unwrap();
+    assert_eq!(
+        eval_res,
+        r#"{"receivedMessages":[{"origin":"http://localhost:9999","data":{"x":60,"y":30,"buttons":0,"trusted":true,"modifiers":15}},{"origin":"http://localhost:9999","data":{"clickedPath":"/child","trusted":true}},{"origin":"http://127.0.0.1:9999","data":{"clickedPath":"/nested","trusted":true}}],"screenCursor":"auto"}"#
+    );
 }
 
 #[test]

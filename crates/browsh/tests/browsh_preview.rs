@@ -12,7 +12,7 @@ fn renders_browsh_half_block_graphics_and_dom_text_overlay() {
       <head><title>Zoom Pre-Join</title></head>
       <body style="background-color: #1e293b; color: #ffffff;">
         <h1>Join Meeting</h1>
-        <svg width="80" height="40" viewBox="0 0 80 40">
+        <svg width="80" height="40" viewBox="0 0 80 40" style="position:absolute;left:10px;top:190px">
           <rect x="0" y="0" width="80" height="40" fill="#ef4444" />
         </svg>
         <input id="input-for-name" placeholder="Your Name" value="Alice" />
@@ -40,6 +40,12 @@ fn renders_browsh_half_block_graphics_and_dom_text_overlay() {
     assert!(ansi.contains("\x1b[38;2;"));
     assert!(ansi.contains("\x1b[48;2;"));
     assert!(ansi.contains("▀"));
+    // At this viewport each terminal half-cell covers 10px. The SVG edge at
+    // y=190 splits samples at y=185/195, away from the text overlay rows.
+    let edge = frame.cell(1, 10).unwrap();
+    assert_eq!(edge.ch, '▀');
+    assert_eq!(edge.fg, [30, 41, 59]);
+    assert_eq!(edge.bg, [239, 68, 68]);
     assert!(ansi.contains("Join Meeting"));
     assert!(ansi.contains("@e1"));
     assert!(ansi.contains("[Join @e2]"));
