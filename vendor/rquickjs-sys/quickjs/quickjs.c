@@ -648,6 +648,7 @@ struct JSContext {
     JSAtom next_script_options, import_options; /* borrowed from the host or referring script */
     JSValue *module_request_data; /* scoped to the host normalizer or root loader */
     JSValue eval_reporter;
+    bool inspector_eval_allowed;
     uint64_t window_document;
 };
 
@@ -8443,6 +8444,13 @@ void JS_SetEvalReporter(JSContext *ctx, JSValueConst reporter)
 {
     JS_FreeValue(ctx, ctx->eval_reporter);
     ctx->eval_reporter = js_dup(reporter);
+}
+
+int JS_SetInspectorEvalAllowed(JSContext *ctx, int allowed)
+{
+    int previous = ctx->inspector_eval_allowed;
+    ctx->inspector_eval_allowed = allowed != 0;
+    return previous;
 }
 
 JSValue JS_GetErrorLocation(JSContext *ctx, JSValueConst error, int *line, int *column)
@@ -39580,7 +39588,7 @@ static JSValue JS_EvalObject(JSContext *ctx, JSValueConst this_obj,
 {
     if (!JS_IsString(val))
         return js_dup(val);
-    if (unlikely(!JS_IsUndefined(ctx->eval_reporter)))
+    if (unlikely(!JS_IsUndefined(ctx->eval_reporter) && !ctx->inspector_eval_allowed))
         return js_report_blocked_eval(ctx, val, ctx->eval_reporter, false);
     return js_eval_string(ctx, this_obj, val, flags, scope_idx);
 }
@@ -43704,7 +43712,7 @@ static JSValue js_function_constructor(JSContext *ctx, JSValueConst new_target,
     if (JS_IsException(s))
         goto fail1;
 
-    if (unlikely(ctx->window_document && !JS_IsUndefined(ctx->eval_reporter))) {
+    if (unlikely(!JS_IsUndefined(ctx->eval_reporter) && !ctx->inspector_eval_allowed)) {
         /* Exclude the parser's outer parentheses from the generated source. */
         JSString *str = JS_VALUE_GET_STRING(s);
         JSValue source = js_sub_string(ctx, str, 1, str->len - 1);

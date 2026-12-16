@@ -1963,6 +1963,17 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             .evaluate_to_string(script, "session_eval.js", timeout)
     }
 
+    pub(crate) fn evaluate_for_inspector(
+        &mut self,
+        source: &str,
+        receiver: &str,
+        allow_unsafe_eval: bool,
+    ) -> Result<(), RuntimeError> {
+        let timeout = self.default_timeout;
+        self.page_mut()?
+            .evaluate_for_inspector(source, receiver, allow_unsafe_eval, timeout)
+    }
+
     pub fn current_url(&self) -> Option<&str> {
         self.history
             .get(self.history_index)

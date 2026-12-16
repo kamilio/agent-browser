@@ -1250,6 +1250,8 @@ JS_EXTERN JSValue JS_CompileEventHandler(JSContext *ctx, const char *input, size
 JS_EXTERN uint64_t JS_GetObjectDocument(JSValueConst obj);
 JS_EXTERN JSValue JS_GetCallbackGlobal(JSContext *ctx, JSValueConst callback);
 JS_EXTERN void JS_SetEvalReporter(JSContext *ctx, JSValueConst reporter);
+/* Scoped debugger override; does not remove or replace the document's policy. */
+JS_EXTERN int JS_SetInspectorEvalAllowed(JSContext *ctx, int allowed);
 JS_EXTERN JSValue JS_GetBindingCallerLocationOutside(JSContext *ctx, const char *module, int *line, int *column);
 JS_EXTERN JSValue JS_GetBindingCallerGlobal(JSContext *ctx);
 JS_EXTERN JSValue JS_GetBindingCallerLocation(JSContext *ctx, int *line, int *column);

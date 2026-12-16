@@ -24,6 +24,8 @@ prototype results do not establish support in the deployed browser.
   reentrant construction and document-stream observer ordering.
 - [ ] Finish `javascript:` frame/popup execution and string-result document
   replacement, Trusted Types default policies/reporting, and report-only CSP.
+  Enforce CSP from DOM-inserted meta elements: inserting `script-src 'none'`
+  into the document head currently leaves page `eval()` enabled.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
@@ -68,9 +70,9 @@ prototype results do not establish support in the deployed browser.
   failed gate with an aggregate pass-count improvement.
 - [ ] Restore the prototype's existing Rust failures in bitmap raster/pointer
   events, meeting lifecycle hit coordinates, Browsh half-block rendering, and
-  iframe messaging/hit testing (`suite_24`). Restore the viewer's two HTTP/CSP
-  policy and trusted-initialization checks. Each also fails on the unchanged
-  `33aeb445` prototype; a passing JPEG viewer test does not close these gates.
+  iframe messaging/hit testing (`suite_24`). Each also fails on the unchanged
+  `33aeb445` prototype. Verify the fixtures against browser behavior before
+  changing expectations; `suite_24` currently reaches into a cross-origin frame.
 
 ## Full-suite and live-site coverage
 

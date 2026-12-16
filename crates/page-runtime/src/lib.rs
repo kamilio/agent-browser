@@ -1425,6 +1425,85 @@ impl PageRuntime {
         result
     }
 
+    /// Evaluate debugger code and deliver its completion value (or thrown value)
+    /// to a trusted `(value, threw)` callback. The optional CSP override lasts
+    /// through this microtask checkpoint, never through subsequent timer tasks.
+    pub fn evaluate_for_inspector(
+        &mut self,
+        source: &str,
+        receiver: &str,
+        allow_unsafe_eval: bool,
+        timeout: Duration,
+    ) -> Result<(), RuntimeError> {
+        if self.is_closed() {
+            return Err(RuntimeError::Closed);
+        }
+        if self.cancellation.is_cancelled() {
+            self.close();
+            return Err(RuntimeError::Cancelled);
+        }
+        if source.len().max(receiver.len()) > self.limits.source_bytes {
+            return Err(RuntimeError::SourceTooLarge);
+        }
+        let end = Instant::now()
+            .checked_add(timeout)
+            .ok_or(RuntimeError::InvalidLimits)?;
+        self.deadline.set(Some(end));
+        self.record_script_fingerprint(source);
+        let start = Instant::now();
+        let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let (previous, result) = engine.context.with(|ctx| {
+            let previous = unsafe {
+                rquickjs::qjs::JS_SetInspectorEvalAllowed(
+                    ctx.as_raw().as_ptr(),
+                    i32::from(allow_unsafe_eval),
+                )
+            };
+            let result = (|| {
+                let receiver: Function = ctx
+                    .eval(receiver)
+                    .catch(&ctx)
+                    .map_err(|e| RuntimeError::JavaScript(e.to_string()))?;
+                // JS_Eval accepts a counted buffer, including embedded NULs.
+                let mut input = source.as_bytes().to_vec();
+                input.push(0);
+                let raw = unsafe {
+                    rquickjs::qjs::JS_Eval(
+                        ctx.as_raw().as_ptr(),
+                        input.as_ptr().cast(),
+                        source.len() as _,
+                        c"inspector-eval.js".as_ptr(),
+                        rquickjs::qjs::JS_EVAL_TYPE_GLOBAL as i32,
+                    )
+                };
+                let threw = unsafe { rquickjs::qjs::JS_IsException(raw) };
+                let value = if threw {
+                    ctx.catch()
+                } else {
+                    unsafe { Value::from_raw(ctx.clone(), raw) }
+                };
+                receiver
+                    .call::<_, ()>((value, threw))
+                    .catch(&ctx)
+                    .map_err(|e| RuntimeError::JavaScript(e.to_string()))
+            })();
+            (previous, result)
+        });
+        let jobs = self.drain_jobs(engine);
+        engine.context.with(|ctx| unsafe {
+            rquickjs::qjs::JS_SetInspectorEvalAllowed(ctx.as_raw().as_ptr(), previous);
+        });
+        self.metrics.borrow_mut().total_eval_micros += start.elapsed().as_micros() as u64;
+        let stopped = self.stop_reason();
+        self.deadline.set(None);
+        if let Some(error) = stopped {
+            self.maybe_close_on_stop(&error);
+            return Err(error);
+        }
+        result?;
+        jobs
+    }
+
     /// Execute a classic script, discard its return value, and drain Promise jobs.
     pub fn evaluate(
         &mut self,

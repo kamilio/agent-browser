@@ -21,6 +21,10 @@ use crate::zoom::LiveWssWasmZoomMeetingEngine;
 #[path = "cdp_image_tests.rs"]
 mod image_tests;
 
+#[cfg(test)]
+#[path = "cdp_policy_tests.rs"]
+mod policy_tests;
+
 /// Metadata describing a single debuggable page target exposed by the CDP server.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CdpTargetDescriptor {
@@ -3335,7 +3339,12 @@ fn handle_cdp_ws_rpc(
                         );
                     }
                     let (eval_out, speech_command) = match speech_command {
-                        Ok(command) => (evaluate_cdp_expression_with_id(target, &expr, id), command),
+                        Ok(command) => {
+                            let allow_unsafe_eval = method != "Runtime.evaluate"
+                                || !find_json_field_value_offset(payload_text, "allowUnsafeEvalBlockedByCSP")
+                                    .is_some_and(|offset| payload_text[offset..].starts_with("false"));
+                            (evaluate_cdp_expression_with_id(target, &expr, id, allow_unsafe_eval), command)
+                        },
                         Err(_) => (r#"{"result":{"type":"undefined"},"exceptionDetails":{"text":"Invalid Zoom PCM handoff"}}"#.to_owned(), None),
                     };
                     let eval_out = if eval_out == "__DEFERRED_CDP_RESPONSE__" { eval_out }
@@ -4462,7 +4471,7 @@ fn format_cdp_eval_encoded(session: &BrowserSession, encoded: &str) -> String {
     )
 }
 
-fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_id: u64) -> String {
+fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_id: u64, allow_unsafe_eval: bool) -> String {
     if expr.trim() == "new Promise(() => {})" {
         return "__DEFERRED_CDP_RESPONSE__".to_owned();
     }
@@ -4502,13 +4511,13 @@ fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_
             }
         }
     }
-    let step1 = format!(
-        r#"(() => {{
+    let receiver = format!(
+        r#"(__v, __thrown) => {{
             globalThis.__cdpPendingEvals = globalThis.__cdpPendingEvals || {{}};
             const __entry = {{ pending: false, res: undefined, err: null }};
             globalThis.__cdpPendingEvals[{req_id}] = __entry;
             try {{
-                const __v = (0, eval)({expr:?});
+                if (__thrown) throw __v;
                 if (__v && typeof __v.then === 'function') {{
                     __entry.pending = true;
                     __v.then(
@@ -4521,9 +4530,14 @@ fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_
             }} catch (e) {{
                 __entry.err = String(e && e.message ? e.message : e);
             }}
-        }})()"#
+        }}"#
     );
-    let _ = target.session.evaluate(&step1);
+    if let Err(err) = target.session.evaluate_for_inspector(expr, &receiver, allow_unsafe_eval) {
+        return format!(
+            r#"{{"result":{{"type":"undefined"}},"exceptionDetails":{{"text":"{}"}}}}"#,
+            escape_json(&err.to_string())
+        );
+    }
     let (max_iters, step_ms) = if expr.contains("MediaRecorder") || expr.contains("makeVisual(") || expr.contains("samples.push(pixel())") {
         (45, 100)
     } else if expr.contains("startCapture") || expr.contains("stopCapture") {
