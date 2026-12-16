@@ -4171,10 +4171,28 @@ pub fn install_dom_bindings<'js>(
             st.borrow_mut().parser_frame_load_listeners = true;
         })?)?;
         let st = state.clone();
+        let last_frame_reuse = std::cell::Cell::new(None);
+        let frame_reuse = RefCell::new(HashMap::new());
         host.set("canReuseMainFrame", Function::new(ctx.clone(), move |id: u64| {
             let dom = st.borrow();
+            if dom.tree.is_closed() { return false; }
             let id = NodeId(id);
-            dom.tree.get(id).is_ok_and(|node| !node.has_attribute("sandbox")) && dom.tree.is_connected(id)
+            let revision = dom.tree.revision();
+            let eligible = || dom.tree.get(id).is_ok_and(|node| !node.has_attribute("sandbox")) && dom.tree.is_connected(id);
+            let reusable = match last_frame_reuse.get() {
+                Some((previous_id, previous_revision, reusable)) if previous_revision == revision => {
+                    if previous_id == id { return reusable; }
+                    let mut reuse = frame_reuse.borrow_mut();
+                    let entry = reuse.entry(id).or_insert_with(|| (revision, eligible()));
+                    if entry.0 != revision { *entry = (revision, eligible()); }
+                    entry.1
+                }
+                // A changing DOM cannot reuse an entry yet. Avoid filling the
+                // per-frame map during frame creation and mutation-heavy work.
+                _ => eligible(),
+            };
+            last_frame_reuse.set(Some((id, revision, reusable)));
+            reusable
         })?)?;
     }
     {

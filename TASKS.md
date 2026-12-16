@@ -55,11 +55,14 @@ prototype results do not establish support in the deployed browser.
 
 - [ ] Resolve the shallow scoped-clone slowdown on `wpt/deferred-frame-realms`.
   Check the column-reverse lanes reference mismatch against the final candidate.
-- [ ] Remove private frame-state lookup overhead before promotion. Nine paired
-  release CDP runs measured 500 blank frames at 13.05 → 13.29 ms (median paired
-  +0.43 ms) and 50,000 `contentWindow` reads at 13.58 → 14.04 ms (+0.53 ms).
+- [ ] Remove the remaining private frame-state creation overhead before
+  promotion. Ten paired release CDP runs against the pre-privacy reference
+  measured 500 blank frames at 12.72 → 12.98 ms (median paired +0.36 ms).
+  Against the preceding prototype, 150 scripted frames measured
+  41.83 → 42.18 ms (+0.28 ms paired); resolve this creation increase as well.
   Preserve private frame records and the removal of page-controlled loader,
-  node-lookup and markup hooks while optimizing these paths.
+  node-lookup and markup hooks. Recheck creation, repeated and rotating reads,
+  deep nesting and native mutation invalidation together.
 - [ ] Remove child CSS interface initialization overhead before promotion.
   Creating 30 frames and reading their computed styles still takes 8.22 ms;
   the pre-isolation reference measured 1.85 ms. Realm creation alone adds about

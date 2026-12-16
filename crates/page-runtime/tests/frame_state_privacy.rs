@@ -195,3 +195,93 @@ fn page_markup_expandos_cannot_replace_fetched_frame_content() {
         if (f.contentWindow!==w || globalThis.reloaded) throw Error('page expando triggered navigation');
     "#, "markup.js", TIMEOUT).unwrap();
 }
+
+#[test]
+fn frame_reuse_rechecks_native_ancestor_and_attribute_mutations() {
+    let mut page = page();
+    page.evaluate(r#"
+        const holder = document.createElement('section');holder.id='holder';
+        const f = document.createElement('iframe');f.id='frame';holder.append(f);document.body.append(holder);
+        const first = f.contentWindow;
+        for (let i=0;i<10;i++) if(f.contentWindow!==first)throw Error('unstable frame');
+    "#, "warm.js", TIMEOUT).unwrap();
+    let holder = page.query_selector("#holder").unwrap().unwrap();
+    let frame = page.query_selector("#frame").unwrap().unwrap();
+    let body = page.query_selector("body").unwrap().unwrap();
+    page.with_tree_mut(|tree| tree.remove(holder))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("String(f.contentWindow === null)", "detached.js", TIMEOUT)
+            .unwrap(),
+        "true"
+    );
+    page.with_tree_mut(|tree| tree.append(body, holder))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("String(f.contentWindow !== null)", "reattached.js", TIMEOUT)
+            .unwrap(),
+        "true"
+    );
+    // Host-side policy changes must be checked even when page-side frame state
+    // has not changed and the same element was just read.
+    page.with_tree_mut(|tree| tree.set_attribute(frame, "sandbox", ""))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string(
+            "String(f.contentDocument === null)",
+            "restricted.js",
+            TIMEOUT
+        )
+        .unwrap(),
+        "true"
+    );
+    page.with_tree_mut(|tree| tree.remove_attribute(frame, "sandbox"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string(
+            "String(f.contentDocument !== null)",
+            "unrestricted.js",
+            TIMEOUT
+        )
+        .unwrap(),
+        "true"
+    );
+}
+
+#[test]
+fn frame_reuse_does_not_confuse_different_elements_at_one_revision() {
+    let mut page = page();
+    page.evaluate(
+        r#"
+        const frames = [];
+        for(let i=0;i<3;i++) {
+            const f = document.createElement('iframe');
+            f.id='frame-'+i;
+            document.body.append(f);frames.push(f);
+        }
+        const windows = frames.map(f=>f.contentWindow);
+        for(let i=0;i<30;i++) {
+            const n=i%3;
+            if(frames[n].contentWindow!==windows[n])throw Error('frame state crossed elements');
+        }
+    "#,
+        "different-frames.js",
+        TIMEOUT,
+    )
+    .unwrap();
+    let restricted = page.query_selector("#frame-1").unwrap().unwrap();
+    page.with_tree_mut(|tree| tree.set_attribute(restricted, "sandbox", ""))
+        .unwrap()
+        .unwrap();
+    page.evaluate(r#"
+        for(let i=0;i<30;i++) {
+            const n=i%3;
+            if(n===1) {if(frames[n].contentDocument!==null)throw Error('restricted document exposed');}
+            else if(frames[n].contentWindow!==windows[n])throw Error('neighbor frame replaced');
+        }
+    "#, "different-frames.js", TIMEOUT).unwrap();
+}
