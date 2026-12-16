@@ -21,8 +21,11 @@ prototype results do not establish support in the deployed browser.
   and cross-origin WindowProxy and named-access behavior. Keep cross-origin
   documents inaccessible.
 - [ ] Close child-realm constructor/prototype, adopted-element and custom-element
-  registry gaps. Complete parser-time reactions, `document.write` during initial
-  parsing, reentrant construction and document-stream observer ordering.
+  registry gaps. Before cross-origin execution, give platform bindings their
+  owning realm: `getComputedStyle`, `fetch` and `document.createElement` currently
+  expose the parent's `Function` constructor/global, and `navigator` is shared.
+  Complete parser-time reactions, `document.write` during initial parsing,
+  reentrant construction and document-stream observer ordering.
 - [ ] Finish `javascript:` frame/popup execution and string-result document
   replacement, Trusted Types default policies/reporting, and report-only CSP.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
@@ -52,6 +55,11 @@ prototype results do not establish support in the deployed browser.
 
 - [ ] Resolve the shallow scoped-clone slowdown on `wpt/deferred-frame-realms`.
   Check the column-reverse lanes reference mismatch against the final candidate.
+- [ ] Remove private frame-state lookup overhead before promotion. Nine paired
+  release CDP runs measured 500 blank frames at 13.05 → 13.29 ms (median paired
+  +0.43 ms) and 50,000 `contentWindow` reads at 13.58 → 14.04 ms (+0.53 ms).
+  Preserve private frame records and the removal of page-controlled loader,
+  node-lookup and markup hooks while optimizing these paths.
 - [ ] Remove the dynamic-CSP fragment scan overhead before promotion. Nine paired
   release runs measured 100 HTML replacements at 26.43 → 26.86 ms; the median
   paired increase was 0.41 ms. Attribute writes and ordinary insertions did not
