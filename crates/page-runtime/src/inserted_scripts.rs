@@ -33,6 +33,7 @@ enum State {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PreparedKind {
     Classic,
+    ParserClassic,
     ExternalModule,
     InlineModule,
     Stylesheet,
@@ -346,6 +347,7 @@ impl DomState {
         module: bool,
         inline_code: Option<String>,
         limit: usize,
+        parser_blocking: bool,
     ) -> Result<(), agent_browser_dom::DomError> {
         if self.pending_resources.len() >= crate::PAGE_NETWORK_MODULE_MAX_FETCHES {
             return Err(agent_browser_dom::DomError::ResourceLimit(
@@ -355,20 +357,24 @@ impl DomState {
         let node = self.tree.get(id)?;
         let attr = |name| script_attribute(node, name);
         let src = node.script_src().unwrap_or("");
-        let document = self
-            .document_parsed_url()
+        let document_id = self.tree.node_document(id);
+        let document = ParsedUrl::parse(self.script_client_url(document_id)?)
             .map_err(|e| agent_browser_dom::DomError::InvalidInput(e.to_string()))?;
         let url = (!src.is_empty())
-            .then(|| ada_url::Url::parse(src, Some(&self.document_base().ok()?)).ok())
+            .then(|| ada_url::Url::parse(src, Some(&self.base_for_document(document_id).ok()?)).ok())
             .flatten();
-        let kind = if !module {
+        let kind = if parser_blocking {
+            PreparedKind::ParserClassic
+        } else if !module {
             PreparedKind::Classic
         } else if inline_code.is_some() {
             PreparedKind::InlineModule
         } else {
             PreparedKind::ExternalModule
         };
-        let ordered = !node.force_async && attr("async").is_none();
+        // The suspended parser orders its own blocking scripts; it must not wait
+        // behind unrelated ordered dynamic scripts.
+        let ordered = !parser_blocking && !node.force_async && attr("async").is_none();
         let mut script = ResourceRequest::for_element(
             node,
             self.tree.node_document(id),

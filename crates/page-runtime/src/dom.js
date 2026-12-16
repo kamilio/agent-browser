@@ -4988,6 +4988,7 @@
         }
     }
     const shadowParsingDocuments = new WeakSet();
+    const pendingStreamScripts = new Map();
     const streams = new WeakMap(), writtenDocuments = host.writtenDocuments = new WeakSet();
     const streamFrames = host.streamFrames = new WeakMap(), streamForDocument = streamFrames.get.bind(streamFrames);
     function checkStreamDocument(doc) {
@@ -5017,9 +5018,10 @@
         if ((doc === docObj && host.docNode('currentScript')) || frame?.parsing || streams.get(doc)?.executing) return;
         // Release a superseded tokenizer, even if it was waiting for the rest of a token.
         const previous = streams.get(doc);
-        if (previous?.feed) previous.feed(null, true, processStreamStep);
+        if (previous?.blocked) pendingStreamScripts.delete(previous.blocked);
+        if (previous?.feed) previous.feed(null, 'abort', processStreamStep);
         const feed = host.openDocumentStream(doc[ID], doc === docObj || !!frame?.scripting, doc === docObj || !!frame || shadowParsingDocuments.has(doc));
-        streams.set(doc, {feed, ready: 'loading', high: ''});
+        streams.set(doc, {feed, document: doc, ready: 'loading', high: ''});
         writtenDocuments.add(doc);
         if (frame) {
             frame.state.activeElement = null;
@@ -5055,12 +5057,73 @@
             if (registry !== undefined) nodeRegistries.set(child, registry);
         }
     }
+    function closeStream(doc) {
+        const stream = streams.get(doc);
+        if (!stream?.feed || stream.executing) return;
+        if (stream.blocked || stream.inserting) { stream.closeRequested = true; return; }
+        try {
+            if (stream.high) stream.feed('\uFFFD', 'write', processStreamStep);
+            stream.feed(null, 'close', processStreamStep);
+        } catch (e) { streams.delete(doc); throw e; }
+        stream.feed = null;
+        const frame = streamFrames.get(doc);
+        stream.ready = 'interactive';
+        doc.dispatchEvent(new Event('readystatechange', {__trusted: true}));
+        if (streams.get(doc) !== stream) return;
+        doc.dispatchEvent(new Event('DOMContentLoaded', {bubbles: true, __trusted: true}));
+        if (streams.get(doc) !== stream) return;
+        stream.ready = 'complete';
+        doc.dispatchEvent(new Event('readystatechange', {__trusted: true}));
+        if (streams.get(doc) !== stream) return;
+        if (doc === docObj) globalThis.dispatchEvent(new Event('load', {__trusted: true}));
+        else if (frame) {
+            const active = () => frame.element._frameState === frame.state && frame.element.isConnected;
+            if (!active()) return;
+            fireChildLoad(doc.defaultView, doc);
+            if (streams.get(doc) === stream && active()) frame.element.dispatchEvent(new Event('load', {__trusted: true}));
+        }
+    }
+    function deliverStreamScript(id, docId, run) {
+        const stream = pendingStreamScripts.get(id);
+        pendingStreamScripts.delete(id);
+        if (!stream || streams.get(stream.document) !== stream) return;
+        const doc = stream.document;
+        const win = doc === docObj ? null : host.scriptWindow(docId);
+        if (doc !== docObj && !win) {
+            stream.feed(null, 'abort', processStreamStep);
+            stream.feed = null;
+            return;
+        }
+        stream.blocked = 0;
+        stream.inserting = true;
+        stream.feed(null, 'enter', processStreamStep);
+        try {
+            stream.executing = (stream.executing ?? 0) + 1;
+            let loaded;
+            try { loaded = run(win); }
+            finally { stream.executing--; }
+            if (streams.get(doc) !== stream || (win && host.scriptWindow(docId) !== win)) return;
+            if (win) host.fireFrameScript(win, id, loaded ? 'load' : 'error');
+            else dispatchOnTarget(id, new Event(loaded ? 'load' : 'error', {__trusted: true}));
+        } finally {
+            stream.inserting = false;
+            stream.feed?.(null, 'leave', processStreamStep);
+        }
+        if (streams.get(doc) !== stream || stream.blocked) return;
+        stream.feed(null, 'resume', processStreamStep);
+        if (!stream.blocked && stream.closeRequested) closeStream(doc);
+    }
     function processStreamStep(scripts, inserted) {
         if (inserted) associateStreamElements(inserted);
         if (!scripts.length) return;
         this.executing = (this.executing ?? 0) + 1;
-        try { host.prepareScripts(scripts); }
-        finally { this.executing--; }
+        try {
+            const blocked = host.prepareScripts(scripts, deliverStreamScript);
+            if (blocked != null) {
+                this.blocked = blocked;
+                pendingStreamScripts.set(blocked, this);
+            }
+        } finally { this.executing--; }
     }
     function writeStream(doc, parts, newline) {
         const text = parts.map(v => `${v}`).join('') + (newline ? '\n' : '');
@@ -5073,7 +5136,7 @@
         stream.high = last >= 0xd800 && last <= 0xdbff ? input.slice(-1) : '';
         if (stream.high) input = input.slice(0, -1);
         try {
-            stream.feed(input.toWellFormed(), false, processStreamStep);
+            stream.feed(input.toWellFormed(), 'write', processStreamStep);
         }
         catch (e) { streams.delete(doc); throw e; }
     }
@@ -5279,32 +5342,7 @@
         }
         write(...parts) { writeStream(this, parts, false); }
         writeln(...parts) { writeStream(this, parts, true); }
-        close() {
-            checkStreamDocument(this);
-            const stream = streams.get(this);
-            if (!stream?.feed || stream.executing) return;
-            try {
-                if (stream.high) stream.feed('\uFFFD', false, processStreamStep);
-                stream.feed(null, false, processStreamStep);
-            } catch (e) { streams.delete(this); throw e; }
-            stream.feed = null;
-            const frame = streamFrames.get(this);
-            stream.ready = 'interactive';
-            this.dispatchEvent(new Event('readystatechange', {__trusted: true}));
-            if (streams.get(this) !== stream) return;
-            this.dispatchEvent(new Event('DOMContentLoaded', {bubbles: true, __trusted: true}));
-            if (streams.get(this) !== stream) return;
-            stream.ready = 'complete';
-            this.dispatchEvent(new Event('readystatechange', {__trusted: true}));
-            if (streams.get(this) !== stream) return;
-            if (this === docObj) globalThis.dispatchEvent(new Event('load', {__trusted: true}));
-            else if (frame) {
-                const active = () => frame.element._frameState === frame.state && frame.element.isConnected;
-                if (!active()) return;
-                fireChildLoad(this.defaultView, this);
-                if (streams.get(this) === stream && active()) frame.element.dispatchEvent(new Event('load', {__trusted: true}));
-            }
-        }
+        close() { checkStreamDocument(this); closeStream(this); }
         get implementation() {
             let impl = implementations.get(this);
             if (!impl) {

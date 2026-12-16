@@ -307,6 +307,7 @@ pub struct DomState {
     focus_checked_revision: Option<u64>,
     pub(crate) update_fonts: Option<rquickjs::Persistent<Function<'static>>>,
     pub(crate) font_delivery: Option<rquickjs::Persistent<Function<'static>>>,
+    pub(crate) parser_script_delivery: Option<rquickjs::Persistent<Function<'static>>>,
     media_delivery: Option<rquickjs::Persistent<Function<'static>>>,
     media_revision: Option<u64>,
     media_due: Option<u64>,
@@ -526,6 +527,7 @@ impl DomState {
             focus_checked_revision: None,
             update_fonts: None,
             font_delivery: None,
+            parser_script_delivery: None,
             media_delivery: None,
             media_revision: None,
             media_due: None,
@@ -757,6 +759,7 @@ impl DomState {
         self.web_fonts.clear();
         self.update_fonts = None;
         self.font_delivery = None;
+        self.parser_script_delivery = None;
         self.media_delivery = None;
         self.resize_delivery = None;
         self.range_text_check = None;
@@ -2530,6 +2533,74 @@ fn apply_meta_policy<'js>(
     Ok(())
 }
 
+pub(crate) fn deliver_parser_script<'js>(
+    ctx: &Ctx<'js>,
+    state: &Rc<RefCell<DomState>>,
+    id: NodeId,
+    doc: NodeId,
+    loaded: Option<inserted_scripts::Loaded>,
+) -> JsResult<()> {
+    let delivery = state
+        .borrow()
+        .parser_script_delivery
+        .clone()
+        .ok_or(JsError::Unknown)?;
+    let st = state.clone();
+    // The source stays in Rust. The private delivery callback supplies the live
+    // frame and resumes the stream only after execution and the element event.
+    let run = Function::new(
+        ctx.clone(),
+        move |ctx: Ctx<'js>, window: Option<Object<'js>>| {
+            let Some(script) = &loaded else {
+                return Ok(false);
+            };
+            let filename = std::ffi::CString::new(script.url.as_str())?;
+            let child;
+            let mut dom = st.borrow_mut();
+            let (realm, outer) = if let Some(window) = &window {
+                child = frame_context(&ctx, window, doc)?;
+                dom.frame_script_stack.push((doc, id));
+                (&child, None)
+            } else {
+                (&ctx, dom.current_script.replace(id))
+            };
+            drop(dom);
+            let result = compile_with_fetch_options(realm, Some(&script.fetch_options), || {
+                eval_classic(realm, script.code.as_bytes().to_vec(), &filename)
+            })
+            .or_else(|error| {
+                if !matches!(error, JsError::Exception) {
+                    return Err(error);
+                }
+                let location = if script.muted {
+                    None
+                } else {
+                    st.borrow().error_location(realm, rquickjs::qjs::JS_EXCEPTION)?
+                };
+                let thrown = realm.catch();
+                let value = if script.muted {
+                    rquickjs::Value::new_null(ctx.clone())
+                } else {
+                    thrown
+                };
+                ctx.globals()
+                    .get::<_, Function>("__agentBrowserReportError")?
+                    .call::<_, ()>((value, location, script.muted, window.clone()))
+            });
+            let mut dom = st.borrow_mut();
+            if window.is_some() {
+                dom.frame_script_stack.pop();
+            } else {
+                dom.current_script = outer;
+            }
+            drop(dom);
+            result?;
+            Ok::<_, JsError>(true)
+        },
+    )?;
+    delivery.restore(ctx)?.call((id.0, doc.0, run))
+}
+
 pub fn install_dom_bindings<'js>(
     ctx: &Ctx<'js>,
     state: Rc<RefCell<DomState>>,
@@ -4280,7 +4351,7 @@ pub fn install_dom_bindings<'js>(
             "prepareScripts",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'js>, host: rquickjs::function::This<Object<'js>>, scripts: Vec<u64>| -> JsResult<()> {
+                move |ctx: Ctx<'js>, host: rquickjs::function::This<Object<'js>>, scripts: Vec<u64>, delivery: rquickjs::function::Opt<Function<'js>>| -> JsResult<Option<u64>> {
                     for raw in scripts {
                         let id = NodeId(raw);
                         let mut dom = st.borrow_mut();
@@ -4324,8 +4395,10 @@ pub fn install_dom_bindings<'js>(
                         let src = node.script_src();
                         let kind = crate::script_kind(node);
                         let module = kind == Some(crate::ScriptKind::Module);
-                        // External and module queues still belong to the top document.
-                        if frame.is_some() && (module || src.is_some()) { continue; }
+                        let parser_blocking = delivery.0.is_some() && src.is_some() && !module
+                            && attr("async").is_none() && attr("defer").is_none();
+                        // Nonblocking and module frame queues still need realm support.
+                        if frame.is_some() && (module || src.is_some() && !parser_blocking) { continue; }
                         if !module && kind != Some(crate::ScriptKind::Classic) {
                             continue;
                         }
@@ -4336,9 +4409,14 @@ pub fn install_dom_bindings<'js>(
                             continue;
                         }
                         if src.is_some() {
-                            dom.queue_script(id, module, None, source_limit)
+                            dom.queue_script(id, module, None, source_limit, parser_blocking)
                                 .map_err(|e| throw_dom_err(&ctx, e))?;
                             dom.unstarted_scripts.remove(&id);
+                            if parser_blocking {
+                                dom.parser_script_delivery.get_or_insert_with(||
+                                    rquickjs::Persistent::save(&ctx, delivery.0.as_ref().unwrap().clone()));
+                                return Ok(Some(id.0));
+                            }
                             continue;
                         }
                         let fetch_options = (
@@ -4359,7 +4437,7 @@ pub fn install_dom_bindings<'js>(
                             continue;
                         }
                         if module {
-                            dom.queue_script(id, true, Some(code), source_limit)
+                            dom.queue_script(id, true, Some(code), source_limit, false)
                                 .map_err(|e| throw_dom_err(&ctx, e))?;
                             continue;
                         }
@@ -4388,7 +4466,7 @@ pub fn install_dom_bindings<'js>(
                         else { dom.current_script = outer; }
                         result?;
                     }
-                    Ok(())
+                    Ok(None)
                 },
             )?,
         )?;

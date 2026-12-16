@@ -2246,6 +2246,18 @@ impl PageRuntime {
                 fired += 1;
                 use dom_bridge::PreparedKind::*;
                 use dom_bridge::ResourceBody;
+                if kind == ParserClassic {
+                    let loaded = loaded.map(|body| match body { ResourceBody::Text(text) => text, _ => unreachable!() });
+                    if let Some(script) = &loaded { self.record_script_fingerprint(&script.code); }
+                    let started = Instant::now();
+                    engine.context.with(|ctx| {
+                        dom_bridge::deliver_parser_script(&ctx, dom, id, document, loaded)
+                            .catch(&ctx).map_err(|e| self.stop_reason().unwrap_or_else(|| RuntimeError::JavaScript(e.to_string())))
+                    })?;
+                    self.metrics.borrow_mut().total_eval_micros += started.elapsed().as_micros() as u64;
+                    self.drain_jobs(engine)?;
+                    continue;
+                }
                 let event = match (kind, loaded) {
                     (Font(token), loaded) => {
                         engine
@@ -2284,6 +2296,7 @@ impl PageRuntime {
                         continue;
                     }
                     (_, None) => "error",
+                    (ParserClassic, Some(_)) => unreachable!(),
                     (Classic, Some(ResourceBody::Text(script))) => {
                         let errors = if script.muted {
                             ScriptErrors::Muted

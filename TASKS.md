@@ -16,13 +16,12 @@ Recheck these gaps against the candidate being promoted. Several partial fixes
 exist on `wpt/deferred-frame-realms` and `wpt/frame-realms-main`; isolated
 prototype results do not establish support in the deployed browser.
 
-- [ ] Finish independent frame execution and navigation, including external and
-  module scripts, sandboxed/opaque documents, and cross-origin WindowProxy and
-  named-access behavior. Keep cross-origin documents inaccessible.
+- [ ] Finish independent frame execution and navigation, including scripts during
+  initial parsing, async/deferred and module queues, sandboxed/opaque documents,
+  and cross-origin WindowProxy and named-access behavior. Keep cross-origin documents inaccessible.
 - [ ] Close child-realm constructor/prototype, adopted-element and custom-element
   registry gaps. Complete parser-time reactions, `document.write` during initial
-  parsing and external-script suspension, reentrant construction and
-  document-stream observer ordering.
+  parsing, reentrant construction and document-stream observer ordering.
 - [ ] Finish `javascript:` frame/popup execution and string-result document
   replacement, Trusted Types default policies/reporting, and report-only CSP.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested

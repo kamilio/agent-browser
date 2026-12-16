@@ -381,19 +381,38 @@ pub(super) fn install<'js>(
                     .borrow_mut()
                     .tree
                     .set_document_mode(doc, DocumentMode::NoQuirks);
+                let outer_inputs = RefCell::new(Vec::<BufferQueue>::new());
                 Function::new(
                     ctx,
                     move |ctx: Ctx<'js>,
                           receiver: rquickjs::function::This<Object<'js>>,
                           chunk: Option<String>,
-                          abort: bool,
+                          operation: String,
                           process_step: Function<'js>| {
                         let Some(current) = parser.borrow().clone() else {
                             return Ok(());
                         };
-                        if abort {
-                            parser.borrow_mut().take();
-                            return Ok(());
+                        match operation.as_str() {
+                            "abort" => {
+                                parser.borrow_mut().take();
+                                outer_inputs.borrow_mut().clear();
+                                return Ok(());
+                            }
+                            "enter" => {
+                                let saved = BufferQueue::default();
+                                current.input_buffer.swap_with(&saved);
+                                outer_inputs.borrow_mut().push(saved);
+                                return Ok(());
+                            }
+                            "leave" => {
+                                if let Some(saved) = outer_inputs.borrow_mut().pop() {
+                                    while let Some(chunk) = saved.pop_front() {
+                                        current.input_buffer.push_back(chunk);
+                                    }
+                                }
+                                return Ok(());
+                            }
+                            _ => {}
                         }
                         let sink = &current.tokenizer.sink.sink;
                         let checkpoint = |script: Option<Handle>| -> JsResult<()> {
@@ -415,32 +434,43 @@ pub(super) fn install<'js>(
                             }
                             Ok(())
                         };
-                        let Some(chunk) = chunk else {
+                        if operation == "close" {
                             parser.borrow_mut().take();
                             current.tokenizer.end();
                             return checkpoint(None);
-                        };
-                        let units = utf16_code_units(&chunk);
-                        if units > limit.saturating_sub(sink.page_units.get()) {
-                            return Err(throw_dom_err(
-                                &ctx,
-                                DomError::ResourceLimit("HTML source text limit exceeded".into()),
-                            ));
                         }
-                        sink.page_units.set(sink.page_units.get() + units);
-                        sink.units.set(sink.units.get() + units);
-                        let mut remaining = chunk.as_str();
-                        while !remaining.is_empty() {
-                            let mut n = remaining.len().min(4096);
-                            while !remaining.is_char_boundary(n) {
+                        let input = BufferQueue::default();
+                        if operation == "resume" {
+                            current.input_buffer.swap_with(&input);
+                        } else if let Some(chunk) = chunk {
+                            let units = utf16_code_units(&chunk);
+                            if units > limit.saturating_sub(sink.page_units.get()) {
+                                return Err(throw_dom_err(
+                                    &ctx,
+                                    DomError::ResourceLimit(
+                                        "HTML source text limit exceeded".into(),
+                                    ),
+                                ));
+                            }
+                            sink.page_units.set(sink.page_units.get() + units);
+                            sink.units.set(sink.units.get() + units);
+                            if receiver.0.get::<_, Option<u64>>("blocked")?.unwrap_or(0) != 0 {
+                                current.input_buffer.push_back(chunk.into());
+                                return Ok(());
+                            }
+                            input.push_back(chunk.into());
+                        }
+                        while let Some(mut chunk) = input.pop_front() {
+                            let mut n = chunk.len().min(4096);
+                            while !chunk.is_char_boundary(n) {
                                 n -= 1;
                             }
-                            // Each write owns its input. A nested write feeds the same
-                            // tokenizer before this call resumes its remaining input.
-                            let input = BufferQueue::default();
-                            input.push_back(remaining[..n].into());
+                            let tokens = BufferQueue::default();
+                            tokens.push_back(chunk.subtendril(0, n as u32));
+                            chunk.pop_front(n as u32);
+                            input.push_front(chunk);
                             loop {
-                                let result = current.tokenizer.feed(&input);
+                                let result = current.tokenizer.feed(&tokens);
                                 let done = matches!(result, TokenizerResult::Done);
                                 checkpoint(match result {
                                     TokenizerResult::Script(script) => Some(script),
@@ -453,11 +483,21 @@ pub(super) fn install<'js>(
                                 {
                                     return Ok(());
                                 }
+                                if receiver.0.get::<_, Option<u64>>("blocked")?.unwrap_or(0) != 0 {
+                                    // Inner writes have already buffered their remainder.
+                                    // This call's continuation follows those insertions.
+                                    while let Some(tail) = tokens.pop_front() {
+                                        current.input_buffer.push_back(tail);
+                                    }
+                                    while let Some(tail) = input.pop_front() {
+                                        current.input_buffer.push_back(tail);
+                                    }
+                                    return Ok(());
+                                }
                                 if done {
                                     break;
                                 }
                             }
-                            remaining = &remaining[n..];
                         }
                         Ok(())
                     },
