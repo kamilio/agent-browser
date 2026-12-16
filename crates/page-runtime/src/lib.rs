@@ -123,6 +123,7 @@ impl fmt::Display for RuntimeError {
 impl std::error::Error for RuntimeError {}
 
 struct Engine {
+    sync_value_tracker: Option<Persistent<Function<'static>>>,
     attach_parsed_shadow: Option<Persistent<Function<'static>>>,
     run_timer: Option<Persistent<Function<'static>>>,
     // Release the context before its owning runtime.
@@ -347,6 +348,7 @@ impl PageRuntime {
         })));
         Ok(Self {
             engine: Some(Engine {
+                sync_value_tracker: None,
                 attach_parsed_shadow: None,
                 run_timer: None,
                 context,
@@ -369,7 +371,7 @@ impl PageRuntime {
         let dom_state = Rc::new(RefCell::new(DomState::new(tree)));
         *page.module_slot.borrow_mut() = Some(dom_state.clone());
         let engine = page.engine.as_mut().ok_or(RuntimeError::Closed)?;
-        let (timer, shadow) = engine.context.with(|ctx| {
+        let (timer, shadow, tracker) = engine.context.with(|ctx| {
             install_dom_bindings(&ctx, dom_state.clone(), limits.source_bytes)
                 .catch(&ctx)
                 .map_err(|err| RuntimeError::Engine(err.to_string()))?;
@@ -388,10 +390,12 @@ impl PageRuntime {
             Ok::<_, RuntimeError>((
                 take("__agentBrowserRunTimer")?,
                 take("__agentBrowserAttachParsedTemplate")?,
+                take("__agentBrowserSyncValueTracker")?,
             ))
         })?;
         engine.run_timer = Some(timer);
         engine.attach_parsed_shadow = Some(shadow);
+        engine.sync_value_tracker = Some(tracker);
         page.dom = Some(dom_state);
         Ok(page)
     }
@@ -1805,20 +1809,31 @@ impl PageRuntime {
             }
             Ok(())
         })??;
-        let escaped_prev = prev_value
-            .replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('\n', "\\n")
-            .replace('\r', "\\r");
-        let _ = self.evaluate(
-            &format!(
-                "(() => {{ const el = typeof __ab_getNodeById === 'function' ? __ab_getNodeById({}) : null; if (el && el._valueTracker && typeof el._valueTracker.setValue === 'function') {{ el._valueTracker.setValue(\"{}\" ); }} }})()",
-                element.0,
-                escaped_prev
-            ),
-            "sync-value-tracker.js",
-            timeout,
-        );
+        let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
+        let tracker = engine
+            .sync_value_tracker
+            .as_ref()
+            .ok_or(RuntimeError::Closed)?;
+        let end = Instant::now()
+            .checked_add(timeout)
+            .ok_or(RuntimeError::InvalidLimits)?;
+        self.deadline.set(Some(end));
+        // Page callbacks may fail, but must not expose the host's node lookup or
+        // leave a pending exception behind before input/change are dispatched.
+        engine.context.with(|ctx| {
+            let _ = tracker
+                .clone()
+                .restore(&ctx)
+                .and_then(|f| f.call::<_, ()>((element.0, prev_value)))
+                .catch(&ctx);
+        });
+        let _ = self.drain_jobs(engine);
+        let stopped = self.stop_reason();
+        self.deadline.set(None);
+        if let Some(error) = stopped {
+            self.maybe_close_on_stop(&error);
+            return Err(error);
+        }
         self.dispatch_event(EventTargetId::Node(element), "input", true, false, timeout)?;
         self.dispatch_event(EventTargetId::Node(element), "change", true, false, timeout)?;
         if self.with_dom(|d| d.live_socket_enabled).unwrap_or(false) {

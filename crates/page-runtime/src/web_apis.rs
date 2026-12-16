@@ -2,6 +2,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 (() => {
     const host = globalThis.__agentBrowserHostRef;
     delete globalThis.__agentBrowserHostRef;
+    const frameStateOf = WeakMap.prototype.get.bind(host.frameStates);
+    const setFrameState = WeakMap.prototype.set.bind(host.frameStates);
+    const ensureFrameLoaded = host.ensureFrameLoaded;
+    delete host.frameStates;
+    delete host.ensureFrameLoaded;
 
     // 1. Timers, queueMicrotask, requestAnimationFrame, performance.now
     const timerCallbacks = Object.create(null);
@@ -25,7 +30,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
 
     function currentFrame(frame) {
         do {
-            if (frame.element._frameState !== frame.state) return false;
+            if (frameStateOf(frame.element) !== frame.state) return false;
             frame = frame.parent;
         } while (frame);
         return true;
@@ -37,7 +42,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         } while (frame);
         return true;
     }
-    const nodeById = globalThis.__ab_getNodeById, streamOf = WeakMap.prototype.get.bind(host.streamFrames);
+    const nodeById = host.nodeById, streamOf = WeakMap.prototype.get.bind(host.streamFrames);
+    delete host.nodeById;
     host.scriptWindow = docId => {
         const stream = streamOf(nodeById(docId));
         if (!stream?.scripting) return null;
@@ -68,7 +74,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (this != null && this !== frame.window) return invokeTimer(other, this, arguments);
             if (typeof callback !== 'function') return scheduleStringTimer(frame.window, arguments.length, callback, delay, repeat);
             const ms = delay | 0;
-            if (frame.element._frameState !== frame.state || (frame.parent && !currentFrame(frame.parent))) return host.inactiveTimerId();
+            if (frameStateOf(frame.element) !== frame.state || (frame.parent && !currentFrame(frame.parent))) return host.inactiveTimerId();
             if (!frame.schedule) {
                 const path = [];
                 for (let f = frame; f; f = f.parent)
@@ -232,7 +238,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                         frame.active = connectedFrame(frame);
                         frame.revision = revision;
                     }
-                    if (!frame.active || frame.element._frameState !== frame.state || (frame.parent && !currentFrame(frame.parent))) {
+                    if (!frame.active || frameStateOf(frame.element) !== frame.state || (frame.parent && !currentFrame(frame.parent))) {
                         delete callbacks[id];
                         cancelTimer(id);
                         return;
@@ -6727,7 +6733,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
     delete host.fireFrameLoad;
     host.loadFrame = function(iframeEl, parentBaseUrl, initialInsertion) {
         if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
-        const cached = iframeEl._frameState;
+        const cached = frameStateOf(iframeEl);
         const owner = iframeEl.ownerDocument;
         // Nested browsing contexts need the written document's realm and policy container.
         if (host.writtenDocuments.has(owner)) return null;
@@ -6747,8 +6753,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 resolvedUrl = rawSrc;
             }
         }
-        if (iframeEl._frameState && iframeEl._frameState.fetchOk && iframeEl._frameState.url === resolvedUrl && iframeEl._frameState.mockHtml === iframeEl._mockHtml) {
-            return iframeEl._frameState;
+        if (cached?.fetchOk && cached.url === resolvedUrl && cached === frameStateOf(iframeEl)) {
+            return cached;
         }
         const initialBlank = initialInsertion && /^about:blank(?:[?#]|$)/.test(resolvedUrl);
         if (resolvedUrl.startsWith('javascript:')) {
@@ -6766,14 +6772,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const origin = new globalThis.URL(resolvedUrl).origin;
                 if (origin === 'null' || origin !== globalThis.location.origin) {
                     host.setFrameDocument(rangeNodeId(iframeEl), 0, true);
-                    iframeEl._frameState = null;
+                    setFrameState(iframeEl, null);
                     return null;
                 }
             } catch (_) { return null; }
         }
-        if (typeof iframeEl._mockHtml === 'string') {
-            htmlText = iframeEl._mockHtml;
-        } else if (srcdoc !== null) {
+        if (srcdoc !== null) {
             htmlText = srcdoc;
         } else if (!about) {
             try {
@@ -6782,7 +6786,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 const origin = new globalThis.URL(responseUrl).origin;
                 if (origin === 'null' || origin !== globalThis.location.origin) {
                     host.setFrameDocument(rangeNodeId(iframeEl), 0, true);
-                    iframeEl._frameState = null;
+                    setFrameState(iframeEl, null);
                     return null;
                 }
                 responseHeaders = res[5];
@@ -6811,9 +6815,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         }
         function queueLoad(state) {
             if (fetchOk && !initialBlank) timerCallbacks[host.scheduleWindowTask()] = () => {
-                if (iframeEl._frameState !== state || !owner.contains(iframeEl) || host.writtenDocuments.has(state.document)) return;
+                if (frameStateOf(iframeEl) !== state || !owner.contains(iframeEl) || host.writtenDocuments.has(state.document)) return;
                 host.fireChildLoad(state.window, state.document);
-                if (iframeEl._frameState === state && owner.contains(iframeEl) && !host.writtenDocuments.has(state.document))
+                if (frameStateOf(iframeEl) === state && owner.contains(iframeEl) && !host.writtenDocuments.has(state.document))
                     fireFrameLoad(iframeEl);
             };
         }
@@ -6839,7 +6843,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                     cancelTimer(num);
                 }
             };
-            iframeEl._frameState = state;
+            setFrameState(iframeEl, state);
             return state;
         }
         if (xmlType) {
@@ -6851,7 +6855,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             Object.defineProperty(win, 'name', nameDescriptor);
             win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
-            const state = commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
+            const state = commit({url: resolvedUrl, fetchOk,
                 window: win, document: doc, container: doc, activeElement: null});
             Object.assign(win, mediaInterfaces(frameOf(win)));
             queueLoad(state);
@@ -6887,7 +6891,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         const state = {
             url: resolvedUrl,
             fetchOk,
-            mockHtml: iframeEl._mockHtml,
             container: frameDoc,
             window: frameWin,
             document: frameDoc,
@@ -6901,11 +6904,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         host.streamFrames.set(frameDoc, streamFrame);
         commit(state);
         try {
-            if (parser.run && iframeEl._frameState === state) parser.run(frameWin, host.fireFrameScript, host.parserBlankFrame, host.installParsedShadows);
+            if (parser.run && frameStateOf(iframeEl) === state) parser.run(frameWin, host.fireFrameScript, host.parserBlankFrame, host.installParsedShadows);
         } finally {
             streamFrame.parsing = false;
         }
-        if (iframeEl._frameState !== state) return state;
+        if (frameStateOf(iframeEl) !== state) return state;
         // A UTF-16 response can contain tags that the UTF-8 preview cannot see.
         const wideEncoding = responseSource !== undefined && frameDoc.characterSet.startsWith('UTF-16');
         const autoEl = (wideEncoding || /autofocus/i.test(htmlText)) ? frameDoc.querySelector('[autofocus]') : null;
@@ -6914,17 +6917,16 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             if (typeof iframeEl.focus === 'function') {
                 try { iframeEl.focus(); } catch (_) {}
             }
-            globalThis.__iframeFocusedOwner = iframeEl;
-            globalThis.__iframeFocusedElement = autoEl;
+            host.focusedFrame = iframeEl;
         }
-        if (initialBlank && iframeEl._frameState === state) fireFrameLoad(iframeEl);
+        if (initialBlank && frameStateOf(iframeEl) === state) fireFrameLoad(iframeEl);
         else if (!parser.initialLoadFired) queueLoad(state);
         return state;
     };
     globalThis.__loadAllConnectedIframes = function() {
         if (!globalThis.document || typeof globalThis.document.querySelectorAll !== 'function') return;
         for (const f of globalThis.document.querySelectorAll('iframe[src], iframe[srcdoc]')) {
-            try { globalThis.__ensureIframeLoaded(f); } catch (_) {}
+            try { ensureFrameLoaded(f); } catch (_) {}
         }
     };
     const frameInputTarget = "#, include_str!("input_target.js"), r#";
@@ -6938,7 +6940,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             buttons = Number(buttons) || 0;
             modProps = (typeof modProps === 'object' && modProps !== null) ? modProps : {};
         }
-        const state = globalThis.__ensureIframeLoaded(iframeEl, parentBaseUrl);
+        const state = ensureFrameLoaded(iframeEl, parentBaseUrl);
         if (!state || state.document instanceof XMLDocument) return false;
 
         const targetNode = frameInputTarget(state.document,localX,localY);
@@ -6985,8 +6987,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             const hitChild = targetNode.closest('button, a[href], input, select, textarea, [tabindex], [contenteditable]');
             if (hitChild) {
                 state.activeElement = hitChild;
-                globalThis.__iframeFocusedOwner = iframeEl;
-                globalThis.__iframeFocusedElement = hitChild;
+                host.focusedFrame = iframeEl;
                 if (mType === 'mousePressed') {
                     fireFrameEvent('focus', globalThis.Event);
                 }

@@ -101,6 +101,10 @@
             }});
     }
 
+    const frameStates = new WeakMap();
+    const frameStateOf = frameStates.get.bind(frameStates), discardFrameState = frameStates.delete.bind(frameStates);
+    host.frameStates = frameStates;
+    host.focusedFrame = null;
     const frameWindows = new WeakMap();
     host.frameWindows = frameWindows;
     const frameForWindow = frameWindows.get.bind(frameWindows);
@@ -826,10 +830,9 @@
         for (const id of frames) {
             const f = nodeCache.get(id) ?? wrapNode(id);
             host.setFrameDocument(id, 0, true);
-            delete f._frameState;
-            if (globalThis.__iframeFocusedOwner === f) {
-                globalThis.__iframeFocusedOwner = null;
-                globalThis.__iframeFocusedElement = null;
+            discardFrameState(f);
+            if (host.focusedFrame === f) {
+                host.focusedFrame = null;
             }
             globalThis.__cdpFrameEventsQueue = globalThis.__cdpFrameEventsQueue || [];
             globalThis.__cdpFrameEventsQueue.push({
@@ -877,7 +880,7 @@
         for (const id of work[1]) {
             const frame = nodeCache.get(id) ?? wrapNode(id);
             // Ordinary DOM insertion removes a connected subtree before inserting it.
-            if (frame._frameState !== undefined) detachFrames([id]);
+            if (frameStateOf(frame) !== undefined) detachFrames([id]);
             frameState(frame, undefined, true);
         }
     }
@@ -2656,16 +2659,15 @@
         if (connected && /^[\x00-\x20]*j/i.test(value) && (name === 'src' || !el.hasAttribute('srcdoc'))) {
             const url = host.parseURL(value, el.baseURI);
             if (url?.protocol === 'javascript:') {
-                if (el._frameState) host.checkJavascriptNavigation(el[ID], url.href);
-                else if (el._frameState === undefined) globalThis.__ensureIframeLoaded?.(el);
+                if (frameStateOf(el)) host.checkJavascriptNavigation(el[ID], url.href);
+                else if (frameStateOf(el) === undefined) frameState(el);
                 return;
             }
         }
-        const previous = el._frameState;
-        if (previous !== undefined) delete el._frameState;
-        if (globalThis.__iframeFocusedOwner === el) {
-            globalThis.__iframeFocusedOwner = null;
-            globalThis.__iframeFocusedElement = null;
+        const previous = frameStateOf(el);
+        if (previous !== undefined) discardFrameState(el);
+        if (host.focusedFrame === el) {
+            host.focusedFrame = null;
         }
         if (connected || previous) host.setFrameDocument(el[ID], 0);
         if (previous) {
@@ -2677,7 +2679,7 @@
                 url: value,
             });
         }
-        if (connected) globalThis.__ensureIframeLoaded?.(el);
+        if (connected) frameState(el);
     }
     let hasAttributeReactions = false;
     function attrCallback(el, local) {
@@ -3725,8 +3727,7 @@
             if (hasSecondaryDocuments && this.ownerDocument?.defaultView === null) return;
             if (this.disabled || !this.isConnected) return;
             if (this.ownerDocument === globalThis.document) {
-                globalThis.__iframeFocusedOwner = null;
-                globalThis.__iframeFocusedElement = null;
+                host.focusedFrame = null;
             }
             const prev = document.activeElement;
             if (prev === this) {
@@ -4999,7 +5000,7 @@
     host.dispatchScriptViolation = (docId, elementId, url, policy, sample, line, column, sourceFile, directive) => {
         const doc = wrapNode(docId);
         const frame = streamFrames.get(doc);
-        if (frame && (frame.element._frameState !== frame.state || !frame.element.isConnected)) return;
+        if (frame && (frameStateOf(frame.element) !== frame.state || !frame.element.isConnected)) return;
         const event = new SecurityPolicyViolationEvent('securitypolicyviolation', {
             bubbles: true, composed: true, documentURI: url, blockedURI: directive === 'script-src' ? 'eval' : 'inline',
             effectiveDirective: directive, violatedDirective: directive,
@@ -5077,7 +5078,7 @@
         if (streams.get(doc) !== stream) return;
         if (doc === docObj) globalThis.dispatchEvent(new Event('load', {__trusted: true}));
         else if (frame) {
-            const active = () => frame.element._frameState === frame.state && frame.element.isConnected;
+            const active = () => frameStateOf(frame.element) === frame.state && frame.element.isConnected;
             if (!active()) return;
             fireChildLoad(doc.defaultView, doc);
             if (streams.get(doc) === stream && active()) frame.element.dispatchEvent(new Event('load', {__trusted: true}));
@@ -5427,8 +5428,8 @@
         hasFocus() { return true; }
         get activeElement() {
             if (this !== docObj) return this.body || this.documentElement;
-            if (globalThis.__iframeFocusedOwner && globalThis.__iframeFocusedOwner.isConnected) {
-                return globalThis.__iframeFocusedOwner;
+            if (host.focusedFrame && host.focusedFrame.isConnected) {
+                return host.focusedFrame;
             }
             const el = wrapNode(host.docNode('activeElement'));
             if (el && el._shadowRootOwner && el._shadowRootOwner.host) {
@@ -6735,12 +6736,12 @@
         set height(value) { super.height = value; }
     }
     function frameState(el, parentBaseUrl, initialInsertion = false) {
-        const cached = el?._frameState;
-        if (cached?.fetchOk && cached.owner === docObj && cached.mockHtml === el._mockHtml &&
+        const cached = frameStateOf(el);
+        if (cached?.fetchOk && cached.owner === docObj &&
             host.canReuseMainFrame(el[ID])) return cached;
         return host.loadFrame(el, parentBaseUrl, initialInsertion);
     }
-    globalThis.__ensureIframeLoaded = frameState;
+    host.ensureFrameLoaded = frameState;
     class HTMLIFrameElement extends HTMLElement {
         constructor() { return constructCustom(new.target, HTMLIFrameElement); }
         get contentWindow() { return frameState(this)?.window ?? null; }
@@ -7295,7 +7296,11 @@
         if (registry !== null && registeredTags.size && (markup.includes('-') || (builtinTags.size && markup.includes('&')))) upgradeSubtree(frag);
         return frag;
     };
-    globalThis.__ab_getNodeById = id => wrapNode(id);
+    host.nodeById = wrapNode;
+    globalThis.__agentBrowserSyncValueTracker = (id, previous) => {
+        const tracker = wrapNode(id)?._valueTracker;
+        if (typeof tracker?.setValue === 'function') tracker.setValue(previous);
+    };
 
     globalThis.window = globalThis;
     globalThis.top = globalThis;
