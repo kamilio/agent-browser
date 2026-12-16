@@ -5014,10 +5014,10 @@
     }
     function openStream(doc) {
         const frame = streamFrames.get(doc);
-        if ((doc === docObj && host.docNode('currentScript')) || frame?.parsing) return;
+        if ((doc === docObj && host.docNode('currentScript')) || frame?.parsing || streams.get(doc)?.executing) return;
         // Release a superseded tokenizer, even if it was waiting for the rest of a token.
         const previous = streams.get(doc);
-        if (previous?.feed) previous.feed(null, true);
+        if (previous?.feed) previous.feed(null, true, processStreamStep);
         const feed = host.openDocumentStream(doc[ID], doc === docObj || !!frame?.scripting, doc === docObj || !!frame || shadowParsingDocuments.has(doc));
         streams.set(doc, {feed, ready: 'loading', high: ''});
         writtenDocuments.add(doc);
@@ -5055,6 +5055,13 @@
             if (registry !== undefined) nodeRegistries.set(child, registry);
         }
     }
+    function processStreamStep(scripts, inserted) {
+        if (inserted) associateStreamElements(inserted);
+        if (!scripts.length) return;
+        this.executing = (this.executing ?? 0) + 1;
+        try { host.prepareScripts(scripts); }
+        finally { this.executing--; }
+    }
     function writeStream(doc, parts, newline) {
         const text = parts.map(v => `${v}`).join('') + (newline ? '\n' : '');
         checkStreamDocument(doc);
@@ -5066,8 +5073,7 @@
         stream.high = last >= 0xd800 && last <= 0xdbff ? input.slice(-1) : '';
         if (stream.high) input = input.slice(0, -1);
         try {
-            const inserted = stream.feed(input.toWellFormed(), false);
-            if (inserted) associateStreamElements(inserted);
+            stream.feed(input.toWellFormed(), false, processStreamStep);
         }
         catch (e) { streams.delete(doc); throw e; }
     }
@@ -5276,14 +5282,10 @@
         close() {
             checkStreamDocument(this);
             const stream = streams.get(this);
-            if (!stream?.feed) return;
+            if (!stream?.feed || stream.executing) return;
             try {
-                if (stream.high) {
-                    const inserted = stream.feed('\uFFFD', false);
-                    if (inserted) associateStreamElements(inserted);
-                }
-                const inserted = stream.feed(null, false);
-                if (inserted) associateStreamElements(inserted);
+                if (stream.high) stream.feed('\uFFFD', false, processStreamStep);
+                stream.feed(null, false, processStreamStep);
             } catch (e) { streams.delete(this); throw e; }
             stream.feed = null;
             const frame = streamFrames.get(this);

@@ -2,8 +2,9 @@
 use super::{DomState, throw_dom_err};
 use agent_browser_dom::{DocumentMode, DocumentTree, DomError, NodeId, utf16_code_units};
 use html5ever::{
-    Attribute, ParseOpts, QualName, parse_document,
-    tendril::{StrTendril, TendrilSink},
+    Attribute, ParseOpts, QualName, TokenizerResult, parse_document,
+    tendril::StrTendril,
+    tokenizer::BufferQueue,
     tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink},
 };
 use rquickjs::{Ctx, Function, Object, Result as JsResult};
@@ -40,6 +41,7 @@ struct Sink {
     allow_shadow: bool,
     shadow_templates: RefCell<std::collections::HashMap<NodeId, NodeId>>,
     inserted_elements: RefCell<Vec<i64>>,
+    policy_metas: RefCell<Vec<u64>>,
     error: RefCell<Option<DomError>>,
     // Charge all unfinished streams on this page, including incomplete tokens.
     page_units: Rc<Cell<usize>>,
@@ -97,6 +99,14 @@ impl Sink {
                         self.inserted_elements
                             .borrow_mut()
                             .extend([if shadow { -parent } else { parent }, node.id.0 as i64]);
+                    }
+                    if result.is_ok()
+                        && node.name.as_deref().is_some_and(|name| {
+                            name.ns == html5ever::ns!(html)
+                                && name.local == html5ever::local_name!("meta")
+                        })
+                    {
+                        self.policy_metas.borrow_mut().push(node.id.0);
                     }
                     // A script can change the hierarchy between tokens.
                     match result {
@@ -359,31 +369,57 @@ pub(super) fn install<'js>(
                     allow_shadow,
                     shadow_templates: Default::default(),
                     inserted_elements: Default::default(),
+                    policy_metas: Default::default(),
                     error: RefCell::new(None),
                     page_units: page_units.clone(),
                     units: Cell::new(0),
                 };
                 let mut opts = ParseOpts::default();
                 opts.tree_builder.scripting_enabled = scripting;
-                let parser = RefCell::new(Some(parse_document(sink, opts)));
+                let parser = RefCell::new(Some(Rc::new(parse_document(sink, opts))));
                 state
                     .borrow_mut()
                     .tree
                     .set_document_mode(doc, DocumentMode::NoQuirks);
                 Function::new(
                     ctx,
-                    move |ctx: Ctx<'js>, chunk: Option<String>, abort: bool| {
-                        let mut slot = parser.borrow_mut();
-                        let Some(mut parser) = slot.take() else {
-                            return Ok(None);
+                    move |ctx: Ctx<'js>,
+                          receiver: rquickjs::function::This<Object<'js>>,
+                          chunk: Option<String>,
+                          abort: bool,
+                          process_step: Function<'js>| {
+                        let Some(current) = parser.borrow().clone() else {
+                            return Ok(());
                         };
                         if abort {
-                            return Ok(None);
+                            parser.borrow_mut().take();
+                            return Ok(());
                         }
-                        let Some(chunk) = chunk else {
-                            return parser.finish().map_err(|e| throw_dom_err(&ctx, e));
+                        let sink = &current.tokenizer.sink.sink;
+                        let checkpoint = |script: Option<Handle>| -> JsResult<()> {
+                            if let Some(err) = sink.error.take() {
+                                return Err(throw_dom_err(&ctx, err));
+                            }
+                            let mut scripts = sink.policy_metas.take();
+                            if scripting && let Some(script) = script {
+                                sink.state.borrow_mut().unstarted_scripts.insert(script.id);
+                                scripts.push(script.id.0);
+                            }
+                            let shadows = sink.shadow_updates();
+                            if !scripts.is_empty() || shadows.is_some() {
+                                process_step.call::<_, ()>((
+                                    rquickjs::function::This(receiver.0.clone()),
+                                    scripts,
+                                    shadows,
+                                ))?;
+                            }
+                            Ok(())
                         };
-                        let sink = &parser.tokenizer.sink.sink;
+                        let Some(chunk) = chunk else {
+                            parser.borrow_mut().take();
+                            current.tokenizer.end();
+                            return checkpoint(None);
+                        };
                         let units = utf16_code_units(&chunk);
                         if units > limit.saturating_sub(sink.page_units.get()) {
                             return Err(throw_dom_err(
@@ -399,15 +435,31 @@ pub(super) fn install<'js>(
                             while !remaining.is_char_boundary(n) {
                                 n -= 1;
                             }
-                            parser.process(remaining[..n].into());
-                            if let Some(err) = parser.tokenizer.sink.sink.error.take() {
-                                return Err(throw_dom_err(&ctx, err));
+                            // Each write owns its input. A nested write feeds the same
+                            // tokenizer before this call resumes its remaining input.
+                            let input = BufferQueue::default();
+                            input.push_back(remaining[..n].into());
+                            loop {
+                                let result = current.tokenizer.feed(&input);
+                                let done = matches!(result, TokenizerResult::Done);
+                                checkpoint(match result {
+                                    TokenizerResult::Script(script) => Some(script),
+                                    _ => None,
+                                })?;
+                                if parser
+                                    .borrow()
+                                    .as_ref()
+                                    .is_none_or(|p| !Rc::ptr_eq(p, &current))
+                                {
+                                    return Ok(());
+                                }
+                                if done {
+                                    break;
+                                }
                             }
                             remaining = &remaining[n..];
                         }
-                        let updates = parser.tokenizer.sink.sink.shadow_updates();
-                        *slot = Some(parser);
-                        Ok(updates)
+                        Ok(())
                     },
                 )
             },

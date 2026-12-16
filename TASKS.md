@@ -20,13 +20,11 @@ prototype results do not establish support in the deployed browser.
   module scripts, sandboxed/opaque documents, and cross-origin WindowProxy and
   named-access behavior. Keep cross-origin documents inaccessible.
 - [ ] Close child-realm constructor/prototype, adopted-element and custom-element
-  registry gaps. Complete parser-time reactions, synchronous `document.write`,
-  reentrant construction and document-stream observer ordering.
+  registry gaps. Complete parser-time reactions, `document.write` during initial
+  parsing and external-script suspension, reentrant construction and
+  document-stream observer ordering.
 - [ ] Finish `javascript:` frame/popup execution and string-result document
   replacement, Trusted Types default policies/reporting, and report-only CSP.
-  Fix inherited-CSP violation delivery after `document.write`:
-  `eval-blocked-in-about-blank-iframe.html` times out on both the unchanged
-  prototype and the candidate; Chromium passes the upstream test.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
