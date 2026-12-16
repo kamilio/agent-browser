@@ -2147,7 +2147,7 @@ fn child_mutation_work(
     };
     if (pending_scripts
         || can_upgrade(node)
-        || matches!(node.tag_name.as_str(), "iframe" | "link")
+        || matches!(node.tag_name.as_str(), "iframe" | "link" | "meta")
         || !node.children.is_empty())
         && (removing || dom.tree.contains(dom.tree.node_document(pid), pid))
     {
@@ -2159,7 +2159,8 @@ fn child_mutation_work(
             }
             if node.tag_name == "iframe" && node.is_html_element() {
                 frames.push(node.id.0);
-            } else if !removing && node.stylesheet_href().is_some()
+            } else if !removing && (node.stylesheet_href().is_some()
+                || node.is_html_element() && node.tag_name == "meta")
                 || pending_scripts && dom.unstarted_scripts.contains(&node.id)
             {
                 scripts.push(node.id.0);
@@ -2438,6 +2439,95 @@ pub(crate) fn block_eval<'js>(ctx: &Ctx<'js>, state: Rc<RefCell<DomState>>) -> J
         );
     }
     reporter.map(|_| ())
+}
+
+// Policies accumulate in the document, not on the element. Removing or editing
+// an already applied meta element must never revoke an earlier restriction.
+fn csp_meta_content(tree: &DocumentTree, id: NodeId) -> Option<&str> {
+    let node = tree.get(id).ok()?;
+    let attr = |name| {
+        node.attribute_index_ns(None, name)
+            .map(|i| node.attributes[i].1.as_str())
+    };
+    if !node.is_html_element()
+        || node.tag_name != "meta"
+        || !attr("http-equiv")?.eq_ignore_ascii_case("content-security-policy")
+        || !tree.contains_in_scope(tree.node_document(id), id, false)
+    {
+        return None;
+    }
+    let mut parent = node.parent;
+    while let Some(id) = parent {
+        let ancestor = tree.get(id).ok()?;
+        if ancestor.is_html_element() && ancestor.tag_name == "head" {
+            return attr("content");
+        }
+        parent = ancestor.parent;
+    }
+    None
+}
+
+fn apply_meta_policy<'js>(
+    ctx: &Ctx<'js>,
+    state: &Rc<RefCell<DomState>>,
+    host: &Object<'js>,
+    id: NodeId,
+) -> JsResult<()> {
+    let dom = state.borrow();
+    if csp_meta_content(&dom.tree, id).is_none() {
+        return Ok(());
+    }
+    let doc = dom.tree.node_document(id);
+    let main = doc == dom.tree.root();
+    drop(dom);
+    let frame = if main {
+        None
+    } else {
+        let script_window: Function = host.get("scriptWindow")?;
+        let Some(window) = script_window.call::<_, Option<Object>>((doc.0,))? else {
+            return Ok(());
+        };
+        Some(window)
+    };
+    let mut dom = state.borrow_mut();
+    if dom.tree.node_document(id) != doc {
+        return Ok(());
+    }
+    let Some(content) = csp_meta_content(&dom.tree, id).map(str::to_owned) else {
+        return Ok(());
+    };
+    let policy = if main {
+        &mut dom.csp
+    } else {
+        dom.frame_policies.entry(doc).or_default()
+    };
+    let was_allowed = policy.allows_eval();
+    policy.add_policy(&content);
+    let block = was_allowed && !policy.allows_eval();
+    drop(dom);
+    if block {
+        if let Some(window) = frame {
+            let reporter = eval_reporter(ctx, state.clone(), doc);
+            // Deny compilation even if the reporting callback cannot be allocated.
+            let result = unsafe {
+                rquickjs::qjs::JS_SetFrameEvalReporter(
+                    ctx.as_raw().as_ptr(),
+                    window.as_raw(),
+                    doc.0,
+                    reporter
+                        .as_ref()
+                        .map_or(rquickjs::qjs::JS_NULL, |f| f.as_raw()),
+                )
+            };
+            if result < 0 {
+                return Err(JsError::Exception);
+            }
+            reporter?;
+        } else {
+            block_eval(ctx, state.clone())?;
+        }
+    }
+    Ok(())
 }
 
 pub fn install_dom_bindings<'js>(
@@ -4202,6 +4292,11 @@ pub fn install_dom_bindings<'js>(
                             dom.load_linked_style(id, source_limit, None);
                             continue;
                         }
+                        if dom.tree.get(id).is_ok_and(|node| node.is_html_element() && node.tag_name == "meta") {
+                            drop(dom);
+                            apply_meta_policy(&ctx, &st, &host.0, id)?;
+                            continue;
+                        }
                         if !dom.unstarted_scripts.contains(&id) {
                             continue;
                         }
@@ -4467,14 +4562,24 @@ pub fn install_dom_bindings<'js>(
                     )?;
                     dom.attribute_written(previous, NodeId(id as u64), name);
                     dom.style_attribute_changed(NodeId(id as u64), name, source_limit);
-                    // Ordinary attributes finish in the tree. Only handlers and source
-                    // attributes need JS steps after the write.
+                    // Ordinary attributes finish in the tree. Handlers, sources and
+                    // policy metas need JS steps after the write.
                     let reaction = name.as_bytes().get(..2).is_some_and(|p| p.eq_ignore_ascii_case(b"on"))
-                        || name.eq_ignore_ascii_case("src")
-                        || name.eq_ignore_ascii_case("srcdoc")
-                        || name == "href"
-                        || ((name.eq_ignore_ascii_case("width") || name.eq_ignore_ascii_case("height"))
-                            && dom.tree.get(NodeId(id as u64)).is_ok_and(|n| n.tag_name == "canvas"));
+                        || match name.len() {
+                            3 => name.eq_ignore_ascii_case("src"),
+                            4 => name == "href",
+                            5 => name.eq_ignore_ascii_case("width")
+                                && dom.tree.get(NodeId(id as u64)).is_ok_and(|n| n.tag_name == "canvas"),
+                            6 => name.eq_ignore_ascii_case("srcdoc") || name.eq_ignore_ascii_case("height")
+                                && dom.tree.get(NodeId(id as u64)).is_ok_and(|n| n.tag_name == "canvas"),
+                            7 | 10 if name.eq_ignore_ascii_case("content") || name.eq_ignore_ascii_case("http-equiv") => {
+                                let node = dom.tree.get(NodeId(id as u64)).map_err(|e| throw_dom_err(&ctx, e))?;
+                                node.is_html_element() && node.tag_name == "meta"
+                                    && node.attribute_index(name).is_some_and(|i| node.attribute_namespace(i).is_none()
+                                        && matches!(node.attribute_local_name(i), "content" | "http-equiv"))
+                            }
+                            _ => false,
+                        };
                     Ok::<_, JsError>(reaction.then(|| !dom.csp.is_empty() || !dom.frame_policies.is_empty()))
                 },
             )?,
@@ -4529,6 +4634,7 @@ pub fn install_dom_bindings<'js>(
             Function::new(
                 ctx.clone(),
                 move |ctx: Ctx<'js>,
+                      host: rquickjs::function::This<Object<'js>>,
                       op: String,
                       id: u64,
                       namespace: Option<String>,
@@ -4567,6 +4673,12 @@ pub fn install_dom_bindings<'js>(
                     if ns.is_none() && op != "get" {
                         dom.attribute_written(previous, id, &name);
                         dom.style_attribute_changed(id, &name, source_limit);
+                    }
+                    if ns.is_none() && matches!(op.as_str(), "set" | "attach")
+                        && matches!(name.as_str(), "content" | "http-equiv")
+                    {
+                        drop(dom);
+                        apply_meta_policy(&ctx, &st, &host.0, id)?;
                     }
                     Ok::<_, JsError>(result)
                 },
@@ -5157,7 +5269,8 @@ pub fn install_dom_bindings<'js>(
             "setContent",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>,
+                move |ctx: Ctx<'js>,
+                      host: rquickjs::function::This<Object<'js>>,
                       id: i64,
                       op: String,
                       arg1: rquickjs::String<'js>,
@@ -5204,6 +5317,17 @@ pub fn install_dom_bindings<'js>(
                         }
                         Err(err) => return Err(err.into()),
                     };
+                    // Fragment parsing bypasses the ordinary insertion bridge. Only
+                    // inspect metas for markup that can introduce one, and only apply
+                    // newly parsed nodes (existing policies must not be duplicated).
+                    let old_metas = if op != "setText"
+                        && memchr::memchr_iter(b'<', markup.as_bytes()).any(|i|
+                            markup.as_bytes()[i..].get(..5).is_some_and(|s| s.eq_ignore_ascii_case(b"<meta")))
+                    {
+                        let doc = dom.tree.node_document(nid);
+                        Some((doc, DocumentQueries::query_selector_all(&dom.tree, doc, "meta")
+                            .map_err(|e| throw_dom_err(&ctx, e))?.into_iter().collect::<HashSet<_>>()))
+                    } else { None };
                     let before = dom.tree.custom_element_count();
                     match op.as_str() {
                         "setText" => dom.tree.set_text_content(nid, markup),
@@ -5226,8 +5350,17 @@ pub fn install_dom_bindings<'js>(
                     }
                     .map_err(|e| throw_dom_err(&ctx, e))?;
                     let custom = before != dom.tree.custom_element_count();
-                    Ok(u8::from(op == "setText" && dom.unstarted_scripts.contains(&nid))
-                        | (u8::from(old_elements) << 1) | (u8::from(custom) << 2))
+                    let effects = u8::from(op == "setText" && dom.unstarted_scripts.contains(&nid))
+                        | (u8::from(old_elements) << 1) | (u8::from(custom) << 2);
+                    if let Some((doc, old)) = old_metas {
+                        let metas = DocumentQueries::query_selector_all(&dom.tree, doc, "meta")
+                            .map_err(|e| throw_dom_err(&ctx, e))?;
+                        drop(dom);
+                        for id in metas.into_iter().filter(|id| !old.contains(id)) {
+                            apply_meta_policy(&ctx, &st, &host.0, id)?;
+                        }
+                    }
+                    Ok(effects)
                 },
             )?,
         )?;
@@ -5904,41 +6037,24 @@ pub fn install_dom_bindings<'js>(
             "prepareStringTimer",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'js>, source: rquickjs::String<'js>, frame: Option<u64>| {
+                move |ctx: Ctx<'js>, source: rquickjs::String<'js>, frame: Option<u64>, window: Option<Object<'js>>| {
                     let dom = st.borrow();
-                    let (filename, reporter) = if let Some(frame) = frame {
-                        let doc = NodeId(frame);
-                        if dom
-                            .frame_policies
-                            .get(&doc)
-                            .is_none_or(|policy| policy.allows_eval())
-                        {
-                            return Err(Exception::throw_type(
-                                &ctx,
-                                "String timer requires a frame realm",
-                            ));
-                        }
-                        (
-                            rquickjs::Value::new_null(ctx.clone()),
-                            eval_reporter(&ctx, st.clone(), doc)?.into_value(),
-                        )
-                    } else {
-                        let url = dom
-                            .tree
-                            .document_url(dom.tree.root())
-                            .map_err(|e| throw_dom_err(&ctx, e))?;
-                        (
-                            rquickjs::String::from_str(ctx.clone(), url)?.into_value(),
-                            rquickjs::Value::new_undefined(ctx.clone()),
-                        )
-                    };
+                    let doc = frame.map(NodeId).unwrap_or_else(|| dom.tree.root());
+                    let url = dom.tree.document_url(doc).map_err(|e| throw_dom_err(&ctx, e))?;
+                    let filename = rquickjs::String::from_str(ctx.clone(), url)?;
+                    let child;
+                    let realm = if let Some(doc) = frame {
+                        let window = window.ok_or_else(|| Exception::throw_type(&ctx, "String timer requires a Window"))?;
+                        child = frame_context(&ctx, &window, NodeId(doc))?;
+                        &child
+                    } else { &ctx };
                     drop(dom); // A blocked timer calls the native CSP reporter.
                     unsafe {
                         let raw = rquickjs::qjs::JS_PrepareStringTimer(
-                            ctx.as_raw().as_ptr(),
+                            realm.as_raw().as_ptr(),
                             source.as_raw(),
                             filename.as_raw(),
-                            reporter.as_raw(),
+                            rquickjs::qjs::JS_UNDEFINED,
                         );
                         if rquickjs::qjs::JS_IsException(raw) {
                             return Err(JsError::Exception);

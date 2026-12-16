@@ -83,8 +83,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return id;
         };
     }
-    // Frame and worker globals currently share this QuickJS context. A detached
-    // timer method must not accidentally compile their source in the top window.
+    // A detached secondary-window timer defaults to its owning Window.
     function secondaryTimerMethod(timer, owner) {
         return function() {
             'use strict';
@@ -102,8 +101,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
                 throw new TypeError('String timer requires a Window');
             frame = host.rangeNodeId(receiver.document);
         }
-        const fn = host.prepareStringTimer(source, frame);
+        const fn = host.prepareStringTimer(source, frame, frame === undefined ? undefined : receiver);
         if (fn === null) return 0;
+        if (frame !== undefined) {
+            const owner = host.frameWindows.get(receiver);
+            return invokeTimer(repeat ? owner.setInterval : owner.setTimeout, receiver, [fn, ms]);
+        }
         const id = (repeat ? host.scheduleInterval : host.scheduleTimeout)(ms);
         timerCallbacks[id] = { fn, args: [], repeat, isRaf: false };
         return id;

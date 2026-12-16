@@ -39556,6 +39556,11 @@ static JSValue js_run_string_timer(JSContext *ctx, JSValueConst this_val,
                                    int argc, JSValueConst *argv, int magic,
                                    JSValueConst *data)
 {
+    /* CFunctionData callbacks inherit the caller's context. Keep the timer's
+       actual realm via its intrinsic eval, which page code cannot replace. */
+    ctx = JS_GetFunctionRealm(ctx, data[2]);
+    if (!ctx)
+        return JS_EXCEPTION;
     size_t len;
     const char *source = JS_ToCStringLen(ctx, &len, data[0]);
     if (!source)
@@ -39577,8 +39582,8 @@ JSValue JS_PrepareStringTimer(JSContext *ctx, JSValueConst source, JSValueConst 
     assert(JS_IsString(filename));
     if (!JS_IsUndefined(ctx->eval_reporter))
         return js_report_blocked_eval(ctx, source, ctx->eval_reporter, true);
-    JSValueConst data[] = { source, filename };
-    return JS_NewCFunctionData(ctx, js_run_string_timer, 0, 0, 2, data);
+    JSValueConst data[] = { source, filename, ctx->eval_obj };
+    return JS_NewCFunctionData(ctx, js_run_string_timer, 0, 0, 3, data);
 }
 
 /* This is the eval intrinsic (including the direct-eval bytecodes). Embedding

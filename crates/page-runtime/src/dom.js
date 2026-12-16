@@ -2957,6 +2957,8 @@
             if (typeof value !== 'string') value = `${value}`;
             if (typeChange) inputTypeChanged(this, oldValue, value);
             const lower = name.toLowerCase();
+            if (hasPolicy != null && (lower === 'content' || lower === 'http-equiv'))
+                host.prepareScripts([this[ID]]);
             if (lower.startsWith('on') && (name === lower || (this.namespaceURI === htmlNS && this.ownerDocument.contentType === 'text/html')))
                 updateHandler(this, lower, value, hasPolicy);
             if ((lower === 'src' && this instanceof HTMLScriptElement) || (name === 'href' && this instanceof SVGScriptElement)) host.prepareScripts([this[ID]]);
@@ -7112,6 +7114,13 @@
     htmlInterfaces.marquee = htmlInterface('HTMLMarqueeElement');
     htmlInterfaces.menu = htmlInterface('HTMLMenuElement');
     htmlInterfaces.meta = htmlInterface('HTMLMetaElement');
+    for (const [property, attribute] of [['httpEquiv', 'http-equiv'], ['content', 'content']]) {
+        Object.defineProperty(htmlInterfaces.meta.prototype, property, {
+            configurable: true, enumerable: true,
+            get() { return this.getAttribute(attribute) ?? ''; },
+            set(value) { this.setAttribute(attribute, `${value}`); },
+        });
+    }
     htmlInterfaces.meter = HTMLMeterElement;
     htmlInterfaces.del = htmlInterfaces.ins = htmlInterface('HTMLModElement');
     htmlInterfaces.ol = htmlInterface('HTMLOListElement');

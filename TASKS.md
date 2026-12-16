@@ -24,8 +24,9 @@ prototype results do not establish support in the deployed browser.
   reentrant construction and document-stream observer ordering.
 - [ ] Finish `javascript:` frame/popup execution and string-result document
   replacement, Trusted Types default policies/reporting, and report-only CSP.
-  Enforce CSP from DOM-inserted meta elements: inserting `script-src 'none'`
-  into the document head currently leaves page `eval()` enabled.
+  Fix inherited-CSP violation delivery after `document.write`:
+  `eval-blocked-in-about-blank-iframe.html` times out on both the unchanged
+  prototype and the candidate; Chromium passes the upstream test.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
@@ -53,6 +54,10 @@ prototype results do not establish support in the deployed browser.
 
 - [ ] Resolve the shallow scoped-clone slowdown on `wpt/deferred-frame-realms`.
   Check the column-reverse lanes reference mismatch against the final candidate.
+- [ ] Remove the dynamic-CSP fragment scan overhead before promotion. Nine paired
+  release runs measured 100 HTML replacements at 26.43 → 26.86 ms; the median
+  paired increase was 0.41 ms. Attribute writes and ordinary insertions did not
+  regress in the same comparison.
 - [ ] Remove the remaining vertical-baseline measurement overhead before
   promotion. Nine paired release runs measured the 60-grid workload at
   6.03 → 6.36 ms after measurement reuse; the median paired increase was 0.47 ms.
