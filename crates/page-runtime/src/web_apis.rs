@@ -6506,6 +6506,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
         setIntrinsics(frame.window, builtins);
         return builtins;
     }
+    host.readOnlyStyleException = win => new (messageBuiltins(frameOf(win)).DOMException)(
+        'Computed style is read only', 'NoModificationAllowedError');
     function originOwner(frame) {
         while (frame && (frame.url === 'about:blank' || frame.url === 'about:srcdoc' ||
             /^about:(?:blank|srcdoc)[?#]/.test(frame.url))) frame = frame.parent;
@@ -6648,7 +6650,35 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             return null;
         return frameWindowInterface(win).prototype;
     }
+    const pageStyleDeclaration = host.pageStyleDeclaration;
+    delete host.pageStyleDeclaration;
+    const frameStyleFactory = host.frameStyleFactory, frameStyleInterfaces = host.frameStyleInterfaces;
+    delete host.frameStyleFactory;
+    delete host.frameStyleInterfaces;
+    function styleInterface(frame, name) {
+        if (!frame.styles) {
+            const realm = messageBuiltins(frame);
+            frame.styles = frameStyleInterfaces(
+                frameStyleFactory(frame.window, frame.documentId), realm.TypeError, realm.DOMException);
+        }
+        return frame.styles[name];
+    }
+    host.computedStyleFactory = win => {
+        if (win === timerWindow) return pageStyleDeclaration;
+        const frame = frameOf(win);
+        return frame?.html ? styleInterface(frame, 'declarationObject') : undefined;
+    };
     const frameAccessors = Object.create(null);
+    for (const key of ['getComputedStyle', 'CSSStyleDeclaration', 'CSSStyleProperties']) {
+        Object.defineProperty(frameAccessors, key, {configurable:true,
+            get() {
+                const value = styleInterface(frameOf(this), key);
+                Object.defineProperty(this, key, {configurable:true, writable:true, value});
+                return value;
+            },
+            set(value) { Object.defineProperty(this, key, {configurable:true, writable:true, value}); }
+        });
+    }
     Object.defineProperty(frameAccessors, 'frameElement', windowAccessors.frameElement);
     Object.defineProperty(frameAccessors, 'Window', {
         configurable: true, get() { return frameWindowInterface(this); },
@@ -6875,7 +6905,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(r#"
             queueMicrotask: globalThis.queueMicrotask,
             SecurityPolicyViolationEvent,
             navigator: globalThis.navigator,
-            getComputedStyle: globalThis.getComputedStyle,
             location: parsedLoc,
             document: frameDoc,
             parent: owner.defaultView,

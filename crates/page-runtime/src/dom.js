@@ -1,4 +1,4 @@
-((makeEventInterfaces, makeEventTarget, makePath2D) => {
+((makeEventInterfaces, makeEventTarget, makePath2D, makeStyleInterfaces) => {
     const host = globalThis.__agentBrowserHost;
     delete globalThis.__agentBrowserHost;
     Object.defineProperty(globalThis, '__agentBrowserHostRef', {
@@ -1691,97 +1691,16 @@
         return !name.startsWith('--') && host.cssSupports(name, 'inherit');
     };
 
-    const cssName = prop => {
-        prop = String(prop);
-        return prop.startsWith('--') ? prop : gapAlias(prop.toLowerCase());
-    };
     const declarations = new WeakMap();
-    class CSSStyleDeclaration {
-        constructor() { throw new TypeError('Illegal constructor'); }
-        get length() { return declarations.get(this).names().length; }
-        item(index) {
-            if (!arguments.length) throw new TypeError('item requires an index');
-            return declarations.get(this).names()[index >>> 0] ?? '';
-        }
-        [Symbol.iterator]() { return Array.prototype.values.call(this); }
-        get parentRule() { return declarations.get(this).parentRule; }
-        get cssText() { return declarations.get(this).cssText; }
-        set cssText(value) { declarations.get(this).cssText = value; }
-        getPropertyValue(prop) { return declarations.get(this).getPropertyValue(cssName(prop)); }
-        getPropertyPriority(prop) { return declarations.get(this).getPropertyPriority(cssName(prop)); }
-        setProperty(prop, value, priority) { declarations.get(this).setProperty(cssName(prop), value, priority); }
-        removeProperty(prop) { return declarations.get(this).removeProperty(cssName(prop)); }
-    }
-    class CSSStyleProperties extends CSSStyleDeclaration {}
+    const getStyleData = declarations.get.bind(declarations), setStyleData = declarations.set.bind(declarations);
     const [computedLonghands, shorthands] = host.stylePropertyNames();
-    for (const name of computedLonghands.concat(shorthands)) {
-        const descriptor = {
-            configurable: true, enumerable: true,
-            get() { return declarations.get(this).getPropertyValue(name); },
-            set(v) { declarations.get(this).setProperty(name, v); },
-        };
-        Object.defineProperty(CSSStyleProperties.prototype, name, descriptor);
-        const camel = name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-        if (camel !== name) Object.defineProperty(CSSStyleProperties.prototype, camel, descriptor);
-    }
-    globalThis.CSSStyleDeclaration = CSSStyleDeclaration;
-    globalThis.CSSStyleProperties = CSSStyleProperties;
-    const styleIndex = p => typeof p === 'string' && p.length > 0 && p.charCodeAt(0) <= 57 &&
-        String(p >>> 0) === p && p !== '4294967295';
-    const declarationProxy = {
-        get(t, p, receiver) {
-            if (p in t) return Reflect.get(t, p, receiver);
-            if (typeof p !== 'string') return;
-            const d = declarations.get(t);
-            if (styleIndex(p)) return d.names()[p];
-            return d.getPropertyValue(host.stylePropertyName(p));
-        },
-        has(t, p) {
-            if (styleIndex(p)) return +p < declarations.get(t).names().length;
-            return host.hasStyleProperty(t, p);
-        },
-        set(t, p, value, receiver) {
-            if (styleIndex(p)) return false;
-            if (p in t || typeof p !== 'string') return Reflect.set(t, p, value, receiver);
-            const d = declarations.get(t);
-            if (d.readonly && !host.hasStyleProperty(t, p)) return Reflect.set(t, p, value, receiver);
-            d.setProperty(host.stylePropertyName(p), value);
-            return true;
-        },
-        ownKeys(t) {
-            return declarations.get(t).names().map((_, i) => String(i)).concat(Reflect.ownKeys(t));
-        },
-        getOwnPropertyDescriptor(t, p) {
-            if (styleIndex(p)) {
-                const value = declarations.get(t).names()[p];
-                if (value !== undefined) return { value, writable: false, enumerable: true, configurable: true };
-            }
-            return Reflect.getOwnPropertyDescriptor(t, p);
-        },
-        defineProperty(t, p, descriptor) {
-            return !styleIndex(p) && Reflect.defineProperty(t, p, descriptor);
-        },
-        deleteProperty(t, p) {
-            return styleIndex(p) ? +p >= declarations.get(t).names().length : Reflect.deleteProperty(t, p);
-        },
-        preventExtensions() { return false; },
-    };
-    function declarationObject(data) {
-        const target = Object.create(CSSStyleProperties.prototype);
-        const proxy = new Proxy(target, declarationProxy);
-        declarations.set(target, data);
-        declarations.set(proxy, data);
-        return proxy;
-    }
-
-    function readOnlyStyle() { throw new DOMException('Computed style is read only', 'NoModificationAllowedError'); }
     // A used track list can be much larger than the authored repeat(). Keep its
     // serialization until the document or viewport changes.
     const gridColumnValues = new WeakMap();
     const computedDeclaration = {
         readonly: true, parentRule: null,
-        get cssText() { return ''; }, set cssText(_) { readOnlyStyle(); },
-        getPropertyPriority() { return ''; }, setProperty: readOnlyStyle, removeProperty: readOnlyStyle,
+        get cssText() { return ''; },
+        getPropertyPriority() { return ''; },
         names() {
             const revision = host.treeRevision();
             if (this.revision !== revision || this.viewport !== viewport.revision || this.screen !== viewport.screenRevision) {
@@ -1824,16 +1743,18 @@
             return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
         },
     };
-    globalThis.getComputedStyle = function(element, pseudo = null) {
-        if (!element || typeof element.getBoundingClientRect !== 'function') throw new TypeError('Expected an Element');
-        if (pseudo != null) pseudo = String(pseudo);
-        if (pseudo?.startsWith(':')) {
-            pseudo = host.cssomPseudo(pseudo);
-            if (!pseudo) return declarationObject({ __proto__: computedDeclaration, element: null, id: 0 });
-        } else pseudo = null;
-        const symbol = ID in element ? ID : Object.getOwnPropertySymbols(element)[0];
-        return declarationObject({ __proto__: computedDeclaration, element, pseudo, id: symbol && element[symbol] });
-    };
+    function computedData(element, pseudo) {
+        const symbol = element && (ID in element ? ID : Object.getOwnPropertySymbols(element)[0]);
+        return { __proto__: computedDeclaration, element, pseudo, id: symbol && element[symbol] };
+    }
+    const styleInterfaces = makeStyleInterfaces(host, getStyleData, setStyleData, computedData, computedLonghands, shorthands, TypeError, DOMException);
+    const {declarationObject, declarationProxy, styleIndex} = styleInterfaces;
+    globalThis.CSSStyleDeclaration = styleInterfaces.CSSStyleDeclaration;
+    globalThis.CSSStyleProperties = styleInterfaces.CSSStyleProperties;
+    globalThis.getComputedStyle = styleInterfaces.getComputedStyle;
+    host.pageStyleDeclaration = declarationObject;
+    host.frameStyleInterfaces = (factory, TypeError, DOMException) =>
+        factory(host, getStyleData, setStyleData, computedData, computedLonghands, shorthands, TypeError, DOMException);
 
     function createStyleDeclaration(element, parentRule = null) {
         let cachedText, cachedMap, cachedNames, packed, packedStart = 0, packedEnd = 0;
@@ -2023,8 +1944,8 @@
             has(t, p) { return styleIndex(p) ? +p < data.names().length : Reflect.has(t, p); },
             set(t, p, value, receiver) { return !styleIndex(p) && Reflect.set(t, p, value, receiver); },
         });
-        declarations.set(target, data);
-        declarations.set(proxy, data);
+        setStyleData(target, data);
+        setStyleData(proxy, data);
         return proxy;
     };
 

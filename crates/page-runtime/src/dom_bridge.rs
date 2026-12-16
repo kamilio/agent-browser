@@ -2740,6 +2740,18 @@ pub fn install_dom_bindings<'js>(
     host.set("frameGeometryFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(include_str!("geometry_interfaces.js"))
     })?)?;
+    host.set("frameStyleFactory", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
+        let realm = frame_context(&ctx, &win, NodeId(id))?;
+        #[cfg(native_bootstrap)]
+        {
+            let module = unsafe { rquickjs::Module::load(realm, include_bytes!(concat!(env!("OUT_DIR"), "/style-interfaces.qjs"))) }?;
+            let (module, evaluated) = module.eval()?;
+            evaluated.finish::<()>()?;
+            module.get::<_, Function<'js>>("default")
+        }
+        #[cfg(not(native_bootstrap))]
+        realm.eval::<Function<'js>, _>(include_str!("style_interfaces.js"))
+    })?)?;
     host.set("frameWindowConstructor", Function::new(ctx.clone(), |ctx: Ctx<'js>, win: Object<'js>, id: u64| {
         frame_context(&ctx, &win, NodeId(id))?.eval::<Function<'js>, _>(
             "(TypeError => class Window { constructor() { throw new TypeError('Illegal constructor'); } })"
@@ -7731,7 +7743,7 @@ pub fn install_dom_bindings<'js>(
     #[cfg(not(native_bootstrap))]
     {
         ctx.eval::<(), _>(concat!(
-            include_str!("dom.js"), "(", include_str!("event_interfaces.js"), ",", include_str!("event_target.js"), ",", include_str!("canvas_path.js"), ");"
+            include_str!("dom.js"), "(", include_str!("event_interfaces.js"), ",", include_str!("event_target.js"), ",", include_str!("canvas_path.js"), ",", include_str!("style_interfaces.js"), ");"
         ))?;
         ctx.eval::<(), _>(include_str!("file_list.js"))?;
         ctx.eval::<(), _>(include_str!("../../../vendor/web-streams-polyfill/polyfill.js"))?;
