@@ -61,11 +61,12 @@ prototype results do not establish support in the deployed browser.
   Preserve private frame records and the removal of page-controlled loader,
   node-lookup and markup hooks while optimizing these paths.
 - [ ] Remove child CSS interface initialization overhead before promotion.
-  After compiling the realm factory to bytecode, nine paired release CDP runs
-  measured creating 30 frames and reading their computed styles at
-  1.85 → 12.94 ms (median paired +11.10 ms). Preserve each frame's CSS function,
-  object, iterator and exception realms, borrowed-method behavior and CSP.
-  Recheck ordinary pages and frame construction as well as first CSS access.
+  Creating 30 frames and reading their computed styles still takes 8.22 ms;
+  the pre-isolation reference measured 1.85 ms. Realm creation alone adds about
+  2.1 ms per 30 frames, with CSS interface setup accounting for most of the rest.
+  Preserve private property-name metadata, each frame's CSS function, object,
+  iterator and exception realms, borrowed-method behavior and CSP. Recheck
+  ordinary page startup and frame construction as well as first CSS access.
 - [ ] Remove the dynamic-CSP fragment scan overhead before promotion. Nine paired
   release runs measured 100 HTML replacements at 26.43 → 26.86 ms; the median
   paired increase was 0.41 ms. Attribute writes and ordinary insertions did not
