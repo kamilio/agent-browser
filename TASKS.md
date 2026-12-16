@@ -32,7 +32,8 @@ prototype results do not establish support in the deployed browser.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit
-  testing and reference images, not only computed values.
+  testing and reference images, not only computed values. Vertical-grid overflow
+  references still differ in block sizes and outline thickness.
 - [ ] Close remaining canvas text, shadows, filters, smoothing, float/wide-gamut
   storage, dashed-stroke hit testing and SVG-path parsing gaps. Run worker and
   reference-image coverage as well as Window assertions.
@@ -48,9 +49,11 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
-- [ ] Resolve the shallow scoped-clone slowdown and vertical-grid clipped-baseline
-  regressions recorded on `wpt/deferred-frame-realms`. Check the column-reverse
-  lanes reference mismatch against the final candidate.
+- [ ] Resolve the shallow scoped-clone slowdown on `wpt/deferred-frame-realms`.
+  Check the column-reverse lanes reference mismatch against the final candidate.
+- [ ] Remove the remaining vertical-baseline measurement overhead before
+  promotion. Nine paired release runs measured the 60-grid workload at
+  6.03 → 6.36 ms after measurement reuse; the median paired increase was 0.47 ms.
 - [ ] Remove `wpt/frame-realms-main` construction and shallow-clone overhead
   before integration. Reapplying the prototype to `ea8b275c`, nine paired release
   CDP runs measured 150 scripted frame creations at 6.4 → 14.3 ms,
@@ -63,6 +66,11 @@ prototype results do not establish support in the deployed browser.
   upstream assertion and reference result, pass adjacent Rust/Zoom/viewport
   checks, and complete independent live Zoom acceptance. Do not replace a
   failed gate with an aggregate pass-count improvement.
+- [ ] Restore the prototype's existing Rust failures in bitmap raster/pointer
+  events, meeting lifecycle hit coordinates, Browsh half-block rendering, and
+  iframe messaging/hit testing (`suite_24`). Restore the viewer's two HTTP/CSP
+  policy and trusted-initialization checks. Each also fails on the unchanged
+  `33aeb445` prototype; a passing JPEG viewer test does not close these gates.
 
 ## Full-suite and live-site coverage
 
