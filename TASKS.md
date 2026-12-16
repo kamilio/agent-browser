@@ -52,9 +52,9 @@ prototype results do not establish support in the deployed browser.
   regressions recorded on `wpt/deferred-frame-realms`. Check the column-reverse
   lanes reference mismatch against the final candidate.
 - [ ] Remove `wpt/frame-realms-main` construction and shallow-clone overhead
-  before integration. Against `b73bd2e4`, nine paired release runs measured
-  150 scripted frame creations at 5.3 → 17.0 ms, 500 blank frames at
-  13.1 → 14.9 ms, and 50,000 shallow clones at 44.4 → 49.6 ms.
+  before integration. Reapplying the prototype to `ea8b275c`, nine paired release
+  CDP runs measured 150 scripted frame creations at 6.4 → 14.3 ms,
+  500 blank frames at 16.9 → 19.4 ms, and 50,000 shallow clones at 42.6 → 45.6 ms.
   Close the broader gates for frame messaging, missing-property lookup,
   cross-window event dispatch, abort handling, queued request completion and
   markup replacement after custom-element registration. Use paired release
