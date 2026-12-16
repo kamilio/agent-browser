@@ -21,9 +21,9 @@ prototype results do not establish support in the deployed browser.
   and cross-origin WindowProxy and named-access behavior. Keep cross-origin
   documents inaccessible.
 - [ ] Close child-realm constructor/prototype, adopted-element and custom-element
-  registry gaps. Before cross-origin execution, give platform bindings their
-  owning realm: `getComputedStyle`, `fetch` and `document.createElement` currently
-  expose the parent's `Function` constructor/global, and `navigator` is shared.
+  registry gaps. Before cross-origin execution, finish ownership of Window
+  accessors, `fetch`, document methods, inline-style/CSSOM objects and `navigator`;
+  these still share parent bindings or expose its constructors/global.
   Complete parser-time reactions, `document.write` during initial parsing,
   reentrant construction and document-stream observer ordering.
 - [ ] Finish `javascript:` frame/popup execution and string-result document
@@ -60,6 +60,12 @@ prototype results do not establish support in the deployed browser.
   +0.43 ms) and 50,000 `contentWindow` reads at 13.58 → 14.04 ms (+0.53 ms).
   Preserve private frame records and the removal of page-controlled loader,
   node-lookup and markup hooks while optimizing these paths.
+- [ ] Remove child CSS interface initialization overhead before promotion.
+  After compiling the realm factory to bytecode, nine paired release CDP runs
+  measured creating 30 frames and reading their computed styles at
+  1.85 → 12.94 ms (median paired +11.10 ms). Preserve each frame's CSS function,
+  object, iterator and exception realms, borrowed-method behavior and CSP.
+  Recheck ordinary pages and frame construction as well as first CSS access.
 - [ ] Remove the dynamic-CSP fragment scan overhead before promotion. Nine paired
   release runs measured 100 HTML replacements at 26.43 → 26.86 ms; the median
   paired increase was 0.41 ms. Attribute writes and ordinary insertions did not
