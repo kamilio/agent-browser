@@ -45,12 +45,24 @@ fn text_metrics_are_readonly_snapshots_with_the_browser_interface() {
         check(m instanceof TextMetrics && Object.prototype.toString.call(m)==='[object TextMetrics]','metric type');
         check(TextMetrics.length===0 && Object.keys(m).length===0 && JSON.stringify(m)==='{}','metric object shape');
         try{new TextMetrics();throw Error('constructed metrics')}catch(e){check(e instanceof TypeError,'illegal constructor')}
+        try{TextMetrics();throw Error('called metrics')}catch(e){check(e instanceof TypeError,'illegal call')}
+        try{new (class extends TextMetrics {})();throw Error('constructed subclass')}catch(e){check(e instanceof TypeError,'illegal subclass')}
+        check(Object.getPrototypeOf(m)===TextMetrics.prototype && m.constructor===TextMetrics,'metric prototype');
+        check(Object.getOwnPropertyNames(TextMetrics.prototype)[0]==='constructor','prototype property order');
+        const g=Object.getOwnPropertyDescriptor(globalThis,'TextMetrics');
+        check(g.writable && !g.enumerable && g.configurable,'global descriptor');
+        const p=Object.getOwnPropertyDescriptor(TextMetrics,'prototype');
+        check(!p.writable && !p.enumerable && !p.configurable,'constructor prototype descriptor');
         const saved=keys.map(k=>m[k]);
         for(const key of keys) {
             const d=Object.getOwnPropertyDescriptor(TextMetrics.prototype,key);
             check(d.enumerable && d.configurable && typeof d.get==='function' && !d.set,'metric descriptor '+key);
+            check(d.get.name==='get '+key && d.get.length===0,'getter shape '+key);
             check(!Reflect.set(m,key,100),'readonly '+key);
             try{d.get.call({});throw Error('invalid metric receiver')}catch(e){check(e instanceof TypeError,'getter receiver')}
+            for(const receiver of [null,undefined,1,TextMetrics.prototype,Object.create(m),new Proxy(m,{})]) {
+                try{d.get.call(receiver);throw Error('invalid metric receiver')}catch(e){check(e instanceof TypeError,'getter receiver '+key)}
+            }
         }
         check(ctx.measureText('Oégy')!==m,'distinct measurement objects');
         ctx.font='36px monospace';ctx.textAlign='center';ctx.textBaseline='middle';

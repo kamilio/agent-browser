@@ -2,6 +2,7 @@
 //! network/CSP/cookie enforcement, and deterministic timer/event-loop scheduler.
 
 mod async_fetch;
+mod canvas_metrics;
 mod canvas_pixels;
 mod canvas_text;
 pub mod dom_bridge;

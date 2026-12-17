@@ -1766,29 +1766,7 @@
             };
         }
     };
-    const PageTextMetrics = globalThis.TextMetrics = class TextMetrics {
-        #values;
-        constructor(token=undefined,values) {
-            if (token!==host) throw new TypeError('Illegal constructor');
-            this.#values=values;
-        }
-        get width() { return this.#values[0]; }
-        get actualBoundingBoxLeft() { return this.#values[1]; }
-        get actualBoundingBoxRight() { return this.#values[2]; }
-        get fontBoundingBoxAscent() { return this.#values[3]; }
-        get fontBoundingBoxDescent() { return this.#values[4]; }
-        get actualBoundingBoxAscent() { return this.#values[5]; }
-        get actualBoundingBoxDescent() { return this.#values[6]; }
-        get emHeightAscent() { return this.#values[7]; }
-        get emHeightDescent() { return this.#values[8]; }
-        get hangingBaseline() { return this.#values[9]; }
-        get alphabeticBaseline() { return this.#values[10]; }
-        get ideographicBaseline() { return this.#values[11]; }
-    };
-    for (const name of Object.getOwnPropertyNames(PageTextMetrics.prototype)) {
-        if (name!=='constructor') Object.defineProperty(PageTextMetrics.prototype,name,{enumerable:true});
-    }
-    Object.defineProperty(PageTextMetrics.prototype,Symbol.toStringTag,{value:'TextMetrics',configurable:true});
+    const createTextMetrics = host.createTextMetrics;
     const canvasPaints = new WeakSet();
     const offscreenHosts = new WeakMap(), canvasPlaceholders = new WeakMap();
     host.canvasImageSize = canvas => canvasPlaceholders.get(canvas);
@@ -1891,17 +1869,17 @@
         set globalAlpha(value) { value=+value;if (value>=0 && value<=1) this.#state.alpha=value; }
         get textAlign() { return this.#state.textAlign; }
         set textAlign(value) {
-            value=`${value}`;
+            if(typeof value!=='string') value=`${value}`;
             if (canvasTextAligns[value]) this.#state.textAlign=value;
         }
         get textBaseline() { return this.#state.textBaseline; }
         set textBaseline(value) {
-            value=`${value}`;
+            if(typeof value!=='string') value=`${value}`;
             if (canvasTextBaselines[value]) this.#state.textBaseline=value;
         }
         get direction() { return this.#state.direction; }
         set direction(value) {
-            value=`${value}`;
+            if(typeof value!=='string') value=`${value}`;
             if(value==='inherit' || value==='ltr' || value==='rtl') this.#state.direction=value;
         }
         save() {
@@ -3835,7 +3813,7 @@
                         }
                         metricsValues=values;metricsAlign=textAlign;metricsBaseline=textBaseline;
                     }
-                    return new PageTextMetrics(host,metricsValues);
+                    return createTextMetrics(metricsValues);
                 },
                 beginPath() { this._pathShapes = []; },
                 moveTo() {},

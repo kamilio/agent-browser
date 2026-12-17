@@ -1977,6 +1977,7 @@ pub fn install_dom_bindings<'js>(
     }
     let globals = ctx.globals();
     let host = Object::new(ctx.clone())?;
+    crate::canvas_metrics::install(ctx, &host)?;
     if unsafe {
         rquickjs::qjs::JS_InstallWasmMemoryBuffers(
             ctx.as_raw().as_ptr(),

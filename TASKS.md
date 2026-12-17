@@ -38,18 +38,8 @@ prototype results do not establish support in the deployed browser.
   direction follows computed CSS, matching Chromium's rendering behavior.
   Verify dynamic font/style changes in both document and worker contexts, and
   compare shaped text metrics and rendered pixels with upstream references.
-  Reduce the remaining canvas measurement and state overhead before expanding
-  font rendering to documents; check repeated and changing text separately.
-  Reading all seven bounding/width metrics for 2,000 repeated measurements still
-  takes 1.63 → 1.78 ms against the pre-readonly reference (`28ca6b60`), with a
-  median paired increase of 0.13 ms. Preserve the readonly interface, immutable
-  snapshots and gains for repeated/changing text while removing that remainder.
-  Resolving inherited direction in HTML canvases adds a native lookup: nine
-  paired release runs against `07acbcb2` measured 2,000 repeated width reads at 1.08 → 1.33 ms
-  (+0.26 ms paired), and seven-metric reads at 1.74 → 1.94 ms (+0.21 ms paired).
-  Explicit direction also adds 0.07/0.08 ms paired for those workloads. Remove
-  these costs while retaining dynamic style/dir changes and direction-aware
-  shaping, alignment, cache invalidation and saved-state behavior.
+  Reduce the remaining canvas saved-state overhead before expanding font
+  rendering to documents.
   At `07acbcb2`, nine paired release runs measured 1,000 save/change/restore
   cycles at 0.61 → 0.95 ms against the pre-text-state reference (`2efacea6`,
   which does not restore text state), and 0.90 → 0.94 ms against `7c4bc405`;
