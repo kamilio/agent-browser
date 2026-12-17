@@ -58,9 +58,11 @@ prototype results do not establish support in the deployed browser.
   instead of computing it to pixels. Verify these properties in layout and
   paint independently: a 30px text indent still positions its inline child at
   0px, and a table with 10px border spacing still has a 0px cell gap.
-  Complete `css/css-variables/variable-exponential-blowup.html` without ending
-  the native process: both `f2d2eb1d` and the XHTML candidate exited with SIGKILL
-  before producing a harness result. Keep subsequent pages independently runnable.
+  Complete default side-border width readback: on
+  `css/css-variables/long-variable-reference-crash.html`,
+  `getComputedStyle(document.documentElement).borderTopWidth` returns an empty
+  string instead of Chromium's `0px`. Preserve oversized-value fallbacks,
+  valid large values, cycle membership, inherited styles and subsequent edits.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, upstream font grammar/unit coverage, synthetic small caps, stretch,
   oblique angles, script segmentation, fallback coverage and font-provided
@@ -225,8 +227,10 @@ prototype results do not establish support in the deployed browser.
 - [ ] Run the full upstream WPT suite with its required HTTP/HTTPS, worker,
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
   timeouts and pages producing no assertions remain coverage gaps. In the
-  90-page CSS variables/nesting sample, close the 16 pages without successful
-  harness completion and retain all 333 previously passing assertions.
+  90-page CSS variables/nesting sample, close the 15 pages without successful
+  harness completion and retain all 335 passing assertions. Preload the static
+  fixture dependencies before comparing results; fetching them on first request
+  previously left helper functions undefined and one stylesheet unloaded.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
   assertions because nested `cssRules` are missing. Variant `?include=0` of
   `all-prop-revert-layer-noop.html` produces 15 failures because computed styles

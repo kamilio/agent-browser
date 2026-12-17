@@ -2,6 +2,10 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+// CSS Values permits an implementation-defined bound on substitution output.
+// Count serialized UTF-8 bytes, including separators inserted between tokens.
+const MAX_SUBSTITUTED_BYTES: usize = 2 * 1024 * 1024;
+
 fn identifier_at(source: &str, start: usize) -> Option<(Cow<'_, str>, usize)> {
     let bytes = source.as_bytes();
     let mut decoded: Option<String> = None;
@@ -131,19 +135,27 @@ fn arguments(source: &str, start: usize) -> (usize, Option<usize>, usize) {
     (i, comma, i)
 }
 
-fn append_tokens(out: &mut String, source: &str) {
-    if let (Some(last), Some(first)) = (out.chars().next_back(), source.chars().next()) {
+fn append_tokens(out: &mut String, source: &str) -> bool {
+    let separate = if let (Some(last), Some(first)) =
+        (out.chars().next_back(), source.chars().next())
+    {
         let name =
             |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '\\') || !c.is_ascii();
-        if name(last) && (name(first) || first == '(')
+        name(last) && (name(first) || first == '(')
             || last.is_ascii_digit() && matches!(first, '.' | '%')
             || matches!(last, '.' | '+' | '#' | '@') && name(first)
             || last == '/' && first == '*'
-        {
-            out.push_str("/**/");
-        }
+    } else {
+        false
+    };
+    if out.len() + source.len() + usize::from(separate) * 4 > MAX_SUBSTITUTED_BYTES {
+        return false;
+    }
+    if separate {
+        out.push_str("/**/");
     }
     out.push_str(source);
+    true
 }
 
 pub(crate) fn substitute(
@@ -202,13 +214,14 @@ pub(crate) fn substitute(
                     }
                     substitute(source[comma? + 1..end].trim(), lookup, depth + 1)
                 });
-                append_tokens(&mut out, &source[copied..start]);
-                if let Some(replacement) = replacement {
-                    append_tokens(&mut out, &replacement);
-                } else {
-                    // Later references still participate in dependency cycles.
-                    valid = false;
+                if valid {
+                    valid = replacement.is_some_and(|replacement| {
+                        append_tokens(&mut out, &source[copied..start])
+                            && append_tokens(&mut out, &replacement)
+                    });
                 }
+                // Even after oversized or missing values, later references must
+                // still be visited so every member of a cycle is invalidated.
                 copied = after;
                 i = after;
             }
@@ -216,8 +229,11 @@ pub(crate) fn substitute(
             i += 1;
         }
     }
-    append_tokens(&mut out, &source[copied..]);
-    valid.then_some(out)
+    if copied == 0 {
+        // No var() was substituted; preserve the original literal value.
+        return Some(source.to_owned());
+    }
+    (valid && append_tokens(&mut out, &source[copied..])).then_some(out)
 }
 
 pub(crate) struct Resolver<S, F> {
