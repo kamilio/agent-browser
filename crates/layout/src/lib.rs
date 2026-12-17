@@ -1,7 +1,7 @@
 pub mod box_model;
 mod flex_layout;
 mod font;
-pub use font::{FONT_LONGHANDS, FONT_VARIANT_LONGHANDS, font_components, font_longhand, font_variant_components, serialize_font, CssFontShorthand, parse_css_font_shorthand, font_family_names, resolve_font_size};
+pub use font::{system_font, FONT_LONGHANDS, FONT_VARIANT_LONGHANDS, font_components, font_longhand, font_variant_components, serialize_font, CssFontShorthand, parse_css_font_shorthand, font_family_names, resolve_font_size};
 pub mod image_decoder;
 pub mod image_encoder;
 mod properties;

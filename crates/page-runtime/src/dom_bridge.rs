@@ -5126,10 +5126,29 @@ pub fn install_dom_bindings<'js>(
             (now_ms.floor()) + (s * 0.001)
         })?,
     )?;
+    {
+        let st = state.clone();
+        host.set("inlineStyleDeclarations", Function::new(ctx.clone(), move |id: u64| {
+            st.borrow().tree.inline_style_declarations(NodeId(id)).map(|values| values.iter().map(|d|
+                rquickjs::convert::List((d.name.clone(), d.value.clone(), d.important, d.pending_shorthand.clone()))
+            ).collect::<Vec<_>>())
+        })?)?;
+        let st = state.clone();
+        type InlineStyleInput = rquickjs::convert::List<(String, String, bool, Option<String>)>;
+        host.set("setInlineStyle", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, text: rquickjs::String<'js>,
+            declarations: Option<Vec<InlineStyleInput>>| -> JsResult<()> {
+            let declarations = declarations.map(|values| values.into_iter().map(|rquickjs::convert::List((name, value, important, pending_shorthand))|
+                agent_browser_dom::tree::InlineStyleDeclaration { name, value, important, pending_shorthand }
+            ).collect());
+            let mut dom = st.borrow_mut();
+            set_js_attribute(&ctx, &mut dom.tree, NodeId(id), None, "style", text, false)?;
+            dom.tree.set_inline_style_declarations(NodeId(id), declarations).map_err(|e| throw_dom_err(&ctx, e))
+        })?)?;
+    }
     host.set("fontLonghands", agent_browser_layout::FONT_LONGHANDS.to_vec())?;
     host.set("fontComponents", Function::new(ctx.clone(), |ctx: Ctx<'js>, source: String, defaults: Object<'js>| -> JsResult<_> {
         let Some(parts) = agent_browser_layout::font_components(&source) else { return Ok(None) };
-        let value = agent_browser_layout::serialize_font(&parts).unwrap_or(source);
+        let value = agent_browser_layout::serialize_font(&parts).or_else(|| agent_browser_layout::system_font(&source).map(str::to_owned)).unwrap_or(source);
         // Keep reset components in one JS-owned prototype; each parsed font stores
         // only the values that differ. No JS context is retained by this closure.
         let components = Object::new_proto(ctx, (!parts.is_empty()).then_some(&defaults))?;

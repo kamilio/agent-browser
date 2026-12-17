@@ -407,6 +407,15 @@ pub struct CanvasBitmap {
     pub pixels: Vec<[u8; 4]>,
 }
 
+/// Parsed inline declarations retain the shorthand behind pending longhands.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InlineStyleDeclaration {
+    pub name: String,
+    pub value: String,
+    pub important: bool,
+    pub pending_shorthand: Option<String>,
+}
+
 pub struct DocumentTree {
     pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
     pub(crate) iterators: Vec<std::rc::Weak<crate::node_iterator::NodeIterator>>,
@@ -424,6 +433,7 @@ pub struct DocumentTree {
     template_documents: BTreeMap<NodeId, NodeId>,
     nodes: BTreeMap<NodeId, DocumentNode>,
     linked_stylesheets: BTreeMap<NodeId, (String, String)>,
+    inline_styles: BTreeMap<NodeId, (String, Vec<InlineStyleDeclaration>)>,
     canvas_bitmaps: BTreeMap<NodeId, CanvasBitmap>,
     canvas_placeholders: BTreeSet<NodeId>,
     // The runtime currently stores shadow children beside light children.
@@ -526,6 +536,7 @@ impl DocumentTree {
             template_documents: BTreeMap::new(),
             nodes,
             linked_stylesheets: BTreeMap::new(),
+            inline_styles: BTreeMap::new(),
             canvas_bitmaps: BTreeMap::new(),
             canvas_placeholders: BTreeSet::new(),
             shadow_children: BTreeMap::new(),
@@ -743,6 +754,31 @@ impl DocumentTree {
         Ok(())
     }
 
+    pub fn inline_style_declarations(&self, id: NodeId) -> Option<&[InlineStyleDeclaration]> {
+        let (text, declarations) = self.inline_styles.get(&id)?;
+        (self.nodes.get(&id)?.get_attribute("style") == Some(text.as_str()))
+            .then_some(declarations.as_slice())
+    }
+
+    pub fn set_inline_style_declarations(
+        &mut self,
+        id: NodeId,
+        declarations: Option<Vec<InlineStyleDeclaration>>,
+    ) -> Result<(), DomError> {
+        if let Some(declarations) = declarations {
+            let text = self
+                .get(id)?
+                .get_attribute("style")
+                .unwrap_or("")
+                .to_owned();
+            self.inline_styles.insert(id, (text, declarations));
+            self.revision += 1;
+        } else if self.inline_styles.remove(&id).is_some() {
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -774,6 +810,7 @@ impl DocumentTree {
         self.closed = true;
         self.nodes.clear();
         self.linked_stylesheets.clear();
+        self.inline_styles.clear();
         self.canvas_placeholders.clear();
         self.canvas_bitmaps.clear();
         self.shadow_children.clear();
@@ -1664,6 +1701,9 @@ impl DocumentTree {
             && index.is_some_and(|i| node.attributes[i].1.eq_ignore_ascii_case("file"))
                 != value.eq_ignore_ascii_case("file");
         let ordinary_namespace = stored_namespace.is_none();
+        if ordinary_namespace && stored_name == "style" {
+            self.inline_styles.remove(&element);
+        }
         self.text_code_units = self.text_code_units + new_units - old_units;
         let node_mut = self.nodes.get_mut(&element).unwrap();
         if script
@@ -1762,7 +1802,11 @@ impl DocumentTree {
             tree.unpaired_attributes
                 .get(&source.id)
                 .map_or(&[], Vec::as_slice),
-        )
+        )?;
+        if let Some(style) = tree.inline_styles.get(&source.id) {
+            self.inline_styles.insert(element, style.clone());
+        }
+        Ok(())
     }
 
     fn copy_attribute_values(
@@ -1896,6 +1940,9 @@ impl DocumentTree {
         }
         let (name, value) = node.attributes.remove(index);
         let namespace = node.attribute_namespaces.remove(index);
+        if name == "style" && namespace.is_none() {
+            self.inline_styles.remove(&element);
+        }
         let units = utf16_code_units(&name)
             + utf16_code_units(&value)
             + namespace.as_deref().map_or(0, utf16_code_units);
@@ -2366,6 +2413,9 @@ impl DocumentTree {
         };
         if let Some(&doc) = self.secondary_owners.get(&id) {
             self.set_node_document(cloned_id, doc)?;
+        }
+        if let Some(style) = self.inline_styles.get(&id).cloned() {
+            self.inline_styles.insert(cloned_id, style);
         }
         if let Some(units) = self.unpaired_data.get(&id) {
             self.unpaired_data.insert(cloned_id, units.clone());

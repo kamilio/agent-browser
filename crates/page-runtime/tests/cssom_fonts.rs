@@ -164,6 +164,13 @@ fn replaced_css_font_paints_the_same_canvas_pixels_as_an_explicit_font() {
         const referencePixels=expected.getImageData(0,0,420,100).data;
         check(pixels.some(v=>v!==0),'painted text');
         check(pixels.every((v,i)=>v===referencePixels[i]),'matching painted pixels');
+        document.body.style.font='24px Arial';
+        s.cssText='--face:italic 10px Arial; font:var(--face) !important';
+        s.removeProperty('font-size');actual.clearRect(0,0,420,100);actual.font='2em Arial';
+        actual.fillText('Hello, Zoom!',12,64);
+        check(actual.font==='48px Arial','removed pending size resolves canvas inheritance');
+        const refreshedReference=expected.getImageData(0,0,420,100).data;
+        check(actual.getImageData(0,0,420,100).data.every((v,i)=>v===refreshedReference[i]),'pending font removal paints inherited pixels');
     "#,
     );
 }
@@ -215,6 +222,131 @@ fn font_defaults_remain_independent_across_elements_and_cache_eviction() {
         elements[0].style.font='16px Arial';
         check(elements[0].style.fontStyle==='normal' && elements[0].style.fontKerning==='auto','cached defaults');
         s.cssText='/* property */ font:20px Arial';check(s.fontSize==='20px','commented property name');
+    "#,
+    );
+}
+
+#[test]
+fn pending_font_longhands_retain_source_through_overrides_removal_and_cloning() {
+    check(
+        r#"
+        document.body.style.font='bold 40px Arial';
+        s.cssText='--face:italic 22px Arial;color:red';s.setProperty('font','var(--face)','important');
+        s.fontSize='30px';
+        check(s.font==='' && s.getPropertyPriority('font')==='','partial priority');
+        check(s.fontStyle==='' && s.getPropertyPriority('font-style')==='important','pending longhand');
+        check(s.cssText.includes('font-style:  !important;') && !s.cssText.includes('font: var('),'pending serialization');
+        check(getComputedStyle(c).fontSize==='30px' && getComputedStyle(c).fontStyle==='italic','override retains other components');
+        s.removeProperty('font-size');
+        check(s.fontSize==='' && getComputedStyle(c).fontSize==='40px','removed component inherits');
+        s.setProperty('--face','oblique 26px monospace');s.fontSize='18px';
+        check(getComputedStyle(c).fontStyle==='oblique' && getComputedStyle(c).fontFamily==='monospace','dynamic variable');
+        c.setAttribute('style',c.getAttribute('style'));
+        check(getComputedStyle(c).fontStyle==='oblique','identical attribute preserves declaration state');
+        for(const clone of [c.cloneNode(),document.importNode(c,false)]) {
+            document.body.appendChild(clone);
+            check(clone.style.cssText===s.cssText && clone.style.fontStyle==='','cloned declaration readback');
+            check(getComputedStyle(clone).fontStyle==='oblique' && getComputedStyle(clone).fontSize==='18px','cloned declaration computation');
+            clone.style.fontStyle='normal';check(getComputedStyle(c).fontStyle==='oblique','clone independence');
+            clone.remove();
+        }
+        s.cssText=s.cssText;
+        check(s.fontStyle==='' && getComputedStyle(c).fontStyle==='normal' && getComputedStyle(c).fontWeight==='700','cssText reparses pending serialization');
+        check(s.fontSize==='18px' && s.color==='red','reparse retains explicit declarations');
+    "#,
+    );
+}
+
+#[test]
+fn system_fonts_normalize_and_keep_unmodified_components() {
+    check(
+        r#"
+        document.body.style.font='bold 40px Arial';document.body.style.fontVariantCaps='all-small-caps';
+        for(const name of ['caption','icon','menu','message-box','small-caption','status-bar']) {
+            s.font=name.toUpperCase();check(s.font===name && s.fontSize==='' && s.fontVariant==='normal','system spelling '+name);
+        }
+        s.font='m\\65 nu';check(s.font==='menu' && getComputedStyle(c).fontSize==='16px','escaped system name');
+        s.setProperty('font','MENU','important');s.fontSize='30px';
+        check(s.font==='' && s.fontVariant==='normal' && s.fontVariantCaps==='','system longhand readback');
+        check(s.cssText.includes('font-variant: normal !important;'),'system variant serialization');
+        check(getComputedStyle(c).fontSize==='30px' && getComputedStyle(c).fontWeight==='400','system partial computation');
+        s.removeProperty('font-variant');
+        check(s.fontVariant==='' && getComputedStyle(c).fontVariantCaps==='all-small-caps','remove system variants');
+        s.removeProperty('font');check(getComputedStyle(c).fontSize==='40px' && s.length===0,'remove remaining system components');
+    "#,
+    );
+}
+
+#[test]
+fn pending_font_variants_keep_independent_priority_and_removed_components() {
+    check(
+        r#"
+        document.body.style.fontVariantNumeric='lining-nums';
+        s.cssText='--variant:small-caps tabular-nums; font-variant:var(--variant) !important';
+        check(s.fontVariant==='var(--variant)' && s.length===8,'pending variant readback');
+        check(s.fontVariantCaps==='' && s.getPropertyPriority('font-variant-caps')==='important','pending variant priority');
+        s.fontVariantCaps='all-small-caps';
+        check(s.fontVariant==='' && s.getPropertyPriority('font-variant')==='','partial variant priority');
+        check(getComputedStyle(c).fontVariantCaps==='all-small-caps' && getComputedStyle(c).fontVariantNumeric==='tabular-nums','partial variant computation');
+        s.removeProperty('font-variant-numeric');
+        check(s.fontVariantNumeric==='' && getComputedStyle(c).fontVariantNumeric==='lining-nums','removed variant inherits');
+        s.font='';check(s.length===1 && s.getPropertyValue('--variant')==='small-caps tabular-nums','font removal clears pending variants');
+    "#,
+    );
+}
+
+#[test]
+fn unterminated_font_functions_keep_source_spelling_and_compute_at_eof() {
+    check(
+        r#"
+        s.setProperty('--face','italic 22px Arial');s.setProperty('font','var(--face','important');
+        check(s.font==='var(--face' && getComputedStyle(c).fontSize==='22px','EOF function');
+        s.color='red';check(s.color==='red' && getComputedStyle(c).fontSize==='22px','unrelated write after EOF function');
+        s.fontSize='30px';check(getComputedStyle(c).fontSize==='30px' && getComputedStyle(c).fontStyle==='italic','partial EOF override');
+        s.font='var(--missing, 20px "a(var(--unused)")';
+        check(getComputedStyle(c).fontSize==='20px' && getComputedStyle(c).fontFamily.includes('var(--unused)'),'quoted fallback parentheses');
+        s.font='var(--missing, 24px "abc';check(getComputedStyle(c).fontSize==='24px','EOF string in fallback');
+    "#,
+    );
+}
+
+#[test]
+fn invalid_pending_fonts_use_inherited_values_instead_of_earlier_rules() {
+    check(
+        r#"
+        document.body.style.font='bold 40px Arial';
+        const sheet=document.createElement('style');sheet.textContent='canvas { font:italic 10px monospace; font-variant:small-caps }';document.head.appendChild(sheet);
+        s.font='var(--missing)';
+        check(getComputedStyle(c).fontSize==='40px' && getComputedStyle(c).fontStyle==='normal','missing font variable invalidates declaration');
+        s.setProperty('--missing','not-a-font');check(getComputedStyle(c).fontSize==='40px','invalid substituted font');
+        s.fontSize='30px';check(getComputedStyle(c).fontSize==='30px' && getComputedStyle(c).fontStyle==='normal','invalid pending components after override');
+        s.cssText='font-variant:var(--missing)';
+        check(getComputedStyle(c).fontVariantCaps==='normal','invalid variant inherits');
+    "#,
+    );
+}
+
+#[test]
+fn pending_font_serialization_order_and_attribute_mutations_match_cssom() {
+    check(
+        r#"
+        document.body.style.font='40px Arial';
+        s.cssText='--face:italic 22px Arial; font-size:30px !important; font:var(--face)';
+        check(s[s.length-1]==='font-size' && s.getPropertyPriority('font-size')==='important','parsed priority order');
+        s.setProperty('font','var(--face)','important');
+        s.fontVariant='small-caps';
+        check(s.item(2)==='font-variant-ligatures' && s.item(3)==='font-variant-caps','variant replacement keeps declaration positions');
+        check(s.cssText.indexOf('font-variant: small-caps;')<s.cssText.indexOf('font-weight:'),'variant serialization position');
+        const observer=new MutationObserver(()=>{});observer.observe(c,{attributes:true,attributeOldValue:true});
+        const before=c.getAttribute('style');s.fontSize='30px';
+        const records=observer.takeRecords();observer.disconnect();
+        check(records.length===1 && records[0].attributeName==='style' && records[0].oldValue===before,'style mutation record');
+        check(getComputedStyle(c).fontStyle==='italic','pending state before replacement');
+        c.setAttribute('style',c.getAttribute('style')+' ');
+        check(getComputedStyle(c).fontStyle==='normal' && getComputedStyle(c).fontSize==='30px','changed attribute reparses declarations');
+        c.removeAttribute('style');check(s.length===0 && getComputedStyle(c).fontSize==='40px','attribute removal clears pending state');
+        const units=String.fromCharCode(0xd800);s.setProperty('--units',units);
+        check(s.getPropertyValue('--units')===units && c.getAttribute('style').includes(units),'CSSOM writes preserve DOMString units');
     "#,
     );
 }

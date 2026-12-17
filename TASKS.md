@@ -34,10 +34,12 @@ prototype results do not establish support in the deployed browser.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, upstream font grammar/unit coverage, synthetic small caps, stretch,
   oblique angles, script segmentation, fallback coverage and font-provided
-  baseline tables. Finish CSSOM declaration state for pending variables and
-  system fonts: partial overrides/removal must preserve priorities, longhand
-  readback and serialization. Close unterminated-function roundtrips,
-  system-font keyword normalization and remaining longhand grammar gaps.
+  baseline tables. Finish variable substitution for escaped function/variable
+  identifiers and cyclic-variable fallbacks, plus unterminated-comment
+  serialization. `v\61 r(--face)` and `var(--f\61 ce)` still inherit instead
+  of resolving `--face`; a cyclic `--face` ignores the fallback in
+  `var(--face,20px Arial)`. `var(--face/*` computes but retains the unfinished
+  comment in CSSOM readback. Complete the remaining font/longhand grammar.
   Finish computed font-size/line-height units and math, and fractional-size
   metric differences. Missing families and the default serif still differ from
   the reference browser's font selection.
@@ -67,6 +69,13 @@ prototype results do not establish support in the deployed browser.
   passing replacement/removal, variant, priority, readback, cache-independence
   and canvas-pixel fixtures. Repeated, alternating, ordinary cache-evicting and
   mixed style edits must retain their improvements.
+  Recheck the small increases from retained pending declarations against
+  `d418e738`: nine paired release runs measured 1,000 font reads at
+  1.950 → 1.973 ms (+0.036 ms paired), 100 new styled elements at
+  1.638 → 1.656 ms (+0.005 ms paired), and 10,000 changing-text measurements
+  at 45.865 → 46.471 ms (+0.131 ms paired). Preserve pending-font overrides,
+  removal, cloning/importing, attribute invalidation, EOF function handling,
+  mutation records and inherited canvas pixels while resolving these costs.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit

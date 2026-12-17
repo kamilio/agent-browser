@@ -1030,7 +1030,7 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
             std::borrow::Cow::Borrowed(name)
         };
         let name = name.trim();
-        if !name.is_empty() {
+        if !name.is_empty() && (!value.trim().is_empty() || name.starts_with("--")) {
             out.push((
                 if name.starts_with("--") {
                     name.to_owned()
@@ -1346,7 +1346,26 @@ fn compute_single_element_style(
         });
 
         let inline_css = node.get_attribute("style");
-        let inline_decls = inline_css.map(parse_declarations);
+        let saved_inline = tree.inline_style_declarations(node_id);
+        let parsed_inline = if saved_inline.is_none() {
+            inline_css.map(parse_declarations)
+        } else {
+            None
+        };
+        let inline_decls = || {
+            parsed_inline
+                .iter()
+                .flatten()
+                .map(|(p, v, i)| (p.as_str(), v.as_str(), *i, None))
+                .chain(saved_inline.into_iter().flatten().map(|d| {
+                    (
+                        d.name.as_str(),
+                        d.value.as_str(),
+                        d.important,
+                        d.pending_shorthand.as_deref(),
+                    )
+                }))
+        };
         let mut important_props = std::collections::BTreeSet::new();
 
         // Pass 1: cascade custom properties (--*) across stylesheet rules and inline styles
@@ -1360,11 +1379,9 @@ fn compute_single_element_style(
                 final_custom_props.insert(prop.as_str(), val.trim());
             }
         }
-        if let Some(ref decls) = inline_decls {
-            for (prop, val, important) in decls {
-                if prop.starts_with("--") && (*important || !important_props.contains(prop)) {
-                    final_custom_props.insert(prop.as_str(), val.trim());
-                }
+        for (prop, val, important, _) in inline_decls() {
+            if prop.starts_with("--") && (important || !important_props.contains(prop)) {
+                final_custom_props.insert(prop, val.trim());
             }
         }
         for (prop, val) in final_custom_props {
@@ -1400,19 +1417,52 @@ fn compute_single_element_style(
         }
 
         // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
-        if let (Some(inline_css), Some(inline_decls)) = (inline_css, inline_decls) {
-            for (prop, val, important) in &inline_decls {
-                if !prop.starts_with("--") {
-                    apply_cascaded_declaration(
-                        &mut style,
-                        parent_style,
-                        prop,
-                        val,
-                        *important,
-                        &mut important_props,
-                        (viewport_w, viewport_h),
-                    );
+        if let Some(inline_css) = inline_css {
+            let mut pending_parts = BTreeMap::new();
+            for (prop, val, important, pending) in inline_decls() {
+                if prop.starts_with("--") {
+                    continue;
                 }
+                let value = if let Some(shorthand) = pending {
+                    let values = pending_parts.entry((shorthand, val)).or_insert_with(|| {
+                        let resolved =
+                            resolve_css_variables_with_custom(val, style.properties.custom());
+                        if shorthand == "font" {
+                            crate::font_components(&resolved).and_then(|values| {
+                                if !values.is_empty() {
+                                    Some(values)
+                                } else if crate::system_font(&resolved).is_some() {
+                                    crate::font_components("16px Arial")
+                                } else {
+                                    None
+                                }
+                            })
+                        } else {
+                            crate::font_variant_components(&resolved)
+                                .map(|v| v.into_iter().map(Into::into).collect())
+                        }
+                    });
+                    let keys = if shorthand == "font" {
+                        crate::FONT_LONGHANDS.as_slice()
+                    } else {
+                        crate::FONT_VARIANT_LONGHANDS.as_slice()
+                    };
+                    keys.iter()
+                        .position(|k| *k == prop)
+                        .and_then(|i| values.as_ref()?.get(i))
+                        .map_or("unset", |v| v.as_ref())
+                } else {
+                    val
+                };
+                apply_cascaded_declaration(
+                    &mut style,
+                    parent_style,
+                    prop,
+                    value,
+                    important,
+                    &mut important_props,
+                    (viewport_w, viewport_h),
+                );
             }
             let ic_lower = inline_css.to_ascii_lowercase();
             let cls_lower = node
@@ -1691,38 +1741,86 @@ fn resolve_css_variables_with_lookup<'a>(
 ) -> String {
     let mut current = input.trim().to_owned();
     for _ in 0..8 {
-        let Some(start) = current.find("var(") else {
+        if !current.contains("var(") {
             break;
-        };
-        let rest = &current[start + 4..];
+        }
+        let bytes = current.as_bytes();
+        let mut quote = None;
+        let mut comment = false;
+        let mut start = None;
+        let mut i = 0;
+        while i < bytes.len() {
+            let c = bytes[i];
+            if comment {
+                if c == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    comment = false;
+                    i += 1;
+                }
+            } else if c == b'\\' {
+                i += 1;
+            } else if let Some(q) = quote {
+                if c == q {
+                    quote = None;
+                }
+            } else if c == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                comment = true;
+                i += 1;
+            } else if matches!(c, b'\'' | b'"') {
+                quote = Some(c);
+            } else if bytes[i..].starts_with(b"var(")
+                && (i == 0
+                    || !matches!(bytes[i-1],b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_'))
+            {
+                start = Some(i);
+                break;
+            }
+            i += 1;
+        }
+        let Some(start) = start else { break };
         let mut depth = 1usize;
-        let mut end_rel = None;
-        for (i, ch) in rest.char_indices() {
-            if ch == '(' {
+        let mut comma = None;
+        i = start + 4;
+        quote = None;
+        comment = false;
+        while i < bytes.len() {
+            let c = bytes[i];
+            if comment {
+                if c == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                    comment = false;
+                    i += 1;
+                }
+            } else if c == b'\\' {
+                i += 1;
+            } else if let Some(q) = quote {
+                if c == q {
+                    quote = None;
+                }
+            } else if c == b'/' && bytes.get(i + 1) == Some(&b'*') {
+                comment = true;
+                i += 1;
+            } else if matches!(c, b'\'' | b'"') {
+                quote = Some(c);
+            } else if c == b'(' {
                 depth += 1;
-            } else if ch == ')' {
+            } else if c == b')' {
                 depth -= 1;
                 if depth == 0 {
-                    end_rel = Some(i);
                     break;
                 }
+            } else if c == b',' && depth == 1 && comma.is_none() {
+                comma = Some(i);
             }
+            i += 1;
         }
-        let Some(end_idx) = end_rel else {
+        let end = i.min(bytes.len());
+        let name = strip_css_comments(&current[start + 4..comma.unwrap_or(end)]);
+        let fallback = comma.map(|c| current[c + 1..end].trim());
+        let Some(replacement) = lookup(name.trim()).or(fallback) else {
             break;
         };
-        let inner = &rest[..end_idx];
-        let (var_name, fallback) = match inner.split_once(',') {
-            Some((n, fb)) => (n.trim(), Some(fb.trim())),
-            None => (inner.trim(), None),
-        };
-        let replacement = lookup(var_name).or(fallback).unwrap_or("");
-        current = format!(
-            "{}{}{}",
-            &current[..start],
-            replacement,
-            &rest[end_idx + 1..]
-        );
+        // Component values close at EOF, even though CSSOM preserves their source spelling.
+        let suffix = if depth == 0 { &current[end + 1..] } else { "" };
+        current = format!("{}{}{}", &current[..start], replacement, suffix);
     }
     current
 }
@@ -1774,20 +1872,17 @@ fn apply_cascaded_declaration(
     viewport: (f32, f32),
 ) {
     if prop == "font" {
-        let value = resolve_css_variables_with_custom(value, style.properties.custom());
-        let Some(mut values) = crate::font_components(&value) else {
-            return;
-        };
-        if values.is_empty() {
-            if !matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "caption" | "icon" | "menu" | "message-box" | "small-caption" | "status-bar"
-            ) {
-                return;
+        let resolved = resolve_css_variables_with_custom(value, style.properties.custom());
+        let values = match crate::font_components(&resolved) {
+            Some(values) if !values.is_empty() => values,
+            Some(_) if crate::system_font(&resolved).is_some() => {
+                crate::font_components("16px Arial").unwrap()
             }
-            // System fonts use the browser's existing default face.
-            values = crate::font_components("16px Arial").unwrap();
-        }
+            _ if crate::font_components(value).is_some_and(|v| v.is_empty()) => {
+                vec![std::borrow::Cow::Borrowed("unset"); crate::FONT_LONGHANDS.len()]
+            }
+            _ => return,
+        };
         for (i, (name, value)) in crate::FONT_LONGHANDS.into_iter().zip(values).enumerate() {
             // Ordinary font shorthands reset these longhands to their initial
             // values. Avoid reapplying defaults absent from the inherited style.
@@ -1809,19 +1904,24 @@ fn apply_cascaded_declaration(
             );
         }
     } else if prop == "font-variant" {
-        let value = resolve_css_variables_with_custom(value, style.properties.custom());
-        if let Some(values) = crate::font_variant_components(&value) {
-            for (name, value) in crate::FONT_VARIANT_LONGHANDS.into_iter().zip(values) {
-                apply_cascaded_declaration(
-                    style,
-                    parent,
-                    name,
-                    &value,
-                    important,
-                    important_props,
-                    viewport,
-                );
+        let resolved = resolve_css_variables_with_custom(value, style.properties.custom());
+        let values = match crate::font_variant_components(&resolved) {
+            Some(values) if !values.is_empty() => values,
+            _ if crate::font_variant_components(value).is_some_and(|v| v.is_empty()) => {
+                vec!["unset".to_owned(); crate::FONT_VARIANT_LONGHANDS.len()]
             }
+            _ => return,
+        };
+        for (name, value) in crate::FONT_VARIANT_LONGHANDS.into_iter().zip(values) {
+            apply_cascaded_declaration(
+                style,
+                parent,
+                name,
+                &value,
+                important,
+                important_props,
+                viewport,
+            );
         }
     } else if important || !important_props.contains(prop) {
         if important {

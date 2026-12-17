@@ -34,6 +34,22 @@ pub const FONT_LONGHANDS: [&str; 19] = [
     "font-family",
 ];
 
+pub fn system_font(source: &str) -> Option<&'static str> {
+    let parts = tokens(source)?;
+    let [Token::Word(word, true)] = parts.as_slice() else {
+        return None;
+    };
+    match word.to_ascii_lowercase().as_str() {
+        "caption" => Some("caption"),
+        "icon" => Some("icon"),
+        "menu" => Some("menu"),
+        "message-box" => Some("message-box"),
+        "small-caption" => Some("small-caption"),
+        "status-bar" => Some("status-bar"),
+        _ => None,
+    }
+}
+
 /// An empty list represents a system font or a value awaiting variable substitution.
 pub fn font_components(source: &str) -> Option<Vec<Cow<'static, str>>> {
     let parts = tokens(source)?;
@@ -463,7 +479,7 @@ fn tokens(source: &str) -> Option<Vec<Token>> {
                         ident = false;
                         value.push(next);
                         let mut depth = 1;
-                        if !source.contains("/*") {
+                        if !source.contains("/*") && !source.contains(['\'', '"', '\\']) {
                             for c in chars.by_ref() {
                                 if c == '(' {
                                     depth += 1;
@@ -480,7 +496,31 @@ fn tokens(source: &str) -> Option<Vec<Token>> {
                                 }
                             }
                         } else {
+                            let mut quote = None;
+                            let mut escaped = false;
                             while let Some(c) = chars.next() {
+                                if escaped {
+                                    value.push(c);
+                                    escaped = false;
+                                    continue;
+                                }
+                                if c == '\\' {
+                                    value.push(c);
+                                    escaped = true;
+                                    continue;
+                                }
+                                if let Some(q) = quote {
+                                    value.push(c);
+                                    if c == q {
+                                        quote = None;
+                                    }
+                                    continue;
+                                }
+                                if matches!(c, '\'' | '"') {
+                                    value.push(c);
+                                    quote = Some(c);
+                                    continue;
+                                }
                                 if c == '/' && chars.peek() == Some(&'*') {
                                     value.push(c);
                                     value.push(chars.next()?);
@@ -507,6 +547,9 @@ fn tokens(source: &str) -> Option<Vec<Token>> {
                                 if depth == 0 {
                                     break;
                                 }
+                            }
+                            if let Some(q) = quote {
+                                value.push(q);
                             }
                         }
                         for _ in 0..depth {
