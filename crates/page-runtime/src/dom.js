@@ -1778,6 +1778,29 @@
     }
     Object.defineProperty(PageTextMetrics.prototype,Symbol.toStringTag,{value:'TextMetrics',configurable:true});
     const canvasPaints = new WeakSet();
+    const offscreenHosts = new WeakMap(), canvasPlaceholders = new WeakMap();
+    host.canvasImageSize = canvas => canvasPlaceholders.get(canvas);
+    host.offscreenHost = (canvas, info) => offscreenHosts.set(canvas, info);
+    host.canvasChanged = canvas => offscreenHosts.get(canvas)?.present?.();
+    host.canvasPlaceholder = canvas => {
+        canvasPlaceholders.set(canvas,[canvas.width,canvas.height]);
+        host.publishCanvas(canvas[ID],canvas.width,canvas.height,null);
+    };
+    host.publishOffscreen = (canvas,source) => {
+        const pixels=source._pixels, width=source.width, height=source.height;
+        let bytes=pixels && host.imagePixels(source,'srgb');
+        const bw=source._pixelWidth??width,bh=source._pixelHeight??height;
+        if(bytes && (bw!==width || bh!==height)) {
+            const resized=new Uint8Array(width*height*4);
+            if(!host.bitmapPixels(new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength),resized,
+                [bw,bh,width,height],[0,0,bw,bh],false,true)) throw new DOMException('Invalid canvas bitmap','InvalidStateError');
+            bytes=resized;
+        }
+        canvas._pixels=bytes?new Uint8ClampedArray(bytes):null;
+        canvas._pixelColorSpace='srgb';
+        canvasPlaceholders.set(canvas,[width,height]);
+        host.publishCanvas(canvas[ID],width,height,bytes?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):null);
+    };
     const canvasBlack = ['#000000',0xff000000,0xff000000];
     const canvasTextAligns = {__proto__:null,start:true,end:true,left:true,right:true,center:true};
     const canvasTextBaselines = {__proto__:null,top:true,hanging:true,middle:true,alphabetic:true,ideographic:true,bottom:true};
@@ -1795,6 +1818,7 @@
         }
         static {
             resetCanvas = (canvas,context=canvas._ctx2d) => {
+                if(canvasPlaceholders.has(canvas)) return;
                 if (context) {
                     const state=context.#state;
                     state.fill=state.stroke=canvasBlack;state.alpha=1;
@@ -1803,17 +1827,21 @@
                     context._pathShapes=undefined;
                 }
                 canvas._pixels=null;
+                if(canvas._pixelWidth!==undefined) {
+                    delete canvas._pixelWidth;delete canvas._pixelHeight;
+                }
                 canvas._pixelsDirty=true;
                 canvas.removeAttribute('data-canvas-ops');
+                offscreenHosts.get(canvas)?.present?.();
             };
         }
-        get canvas() { return this.#canvas; }
+        get canvas() { return this.#state.owner ?? this.#canvas; }
         #parseStyle(value,previous) {
             if (canvasPaints.has(value)) return [value,canvasBlack[1],canvasBlack[2]];
             if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
                 value = `rgb(${value.r*100}% ${value.g*100}% ${value.b*100}% / ${value.a ?? 1})`;
             else if(typeof value!=='string') value = `${value}`;
-            if (value.toLowerCase() === 'currentcolor') value = getComputedStyle(this.canvas).color || 'black';
+            if (value.toLowerCase() === 'currentcolor') value = this.#state.owner ? 'black' : getComputedStyle(this.#canvas).color || 'black';
             if (value === previous[0]) return previous;
             return host.canvasStyle(value,this.#space==='display-p3') ?? previous;
         }
@@ -1850,7 +1878,7 @@
             this.font=saved[end-4];s.textAlign=saved[end-3];s.textBaseline=saved[end-2];s.direction=saved[end-1];
             saved.length=end-7;
         }
-        reset() { resetCanvas(this.canvas,this); }
+        reset() { resetCanvas(this.#canvas,this); }
         createImageData(w,h,settings) {
             const space = this.#space;
             if (arguments.length === 1 && host.imageDataView(w)) {
@@ -3679,6 +3707,7 @@
             this.setAttribute('height', String(nextH));
         }
         getContext(contextType, attrs) {
+            if(canvasPlaceholders.has(this)) throw new DOMException('Canvas control was transferred','InvalidStateError');
             const ctxTypeLower = String(contextType).toLowerCase();
             if (ctxTypeLower === 'bitmaprenderer') {
                 if (!this._ctxBitmap) {
@@ -3700,12 +3729,14 @@
             }
             if (this._ctx2d) return this._ctx2d;
             const canvas = this;
+            const offscreen = offscreenHosts.get(canvas);
             const space = attrs?.colorSpace ?? 'srgb';
             if (space !== 'srgb' && space !== 'display-p3') throw new TypeError('Invalid canvas color space');
             canvas._pixelColorSpace = space;
-            const state = {fill:canvasBlack,stroke:canvasBlack,alpha:1,textAlign:'start',textBaseline:'alphabetic',direction:'inherit'};
+            const state = {fill:canvasBlack,stroke:canvasBlack,alpha:1,textAlign:'start',textBaseline:'alphabetic',direction:'inherit',owner:offscreen?.owner};
             const opaqueFrames = new WeakSet();
             const ensurePixels = (w = canvas.width, h = canvas.height) => {
+                offscreen?.present?.();
                 if (!canvas._pixels || canvas._pixels.length !== w * h * 4) {
                     canvas._pixels = new Uint8ClampedArray(w * h * 4);
                 }
@@ -3755,7 +3786,7 @@
                     x=Number(x); y=Number(y); if(typeof text!=='string') text=String(text);
                     if (!text || !Number.isFinite(x) || !Number.isFinite(y) || (maxWidth!==undefined && !(Number(maxWidth)>0))) return;
                     let font=this.font;if(typeof font!=='string') font=String(font);
-                    const rtl=state.direction==='inherit'?host.canvasRtl(canvas[ID]):state.direction==='rtl';
+                    const rtl=state.direction==='inherit'?(offscreen?offscreen.rtl:host.canvasRtl(canvas[ID])):state.direction==='rtl';
                     let run=cachedRun;
                     if(cachedText!==text || cachedFont!==font || cachedRtl!==rtl || !run.glyphs) {
                         run=host.canvasText(text,font,true,rtl);
@@ -3782,7 +3813,7 @@
                 measureText(text) {
                     if(typeof text!=='string') text=String(text);
                     let font=this.font;if(typeof font!=='string') font=String(font);
-                    const rtl=state.direction==='inherit'?host.canvasRtl(canvas[ID]):state.direction==='rtl';
+                    const rtl=state.direction==='inherit'?(offscreen?offscreen.rtl:host.canvasRtl(canvas[ID])):state.direction==='rtl';
                     let run=cachedRun;
                     if(cachedText!==text || cachedFont!==font || cachedRtl!==rtl) {
                         run=host.canvasText(text,font,false,rtl);
@@ -3872,8 +3903,9 @@
                     let srcUrl = '';
                     const pixels = host.imagePixels(imgSource,space);
                     if (pixels) {
-                        srcW = imgSource.width;
-                        srcH = imgSource.height;
+                        const size=canvasPlaceholders.get(imgSource);
+                        srcW = size?.[0] ?? imgSource.width;
+                        srcH = size?.[1] ?? imgSource.height;
                     }
                     if (srcW && srcH) {
                         srcPixels = pixels;
@@ -3986,14 +4018,16 @@
         toBlob(callback, type = 'image/png', quality) {
             if(typeof callback!=='function') throw new TypeError('Expected a blob callback');
             const mime=(type+'').toLowerCase()==='image/jpeg'?'image/jpeg':'image/png';
-            const bytes=host.encodeCanvas(this.width,this.height,host.imagePixels(this),mime==='image/jpeg',
+            const size=canvasPlaceholders.get(this);
+            const bytes=host.encodeCanvas(size?.[0]??this.width,size?.[1]??this.height,host.imagePixels(this),mime==='image/jpeg',
                 typeof quality==='number'?quality:undefined);
             const blob=bytes ? new globalThis.Blob([bytes],{type:mime}) : null;
             setTimeout(()=>callback(blob),0);
         }
         toDataURL(type = 'image/png', quality) {
             const mime=(type+'').toLowerCase()==='image/jpeg'?'image/jpeg':'image/png';
-            const bytes=host.encodeCanvas(this.width,this.height,host.imagePixels(this),mime==='image/jpeg',
+            const size=canvasPlaceholders.get(this);
+            const bytes=host.encodeCanvas(size?.[0]??this.width,size?.[1]??this.height,host.imagePixels(this),mime==='image/jpeg',
                 typeof quality==='number'?quality:undefined);
             return bytes ? `data:${mime};base64,${host.encodeBase64(bytes)}` : 'data:,';
         }
@@ -5255,9 +5289,25 @@
     class HTMLFormElement extends HTMLElement {}
     class HTMLCanvasElement extends HTMLElement {
         get width() { return host.canvasSize(this[ID])[0]; }
-        set width(value) { this.setAttribute('width',String(value >>> 0)); }
+        set width(value) {
+            value=value>>>0;
+            if(canvasPlaceholders.has(this)) throw new DOMException('Canvas control was transferred','InvalidStateError');
+            this.setAttribute('width',String(value));
+        }
         get height() { return host.canvasSize(this[ID])[1]; }
-        set height(value) { this.setAttribute('height',String(value >>> 0)); }
+        set height(value) {
+            value=value>>>0;
+            if(canvasPlaceholders.has(this)) throw new DOMException('Canvas control was transferred','InvalidStateError');
+            this.setAttribute('height',String(value));
+        }
+        transferControlToOffscreen() {
+            if(!(this instanceof HTMLCanvasElement)) throw new TypeError('Expected a canvas');
+            if(canvasPlaceholders.has(this) || this._ctx2d || this._ctxWebgl || this._ctxBitmap || this._ctxWebGPU)
+                throw new DOMException('Canvas already has a context','InvalidStateError');
+            const canvas=host.transferCanvas(this,host.canvasRtl(this[ID]));
+            host.canvasPlaceholder(this);
+            return canvas;
+        }
     }
     Object.defineProperty(HTMLCanvasElement.prototype,Symbol.toStringTag,{value:'HTMLCanvasElement',configurable:true});
     function frameState(el, parentBaseUrl) {

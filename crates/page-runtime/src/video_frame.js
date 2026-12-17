@@ -210,8 +210,9 @@
             if (init.timestamp === undefined && !video) throw new TypeError('Missing frame timestamp');
             const image = !raw && data.tagName === 'IMG' ? data._ensureDecodedImage(true) : null;
             if (!raw && data.tagName === 'IMG' && !image) throw new DOMException('Undecoded image source','InvalidStateError');
-            let width = Number(raw ? init.codedWidth : video ? data.videoWidth : image?.width ?? data.width);
-            let height = Number(raw ? init.codedHeight : video ? data.videoHeight : image?.height ?? data.height);
+            const canvasSize = !raw && host.canvasImageSize(data);
+            let width = Number(raw ? init.codedWidth : video ? data.videoWidth : image?.width ?? canvasSize?.[0] ?? data.width);
+            let height = Number(raw ? init.codedHeight : video ? data.videoHeight : image?.height ?? canvasSize?.[1] ?? data.height);
             if (!raw && (!width || !height)) throw new DOMException('Empty image source','InvalidStateError');
             if (!Number.isSafeInteger(width) || width <= 0 || !Number.isSafeInteger(height) || height <= 0)
                 throw new TypeError('Invalid frame dimensions');

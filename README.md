@@ -150,6 +150,8 @@ Separate cross-origin child execution remains incomplete. Canvas text uses
 poe-code's bundled fonts, Rustybuzz shaping, and native antialiased glyph painting.
 Canvas text supports left-to-right and right-to-left base directions, start/end
 alignment, and saved direction state in pages and workers.
+Transferred offscreen canvases retain their captured direction across worker
+handoffs and publish bitmap updates to the native page renderer.
 Canvas exports produce standard PNG/JPEG files with asynchronous blob snapshots.
 Document text still uses bitmap glyphs; dynamic stylesheets, CSS imports, webfonts,
 and complete canvas font/style behavior have outstanding limitations.

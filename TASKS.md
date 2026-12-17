@@ -32,9 +32,9 @@ prototype results do not establish support in the deployed browser.
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
-  loading, canvas font units and validation, automatic HTML directionality and
-  transferred-canvas direction inheritance, script segmentation, fallback
-  coverage and font-provided baseline tables. Reconcile inherited canvas
+  loading, canvas font units and validation, automatic HTML directionality,
+  script segmentation, fallback coverage and font-provided baseline tables.
+  Reconcile inherited canvas
   direction with HTML directionality, including `dir=auto`; the current inherited
   direction follows computed CSS, matching Chromium's rendering behavior.
   Verify dynamic font/style changes in both document and worker contexts, and
@@ -45,16 +45,19 @@ prototype results do not establish support in the deployed browser.
   takes 1.63 → 1.78 ms against the pre-readonly reference (`28ca6b60`), with a
   median paired increase of 0.13 ms. Preserve the readonly interface, immutable
   snapshots and gains for repeated/changing text while removing that remainder.
-  Resolving inherited direction adds a native lookup: nine paired release runs
-  against `07acbcb2` measured 2,000 repeated width reads at 1.08 → 1.33 ms
+  Resolving inherited direction in HTML canvases adds a native lookup: nine
+  paired release runs against `07acbcb2` measured 2,000 repeated width reads at 1.08 → 1.33 ms
   (+0.26 ms paired), and seven-metric reads at 1.74 → 1.94 ms (+0.21 ms paired).
   Explicit direction also adds 0.07/0.08 ms paired for those workloads. Remove
   these costs while retaining dynamic style/dir changes and direction-aware
   shaping, alignment, cache invalidation and saved-state behavior.
+  Remove offscreen context creation overhead while retaining ownership and
+  captured direction: nine paired release runs against `20533af5` measured
+  100 offscreen 2D contexts at 2.06 → 2.33 ms (+0.17 ms paired).
   At `07acbcb2`, nine paired release runs measured 1,000 save/change/restore
-  cycles at 0.61 → 0.95 ms against the pre-text-state reference (`2efacea6`, which does not
-  restore text state), and 0.90 → 0.94 ms against `7c4bc405`; median paired
-  increases are 0.34 and 0.055 ms. Retain text-state restoration, enum validation
+  cycles at 0.61 → 0.95 ms against the pre-text-state reference (`2efacea6`,
+  which does not restore text state), and 0.90 → 0.94 ms against `7c4bc405`;
+  median paired increases are 0.34 and 0.055 ms. Retain text-state restoration, enum validation
   and the shared context accessors while reducing this remaining cost.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table

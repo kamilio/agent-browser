@@ -400,6 +400,13 @@ pub fn utf16_code_units(text: &str) -> usize {
     }
 }
 
+#[derive(Debug)]
+pub struct CanvasBitmap {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: Vec<[u8; 4]>,
+}
+
 pub struct DocumentTree {
     pub(crate) script_starts: Vec<(NodeId, (usize, usize))>,
     pub(crate) iterators: Vec<std::rc::Weak<crate::node_iterator::NodeIterator>>,
@@ -417,6 +424,7 @@ pub struct DocumentTree {
     template_documents: BTreeMap<NodeId, NodeId>,
     nodes: BTreeMap<NodeId, DocumentNode>,
     linked_stylesheets: BTreeMap<NodeId, (String, String)>,
+    canvas_placeholders: BTreeMap<NodeId, CanvasBitmap>,
     // Native rendering uses scalar text; the DOM also preserves unpaired UTF-16 units.
     unpaired_data: BTreeMap<NodeId, Vec<u16>>,
     // Retain original DOMStrings only where the scalar attribute value lost a surrogate.
@@ -512,6 +520,7 @@ impl DocumentTree {
             template_documents: BTreeMap::new(),
             nodes,
             linked_stylesheets: BTreeMap::new(),
+            canvas_placeholders: BTreeMap::new(),
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
             iterators: Vec::new(),
@@ -525,6 +534,23 @@ impl DocumentTree {
             closed: false,
             close_callbacks: Vec::new(),
         })
+    }
+
+    pub fn canvas_placeholder(&self, id: NodeId) -> Option<&CanvasBitmap> {
+        self.canvas_placeholders.get(&id)
+    }
+
+    pub fn set_canvas_placeholder(&mut self, id: NodeId, bitmap: CanvasBitmap) -> Result<(), DomError> {
+        self.ensure_open()?;
+        if self.get(id)?.tag_name != "canvas"
+            || (!bitmap.pixels.is_empty()
+                && bitmap.pixels.len() as u64 != u64::from(bitmap.width) * u64::from(bitmap.height))
+        {
+            return Err(DomError::InvalidInput("Invalid canvas bitmap".into()));
+        }
+        self.canvas_placeholders.insert(id, bitmap);
+        self.revision += 1;
+        Ok(())
     }
 
     /// Keep fetched CSS separate from the link's DOM children and attributes.
@@ -675,6 +701,7 @@ impl DocumentTree {
         self.closed = true;
         self.nodes.clear();
         self.linked_stylesheets.clear();
+        self.canvas_placeholders.clear();
         *self.order.get_mut() = Default::default();
         self.unpaired_data.clear();
         self.unpaired_attributes.clear();

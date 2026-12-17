@@ -5084,6 +5084,38 @@ pub fn install_dom_bindings<'js>(
             )?,
         )?;
     }
+    {
+        let st = state.clone();
+        host.set(
+            "publishCanvas",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'js>,
+                      raw_id: u64,
+                      width: u32,
+                      height: u32,
+                      bytes: Option<rquickjs::TypedArray<'js, u8>>| {
+                    let pixels = if let Some(bytes) = bytes {
+                        // No JS runs while the typed array's backing bytes are borrowed.
+                        unsafe { bytes.as_bytes() }
+                            .ok_or_else(|| Exception::throw_type(&ctx, "Detached pixels"))?
+                            .chunks_exact(4)
+                            .map(|p| [p[0], p[1], p[2], p[3]])
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
+                    st.borrow_mut()
+                        .tree
+                        .set_canvas_placeholder(
+                            NodeId(raw_id),
+                            agent_browser_dom::tree::CanvasBitmap { width, height, pixels },
+                        )
+                        .map_err(|e| throw_dom_err(&ctx, e))
+                },
+            )?,
+        )?;
+    }
     host.set(
         "canvasGlyph",
         Function::new(ctx.clone(), crate::canvas_pixels::glyph)?,
@@ -13602,7 +13634,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
                         if (prop === 'self' || prop === 'globalThis') return workerSelf;
                         if (prop in target) return target[prop];
                         const val = globalThis[prop];
-                        return typeof val === 'function' && !val.prototype ? val.bind(globalThis) : val;
+                        return typeof val === 'function' && !val.prototype && prop !== 'eval' ? val.bind(globalThis) : val;
                     },
                     set(target, prop, value) {
                         if (prop === 'onmessage') {
@@ -13758,6 +13790,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             canvasEl.setAttribute('data-canvas-ops', prev ? prev + ';' + opStr : opStr);
         };
         const ensureGlPixels = () => {
+            host.canvasChanged(canvasEl);
             const rawW = Math.max(1, Number(canvasEl.getAttribute('width') || canvasEl.width || 320));
             const rawH = Math.max(1, Number(canvasEl.getAttribute('height') || canvasEl.height || 180));
             const w = rawW * rawH <= 4800 ? rawW : Math.min(64, rawW);
@@ -13765,6 +13798,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             if (!canvasEl._pixels || canvasEl._pixels.length !== w * h * 4) {
                 canvasEl._pixels = new Uint8ClampedArray(w * h * 4);
             }
+            canvasEl._pixelWidth=w;canvasEl._pixelHeight=h;
             return { buf: canvasEl._pixels, w, h, rawW, rawH };
         };
         const textures = new WeakMap(), framebuffers = new WeakMap();
@@ -13797,8 +13831,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             if (dom) {
                 const decoded = source?.tagName === 'IMG' ? source._ensureDecodedImage(true) : null;
                 const image = source.tagName === 'VIDEO' ? source.srcObject?.getVideoTracks?.()[0]?._sourceCanvas : source;
-                rowWidth = decoded?.width ?? image?.width;
-                const sourceHeight = decoded?.height ?? image?.height;
+                const canvasSize = host.canvasImageSize(image);
+                rowWidth = decoded?.width ?? canvasSize?.[0] ?? image?.width;
+                const sourceHeight = decoded?.height ?? canvasSize?.[1] ?? image?.height;
                 pixels = decoded?.pixels ?? host.imagePixels(image) ?? host.imageDataBytes(image,'srgb');
                 if (!rowWidth || !sourceHeight || (!pixels && source.tagName !== 'CANVAS' && !(source instanceof OffscreenCanvas)))
                     return fail(gl.INVALID_OPERATION);
@@ -15065,13 +15100,31 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
     globalThis.OffscreenCanvas = class OffscreenCanvas {
         #el;
         #hasContext = false;
+        #info;
         static {
             isOffscreen = v => #el in v;
+            host.transferCanvas = (placeholder,rtl) => {
+                const canvas=new OffscreenCanvas(placeholder.width,placeholder.height);
+                const info=canvas.#info, source=canvas.#el;
+                let queued=false;
+                info.rtl=rtl;
+                info.present=()=>{
+                    if(queued) return;
+                    queued=true;
+                    queueMessageTask(()=>{
+                        queued=false;
+                        host.publishOffscreen(placeholder,source);
+                    });
+                };
+                return canvas;
+            };
             moveOffscreen = v => {
                 if (!v.#el) throw new DOMException('Detached canvas', 'DataCloneError');
                 if (v.#hasContext) throw new DOMException('Canvas has a context', 'InvalidStateError');
                 const copy = new OffscreenCanvas(0, 0);
                 copy.#el = v.#el;
+                copy.#info = v.#info;
+                copy.#info.owner = copy;
                 v.#el = null;
                 return copy;
             };
@@ -15080,18 +15133,26 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             this.#el = document.createElement('canvas');
             this.#el.width = width;
             this.#el.height = height;
+            this.#info={owner:this,rtl:false};
+            host.offscreenHost(this.#el,this.#info);
         }
         get width() { return this.#el?.width ?? 0; }
         set width(v) { this.#el.width = v; }
         get height() { return this.#el?.height ?? 0; }
         set height(v) { this.#el.height = v; }
         get _pixelColorSpace() { return this.#el._pixelColorSpace; }
+        set _pixelColorSpace(v) { this.#el._pixelColorSpace=v; }
+        get _pixelWidth() { return this.#el._pixelWidth; }
+        get _pixelHeight() { return this.#el._pixelHeight; }
         get _pixels() { return this.#el._pixels; }
-        set _pixels(v) { this.#el._pixels = v; }
+        set _pixels(v) { this.#el._pixels = v;this.#info.present?.(); }
         getContext(type, attrs) {
             if (!this.#el) throw new DOMException('Detached canvas', 'InvalidStateError');
             const context = this.#el.getContext(type, attrs);
-            if (context) this.#hasContext = true;
+            if (context) {
+                this.#hasContext = true;
+                if(type!=='2d') context.canvas=this;
+            }
             return context;
         }
         transferToImageBitmap() {
@@ -15101,6 +15162,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             const bitmap = new PageImageBitmap(canvas.width, canvas.height, canvas._pixels, canvas._pixelColorSpace);
             if (canvas._pixels) canvas._pixels.fill(0);
             canvas._pixelsDirty = true;
+            this.#info.present?.();
             return bitmap;
         }
         convertToBlob(options = {}) {
@@ -15172,7 +15234,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             space=source.colorSpace.primaries==='smpte432' ? 'display-p3' : 'srgb';
             pixels=host.imagePixels(source,space);
         } else if (isBitmap(source) || isOffscreen(source) || source instanceof HTMLCanvasElement) {
-            w=source.width; h=source.height; pixels=source._pixels; space=source._pixelColorSpace ?? 'srgb';
+            const canvasSize=host.canvasImageSize(source);
+            w=canvasSize?.[0]??source.width; h=canvasSize?.[1]??source.height; pixels=source._pixels; space=source._pixelColorSpace ?? 'srgb';
+            bw=source._pixelWidth;bh=source._pixelHeight;
         } else if (host.imageDataView(source)) {
             w=source.width; h=source.height; pixels=host.imageDataBytes(source); space=source.colorSpace;
         } else if (source instanceof Blob || (source instanceof Element && (source.tagName==='IMG' || source.tagName==='VIDEO'))) {

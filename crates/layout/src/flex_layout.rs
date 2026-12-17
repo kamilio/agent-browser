@@ -112,7 +112,7 @@ pub(crate) fn measure_intrinsic_widths(
                     }
                     size.max += gap;
                 }
-                let media_width = intrinsic_element_media_size(node).0;
+                let media_width = intrinsic_element_media_size(tree, node).0;
                 let control_width = direct_or_control_text_len(tree, id) as f32 * 8.0;
                 size.min = size.min.max(media_width).max(s.min_width);
                 size.max = size.max.max(media_width).max(control_width).max(size.min);

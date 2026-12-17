@@ -1039,7 +1039,7 @@ fn layout_node(
                 }
             }
 
-            let (raw_media_w, raw_media_h) = intrinsic_element_media_size(node);
+            let (raw_media_w, raw_media_h) = intrinsic_element_media_size(tree, node);
             let mut intrinsic_media_w = if style.width_pct.is_some()
                 && matches!(style.position, Position::Absolute | Position::Fixed)
             {
@@ -1263,7 +1263,10 @@ pub(crate) fn direct_or_control_text_len(tree: &DocumentTree, node_id: NodeId) -
     0
 }
 
-pub(crate) fn intrinsic_element_media_size(node: &agent_browser_dom::DocumentNode) -> (f32, f32) {
+pub(crate) fn intrinsic_element_media_size(
+    tree: &DocumentTree,
+    node: &agent_browser_dom::DocumentNode,
+) -> (f32, f32) {
     if node.tag_name == "img" {
         let attr_w = node
             .get_attribute("width")
@@ -1288,6 +1291,9 @@ pub(crate) fn intrinsic_element_media_size(node: &agent_browser_dom::DocumentNod
         return (attr_w.unwrap_or(0.0), attr_h.unwrap_or(0.0));
     }
     if node.tag_name == "canvas" {
+        if let Some(bitmap) = tree.canvas_placeholder(node.id) {
+            return (bitmap.width as f32, bitmap.height as f32);
+        }
         let w = node
             .get_attribute("width")
             .and_then(|v| v.trim_end_matches("px").trim().parse::<f32>().ok())

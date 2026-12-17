@@ -586,6 +586,24 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 );
             }
             if node.tag_name == "canvas"
+                && let Some(bitmap) = tree.canvas_placeholder(node.id)
+                && !bitmap.pixels.is_empty()
+            {
+                fb.blit_scaled(
+                    &Framebuffer {
+                        width: bitmap.width,
+                        height: bitmap.height,
+                        pixels: bitmap.pixels.clone(),
+                    },
+                    Rect {
+                        x: 0.0,
+                        y: 0.0,
+                        width: bitmap.width as f32,
+                        height: bitmap.height as f32,
+                    },
+                    rect,
+                );
+            } else if node.tag_name == "canvas"
                 && let Some(ops_raw) = node.get_attribute("data-canvas-ops")
             {
                 let attr_w = node

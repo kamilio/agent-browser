@@ -1387,6 +1387,7 @@ fn compute_single_element_style(
         // Width/height HTML attributes fallback for img/svg/canvas/input
         if style.width.is_none()
             && style.width_pct.is_none()
+            && !(tag == "canvas" && tree.canvas_placeholder(node_id).is_some())
             && let Some(w_attr) = node.get_attribute("width")
             && let Some(px) =
                 parse_px_with_viewport(w_attr, style.font_size, viewport_w, viewport_h)
@@ -1395,6 +1396,7 @@ fn compute_single_element_style(
         }
         if style.height.is_none()
             && style.height_pct.is_none()
+            && !(tag == "canvas" && tree.canvas_placeholder(node_id).is_some())
             && let Some(h_attr) = node.get_attribute("height")
             && let Some(px) =
                 parse_px_with_viewport(h_attr, style.font_size, viewport_w, viewport_h)
