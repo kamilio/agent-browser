@@ -5049,12 +5049,41 @@ pub fn install_dom_bindings<'js>(
         Function::new(
             ctx.clone(),
             rquickjs::function::MutFn::new(
-                move |ctx: Ctx<'js>, text: String, css: String, paint: bool| {
-                    crate::canvas_text::text(ctx, text, css, paint, &mut canvas_font)
+                move |ctx: Ctx<'js>, text: String, css: String, paint: bool, rtl: bool| {
+                    crate::canvas_text::text(ctx, text, css, paint, rtl, &mut canvas_font)
                 },
             ),
         )?,
     )?;
+    {
+        let st = state.clone();
+        let mut previous = None;
+        host.set(
+            "canvasRtl",
+            Function::new(
+                ctx.clone(),
+                rquickjs::function::MutFn::new(move |raw_id: u64| {
+                    let mut dom = st.borrow_mut();
+                    let key = (
+                        dom.tree.revision(),
+                        raw_id,
+                        dom.viewport_width.to_bits(),
+                        dom.viewport_height.to_bits(),
+                    );
+                    if let Some((before, rtl)) = previous
+                        && before == key
+                    {
+                        return rtl;
+                    }
+                    let id = NodeId(raw_id);
+                    let rtl =
+                        dom.tree.is_connected(id) && dom.computed_property(id, "direction") == "rtl";
+                    previous = Some((key, rtl));
+                    rtl
+                }),
+            )?,
+        )?;
+    }
     host.set(
         "canvasGlyph",
         Function::new(ctx.clone(), crate::canvas_pixels::glyph)?,

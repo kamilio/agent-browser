@@ -1036,6 +1036,12 @@ fn compute_single_element_style(
         }
 
         let mut style = default_style_for_tag(&tag, parent_style);
+        if let Some(dir) = node.get_attribute("dir") {
+            let dir = dir.to_ascii_lowercase();
+            if matches!(dir.as_str(), "ltr" | "rtl") {
+                style.properties.insert("direction".to_owned(), dir);
+            }
+        }
 
         let is_hidden_wiki_menu = node.get_attribute("id").is_some_and(|id| {
             matches!(
@@ -1675,6 +1681,17 @@ fn apply_declaration_with_viewport(
     }
     let resolved = resolve_css_variables_with_custom(raw_val, style.properties.custom());
     let val = resolved.trim();
+    if prop == "direction" {
+        let direction = match val.to_ascii_lowercase().as_str() {
+            "ltr" | "initial" => "ltr".to_owned(),
+            "rtl" => "rtl".to_owned(),
+            "inherit" | "unset" => parent_style
+                .map_or_else(|| "ltr".to_owned(), |p| p.get_property_value("direction")),
+            _ => return,
+        };
+        style.properties.insert(prop.to_owned(), direction);
+        return;
+    }
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {
         "display" => {

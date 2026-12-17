@@ -148,6 +148,8 @@ Ordinary HTTPS redirects and reloads work without a prior click. Cross-origin
 iframes expose restricted window objects while protecting their documents.
 Separate cross-origin child execution remains incomplete. Canvas text uses
 poe-code's bundled fonts, Rustybuzz shaping, and native antialiased glyph painting.
+Canvas text supports left-to-right and right-to-left base directions, start/end
+alignment, and saved direction state in pages and workers.
 Canvas exports produce standard PNG/JPEG files with asynchronous blob snapshots.
 Document text still uses bitmap glyphs; dynamic stylesheets, CSS imports, webfonts,
 and complete canvas font/style behavior have outstanding limitations.

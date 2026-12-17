@@ -1798,7 +1798,7 @@
                 if (context) {
                     const state=context.#state;
                     state.fill=state.stroke=canvasBlack;state.alpha=1;
-                    state.textAlign='start';state.textBaseline='alphabetic';
+                    state.textAlign='start';state.textBaseline='alphabetic';state.direction='inherit';
                     context.font='10px sans-serif';context.#saved.length=0;
                     context._pathShapes=undefined;
                 }
@@ -1833,17 +1833,22 @@
             value=`${value}`;
             if (canvasTextBaselines[value]) this.#state.textBaseline=value;
         }
+        get direction() { return this.#state.direction; }
+        set direction(value) {
+            value=`${value}`;
+            if(value==='inherit' || value==='ltr' || value==='rtl') this.#state.direction=value;
+        }
         save() {
             const s=this.#state;
-            this.#saved.push(s.fill,s.stroke,s.alpha,this.font,s.textAlign,s.textBaseline);
+            this.#saved.push(s.fill,s.stroke,s.alpha,this.font,s.textAlign,s.textBaseline,s.direction);
         }
         restore() {
             const saved=this.#saved, end=saved.length;
             if (!end) return;
             const s=this.#state;
-            s.fill=saved[end-6];s.stroke=saved[end-5];s.alpha=saved[end-4];
-            this.font=saved[end-3];s.textAlign=saved[end-2];s.textBaseline=saved[end-1];
-            saved.length=end-6;
+            s.fill=saved[end-7];s.stroke=saved[end-6];s.alpha=saved[end-5];
+            this.font=saved[end-4];s.textAlign=saved[end-3];s.textBaseline=saved[end-2];s.direction=saved[end-1];
+            saved.length=end-7;
         }
         reset() { resetCanvas(this.canvas,this); }
         createImageData(w,h,settings) {
@@ -3698,7 +3703,7 @@
             const space = attrs?.colorSpace ?? 'srgb';
             if (space !== 'srgb' && space !== 'display-p3') throw new TypeError('Invalid canvas color space');
             canvas._pixelColorSpace = space;
-            const state = {fill:canvasBlack,stroke:canvasBlack,alpha:1,textAlign:'start',textBaseline:'alphabetic'};
+            const state = {fill:canvasBlack,stroke:canvasBlack,alpha:1,textAlign:'start',textBaseline:'alphabetic',direction:'inherit'};
             const opaqueFrames = new WeakSet();
             const ensurePixels = (w = canvas.width, h = canvas.height) => {
                 if (!canvas._pixels || canvas._pixels.length !== w * h * 4) {
@@ -3739,7 +3744,7 @@
                     }
                 }
             };
-            let cachedText,cachedFont,cachedRun;
+            let cachedText,cachedFont,cachedRtl,cachedRun;
             let metricsAlign,metricsBaseline,metricsValues,metricsByOrigin;
             this._ctx2d = Object.assign(new PageContext2D(host,space,state,canvas),{
                 font: '10px sans-serif',
@@ -3750,16 +3755,17 @@
                     x=Number(x); y=Number(y); if(typeof text!=='string') text=String(text);
                     if (!text || !Number.isFinite(x) || !Number.isFinite(y) || (maxWidth!==undefined && !(Number(maxWidth)>0))) return;
                     let font=this.font;if(typeof font!=='string') font=String(font);
+                    const rtl=state.direction==='inherit'?host.canvasRtl(canvas[ID]):state.direction==='rtl';
                     let run=cachedRun;
-                    if(cachedText!==text || cachedFont!==font || !run.glyphs) {
-                        run=host.canvasText(text,font,true);
-                        cachedText=text;cachedFont=font;cachedRun=run;metricsAlign=metricsByOrigin=undefined;
+                    if(cachedText!==text || cachedFont!==font || cachedRtl!==rtl || !run.glyphs) {
+                        run=host.canvasText(text,font,true,rtl);
+                        cachedText=text;cachedFont=font;cachedRtl=rtl;cachedRun=run;metricsAlign=metricsByOrigin=undefined;
                     }
                     const scale=maxWidth===undefined || run.width===0 ? 1 : Math.min(1,Number(maxWidth)/run.width);
                     const width=run.width*scale;
                     const {textAlign,textBaseline}=state;
                     if(textAlign==='center') x-=width/2;
-                    else if(textAlign==='right' || textAlign==='end') x-=width;
+                    else if(textAlign==='right' || textAlign===(rtl?'start':'end')) x-=width;
                     if(textBaseline==='top') y+=run.emAscent;
                     else if(textBaseline==='hanging') y+=run.ascent*0.8;
                     else if(textBaseline==='middle') y+=(run.emAscent-run.emDescent)/2;
@@ -3776,10 +3782,11 @@
                 measureText(text) {
                     if(typeof text!=='string') text=String(text);
                     let font=this.font;if(typeof font!=='string') font=String(font);
+                    const rtl=state.direction==='inherit'?host.canvasRtl(canvas[ID]):state.direction==='rtl';
                     let run=cachedRun;
-                    if(cachedText!==text || cachedFont!==font) {
-                        run=host.canvasText(text,font,false);
-                        cachedText=text;cachedFont=font;cachedRun=run;metricsAlign=metricsByOrigin=undefined;
+                    if(cachedText!==text || cachedFont!==font || cachedRtl!==rtl) {
+                        run=host.canvasText(text,font,false,rtl);
+                        cachedText=text;cachedFont=font;cachedRtl=rtl;cachedRun=run;metricsAlign=metricsByOrigin=undefined;
                     }
                     const {textAlign,textBaseline}=state;
                     if(metricsAlign!==textAlign || metricsBaseline!==textBaseline) {
@@ -3791,7 +3798,7 @@
                             values=metricsByOrigin[textAlign]?.[textBaseline];
                         }
                         if(!values) {
-                            const x=textAlign==='center' ? run.width/2 : textAlign==='right' || textAlign==='end' ? run.width : 0;
+                            const x=textAlign==='center' ? run.width/2 : textAlign==='right' || textAlign===(rtl?'start':'end') ? run.width : 0;
                             const y=textBaseline==='top' ? run.emAscent : textBaseline==='hanging' ? run.ascent*0.8 :
                                 textBaseline==='middle' ? (run.emAscent-run.emDescent)/2 :
                                 textBaseline==='bottom' ? -run.emDescent : textBaseline==='ideographic' ? -run.descent : 0;

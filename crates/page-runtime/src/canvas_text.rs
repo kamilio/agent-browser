@@ -42,6 +42,7 @@ pub(crate) fn text<'js>(
     text: String,
     css: String,
     paint: bool,
+    rtl: bool,
     selection: &mut Option<(String, usize, f64)>,
 ) -> Result<Object<'js>> {
     static FONTS: OnceLock<[CanvasFont; 15]> = OnceLock::new();
@@ -95,7 +96,14 @@ pub(crate) fn text<'js>(
             }
         })
         .collect();
-    let bidi = unicode_bidi::BidiInfo::new(&text, Some(unicode_bidi::Level::ltr()));
+    let bidi = unicode_bidi::BidiInfo::new(
+        &text,
+        Some(if rtl {
+            unicode_bidi::Level::rtl()
+        } else {
+            unicode_bidi::Level::ltr()
+        }),
+    );
     for paragraph in &bidi.paragraphs {
         let (_, runs) = bidi.visual_runs(paragraph, paragraph.range.clone());
         for range in runs {
