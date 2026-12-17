@@ -1370,6 +1370,46 @@ fn js_utf16<'js>(ctx: Ctx<'js>, units: &[u16]) -> JsResult<rquickjs::Value<'js>>
     }
 }
 
+fn css_property_name<'js>(
+    ctx: Ctx<'js>,
+    name: rquickjs::String<'js>,
+) -> JsResult<rquickjs::Value<'js>> {
+    let buffer = name.clone().to_cstring()?;
+    // This borrowed QuickJS buffer may contain WTF-8. Lowercase names and
+    // custom properties keep the original JS string, including its code units.
+    let bytes = unsafe { std::slice::from_raw_parts(buffer.as_ptr().cast::<u8>(), buffer.len()) };
+    if bytes.starts_with(b"--") {
+        return Ok(name.into_value());
+    }
+    let uppercase = bytes.iter().filter(|b| b.is_ascii_uppercase()).count();
+    if uppercase == 0 {
+        return Ok(name.into_value());
+    }
+    if bytes.is_ascii() {
+        let mut out = Vec::with_capacity(bytes.len() + uppercase);
+        for &byte in bytes {
+            if byte.is_ascii_uppercase() {
+                out.push(b'-');
+            }
+            out.push(byte.to_ascii_lowercase());
+        }
+        return Ok(
+            rquickjs::String::from_str(ctx, std::str::from_utf8(&out).unwrap())?.into_value(),
+        );
+    }
+    let units = string_units(&ctx, &name)?;
+    let mut out = Vec::with_capacity(units.len() + uppercase);
+    for unit in units {
+        if (u16::from(b'A')..=u16::from(b'Z')).contains(&unit) {
+            out.push(u16::from(b'-'));
+            out.push(unit + u16::from(b'a' - b'A'));
+        } else {
+            out.push(unit);
+        }
+    }
+    js_utf16(ctx, &out)
+}
+
 fn js_attribute<'js>(
     ctx: &Ctx<'js>,
     tree: &DocumentTree,
@@ -5182,6 +5222,7 @@ pub fn install_dom_bindings<'js>(
             dom.tree.set_inline_style_declarations(NodeId(id), declarations).map_err(|e| throw_dom_err(&ctx, e))
         })?)?;
     }
+    host.set("cssPropertyName", Function::new(ctx.clone(), css_property_name)?)?;
     host.set("fontLonghands", agent_browser_layout::FONT_LONGHANDS.to_vec())?;
     host.set("fontComponents", Function::new(ctx.clone(), |ctx: Ctx<'js>, source: String, defaults: Object<'js>| -> JsResult<_> {
         let Some(parts) = agent_browser_layout::font_components(&source) else { return Ok(None) };
@@ -15515,3 +15556,35 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
 })();
 "#
 );
+
+#[cfg(test)]
+mod css_property_name_tests {
+    use super::*;
+
+    #[test]
+    fn property_names_preserve_non_ascii_and_unpaired_code_units() {
+        let runtime = rquickjs::Runtime::new().unwrap();
+        let context = rquickjs::Context::full(&runtime).unwrap();
+        context.with(|ctx| {
+            for (input, expected) in [
+                (r#""font""#, r#""font""#),
+                (r#""borderTopWidth""#, r#""border-top-width""#),
+                (r#""--MixedCase""#, r#""--MixedCase""#),
+                (r#""\u00c4Size""#, r#""\u00c4-size""#),
+                (r#""\ud800Size""#, r#""\ud800-size""#),
+                (r#""font\udfff""#, r#""font\udfff""#),
+                (r#""--\udfffSize""#, r#""--\udfffSize""#),
+                (r#""\ud83d\ude00Size""#, r#""\ud83d\ude00-size""#),
+                (r#""font\u0000Size""#, r#""font\u0000-size""#),
+            ] {
+                let input: rquickjs::String = ctx.eval(input).unwrap();
+                let expected: rquickjs::String = ctx.eval(expected).unwrap();
+                let actual = css_property_name(ctx.clone(), input).unwrap();
+                assert_eq!(
+                    string_units(&ctx, actual.as_string().unwrap()).unwrap(),
+                    string_units(&ctx, &expected).unwrap(),
+                );
+            }
+        });
+    }
+}

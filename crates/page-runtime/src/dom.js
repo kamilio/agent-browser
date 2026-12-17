@@ -1686,10 +1686,7 @@
         return true;
     }
     function createStyleDeclaration(element) {
-        const toKebab = prop => {
-            const key=String(prop);
-            return key.startsWith('--')?key:key.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
-        };
+        const toKebab = prop => host.cssPropertyName(String(prop));
         let cachedText,cachedMap;
         const parseMap = raw => {
             const fromAttribute=raw===undefined;
