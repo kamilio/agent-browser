@@ -230,8 +230,9 @@ export function readVideoEncoderStats(message, now = Date.now()) {
 	for (const field of ["timestamp", "roundTripTime", "jitter", "frameWidthInput", "frameHeightInput",
 		"frameWidthSent", "frameHeightSent", "frameRateInput", "framesPerSecond", "bytesSent",
 		"packetsSent", "totalPacketSendDelay", "totalEncodeTime", "framesEncoded"]) {
+		// SDK timestamps can be signed 32-bit milliseconds; counters remain nonnegative.
 		const value = message[field];
-		if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return undefined;
+		if (typeof value !== "number" || !Number.isFinite(value) || (field !== "timestamp" && value < 0)) return undefined;
 		result[field] = value;
 	}
 	return result;

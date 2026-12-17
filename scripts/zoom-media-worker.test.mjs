@@ -250,6 +250,11 @@ test("video encoder counters distinguish input and output without retaining part
 		totalEncodeTime: 3, framesEncoded: 27 };
 	const envelope = { status: 202, kind: "video", type: "outbound-rtp", nodeId: 123 };
 	assert.deepEqual(readVideoEncoderStats({ ...data, ...envelope }, 99), { at: 99, ...data });
+	for (const timestamp of [-2147483648, -2044637759, -1, 0, 2147483647])
+		assert.deepEqual(readVideoEncoderStats({ ...data, ...envelope, timestamp }, 99), { at: 99, ...data, timestamp });
+	for (const timestamp of [NaN, Infinity, -Infinity, "1000", null])
+		assert.equal(readVideoEncoderStats({ ...data, ...envelope, timestamp }), undefined);
+	assert.equal(readVideoEncoderStats({ ...data, ...envelope, framesEncoded: -1 }), undefined);
 	assert.equal(readVideoEncoderStats({ ...data, ...envelope, kind: "audio" }), undefined);
 	assert.equal(readVideoEncoderStats({ ...data, ...envelope, totalEncodeTime: Infinity }), undefined);
 });
