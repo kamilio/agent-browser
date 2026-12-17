@@ -194,6 +194,7 @@ pub struct ComputedStyle {
     pub padding: EdgeSizes,
     pub border: EdgeSizes,
     pub font_size: f32,
+    pub root_font_size: f32,
     pub color: String,
     pub background_color: String,
     pub opacity: f32,
@@ -227,6 +228,7 @@ impl Default for ComputedStyle {
             padding: EdgeSizes::default(),
             border: EdgeSizes::default(),
             font_size: 16.0,
+            root_font_size: 16.0,
             color: "rgb(0, 0, 0)".to_owned(),
             background_color: "rgba(0, 0, 0, 0)".to_owned(),
             opacity: 1.0,
@@ -1766,6 +1768,9 @@ fn compute_single_element_style(
                 style.opacity = 1.0;
             }
         }
+        if node.parent == Some(tree.root()) {
+            style.root_font_size = style.font_size;
+        }
         // Border geometry and computed readback use the same final widths. A
         // width declaration does not make the initial `none` style visible.
         if style.properties.has_border() {
@@ -1808,7 +1813,13 @@ fn compute_single_element_style(
                             .strip_suffix("px")
                             .and_then(|number| number.parse::<f32>().ok())
                             .or_else(|| {
-                                computed_border_width(raw, style.font_size, viewport_w, viewport_h)
+                                computed_border_width(
+                                    raw,
+                                    style.font_size,
+                                    style.root_font_size,
+                                    viewport_w,
+                                    viewport_h,
+                                )
                             })
                             .unwrap_or(3.);
                         px = if resolved > 0. {
@@ -1923,8 +1934,14 @@ fn compute_single_element_style(
         }
         for prop in ["border-spacing", "text-indent"] {
             if let Some(raw) = style.properties.get(prop)
-                && let Some(value) =
-                    computed_spacing(prop, raw, style.font_size, viewport_w, viewport_h)
+                && let Some(value) = computed_spacing(
+                    prop,
+                    raw,
+                    style.font_size,
+                    style.root_font_size,
+                    viewport_w,
+                    viewport_h,
+                )
             {
                 style.properties.insert(prop.to_owned(), value);
             }
@@ -2008,6 +2025,7 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
     if let Some(parent) = parent_style {
         style.visibility = parent.visibility;
         style.font_size = parent.font_size;
+        style.root_font_size = parent.root_font_size;
         style.color = parent.color.clone();
         style.properties = StyleProperties::inherit(&parent.properties);
     }
@@ -2270,8 +2288,14 @@ fn apply_cascaded_declaration(
         {
             let valid = if prop.ends_with("-width") {
                 crate::normalize_border_width(value).is_some()
-                    || computed_border_width(value, style.font_size, viewport.0, viewport.1)
-                        .is_some()
+                    || computed_border_width(
+                        value,
+                        style.font_size,
+                        style.root_font_size,
+                        viewport.0,
+                        viewport.1,
+                    )
+                    .is_some()
             } else {
                 crate::normalize_border_style(value).is_some()
             };
@@ -2352,7 +2376,16 @@ fn apply_declaration_with_viewport(
             parent_style.map_or_else(|| "0px".to_owned(), |p| p.get_property_value(prop))
         } else if val.eq_ignore_ascii_case("initial") {
             "0px".to_owned()
-        } else if computed_spacing(prop, val, style.font_size, viewport_w, viewport_h).is_some() {
+        } else if computed_spacing(
+            prop,
+            val,
+            style.font_size,
+            style.root_font_size,
+            viewport_w,
+            viewport_h,
+        )
+        .is_some()
+        {
             // Resolve relative units only after the element's font-size is final.
             val.to_owned()
         } else if raw_val.trim() != val {
@@ -2422,7 +2455,14 @@ fn apply_declaration_with_viewport(
         ) {
             initial.to_owned()
         } else if is_width
-            && computed_border_width(val, style.font_size, viewport_w, viewport_h).is_some()
+            && computed_border_width(
+                val,
+                style.font_size,
+                style.root_font_size,
+                viewport_w,
+                viewport_h,
+            )
+            .is_some()
         {
             // Keep relative lengths until all font declarations have been applied.
             crate::normalize_border_width(val).unwrap_or_else(|| val.to_owned())
@@ -2867,6 +2907,7 @@ fn parse_box_shorthand(val: &str, font_size: f32) -> Option<EdgeSizes> {
 fn computed_border_width(
     source: &str,
     font_size: f32,
+    root_font_size: f32,
     viewport_w: f32,
     viewport_h: f32,
 ) -> Option<f32> {
@@ -2882,7 +2923,7 @@ fn computed_border_width(
         |unit| match unit {
             "px" => Some(1.),
             "em" => Some(f64::from(font_size)),
-            "rem" => Some(16.),
+            "rem" => Some(f64::from(root_font_size)),
             "ex" | "ch" => Some(f64::from(font_size) / 2.),
             "pt" => Some(96. / 72.),
             "pc" => Some(16.),
@@ -2907,6 +2948,7 @@ fn computed_spacing(
     prop: &str,
     source: &str,
     font_size: f32,
+    root_font_size: f32,
     viewport_w: f32,
     viewport_h: f32,
 ) -> Option<String> {
@@ -2940,38 +2982,35 @@ fn computed_spacing(
         if prop == "text-indent" && !values.is_empty() {
             return None;
         }
-        let length = crate::font::resolve_css_quantity(
-            &word,
-            |unit| match unit {
-                "px" => Some(1.),
-                "em" => Some(f64::from(font_size)),
-                "rem" => Some(16.),
-                "ex" | "ch" => Some(f64::from(font_size) / 2.),
-                "pt" => Some(96. / 72.),
-                "pc" => Some(16.),
-                "in" => Some(96.),
-                "cm" => Some(96. / 2.54),
-                "mm" => Some(96. / 25.4),
-                "q" => Some(96. / 101.6),
-                "vw" | "svw" | "lvw" | "dvw" => Some(f64::from(viewport_w) / 100.),
-                "vh" | "svh" | "lvh" | "dvh" => Some(f64::from(viewport_h) / 100.),
-                "vmin" => Some(f64::from(viewport_w.min(viewport_h)) / 100.),
-                "vmax" => Some(f64::from(viewport_w.max(viewport_h)) / 100.),
-                "%" if prop == "text-indent" => Some(1.),
-                _ => None,
-            },
-            false,
-            prop == "text-indent",
-        )?;
-        values.push(if word.contains('%') {
-            if word.contains('(') {
-                word
-            } else {
-                format!("{length}%")
-            }
+        let scale = |unit: &str| match unit {
+            "px" => Some(1.),
+            "em" => Some(f64::from(font_size)),
+            "rem" => Some(f64::from(root_font_size)),
+            "ex" | "ch" => Some(f64::from(font_size) / 2.),
+            "pt" => Some(96. / 72.),
+            "pc" => Some(16.),
+            "in" => Some(96.),
+            "cm" => Some(96. / 2.54),
+            "mm" => Some(96. / 25.4),
+            "q" => Some(96. / 101.6),
+            "vw" | "svw" | "lvw" | "dvw" => Some(f64::from(viewport_w) / 100.),
+            "vh" | "svh" | "lvh" | "dvh" => Some(f64::from(viewport_h) / 100.),
+            "vmin" => Some(f64::from(viewport_w.min(viewport_h)) / 100.),
+            "vmax" => Some(f64::from(viewport_w.max(viewport_h)) / 100.),
+            "%" if prop == "text-indent" => Some(1.),
+            _ => None,
+        };
+        if prop == "text-indent" && word.contains('%') && word.contains('(') {
+            values.push(crate::css_math::computed_length_percentage(&word, scale)?);
         } else {
-            format!("{length}px")
-        });
+            let length =
+                crate::font::resolve_css_quantity(&word, scale, false, prop == "text-indent")?;
+            values.push(if word.contains('%') {
+                format!("{length}%")
+            } else {
+                format!("{length}px")
+            });
+        }
     }
     if values.is_empty() {
         return None;

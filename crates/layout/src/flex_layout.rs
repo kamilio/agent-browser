@@ -11,8 +11,8 @@ use crate::{FlexJustification, FlexLineItemInput, FlexLineResolvedItem, resolve_
 #[derive(Clone, Copy, Default)]
 pub(crate) struct IntrinsicWidths {
     // Border-box contributions, using the same eight-pixel text advances as layout.
-    min: f32,
-    max: f32,
+    pub(crate) min: f32,
+    pub(crate) max: f32,
 }
 
 impl IntrinsicWidths {

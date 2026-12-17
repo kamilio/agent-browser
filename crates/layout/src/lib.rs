@@ -1,10 +1,15 @@
-mod cascade;
 pub mod box_model;
+mod cascade;
+mod css_math;
+mod css_variables;
 mod flex_layout;
 mod font;
-mod css_variables;
 pub use css_variables::{resolve_custom_properties_with_cycle_detection, trim_open_comment};
-pub use font::{system_font, FONT_LONGHANDS, FONT_VARIANT_LONGHANDS, font_components, font_longhand, font_variant_components, serialize_font, CssFontShorthand, parse_css_font_shorthand, font_family_names, resolve_font_size};
+pub use font::{
+    CssFontShorthand, FONT_LONGHANDS, FONT_VARIANT_LONGHANDS, font_components, font_family_names,
+    font_longhand, font_variant_components, parse_css_font_shorthand, resolve_font_size,
+    serialize_font, system_font,
+};
 pub mod image_decoder;
 pub mod image_encoder;
 mod properties;
@@ -1402,7 +1407,7 @@ pub fn parse_css_text_indent(
     font_size: f32,
     containing_width: f32,
 ) -> Option<TextIndentSpec> {
-    let parts: Vec<&str> = raw.split_whitespace().collect();
+    let parts = crate::font::tokens(raw)?;
     if parts.is_empty() || parts.len() > 3 {
         return None;
     }
@@ -1410,7 +1415,10 @@ pub fn parse_css_text_indent(
     let mut hanging = false;
     let mut each_line = false;
     for part in parts {
-        let low = part.to_ascii_lowercase();
+        let crate::font::Token::Word(word, _) = part else {
+            return None;
+        };
+        let low = word.to_ascii_lowercase();
         if low == "hanging" {
             if hanging {
                 return None;
@@ -1422,17 +1430,18 @@ pub fn parse_css_text_indent(
             }
             each_line = true;
         } else if size_px.is_none() {
-            let val = if let Some(pct) = low.strip_suffix('%') {
-                pct.parse::<f32>()
-                    .ok()
-                    .map(|v| (v / 100.0) * containing_width)
-            } else if let Some(em) = low.strip_suffix("em") {
-                em.parse::<f32>().ok().map(|v| v * font_size)
-            } else if let Some(rem) = low.strip_suffix("rem") {
-                rem.parse::<f32>().ok().map(|v| v * 16.0)
-            } else {
-                low.trim_end_matches("px").parse::<f32>().ok()
-            }?;
+            let val = crate::font::resolve_css_quantity(
+                &low,
+                |unit| match unit {
+                    "px" => Some(1.),
+                    "%" => Some(f64::from(containing_width) / 100.),
+                    "em" => Some(f64::from(font_size)),
+                    "rem" => Some(16.),
+                    _ => None,
+                },
+                false,
+                true,
+            )? as f32;
             if !val.is_finite() {
                 return None;
             }
@@ -3571,7 +3580,9 @@ pub fn parse_outline_declarations(
     let mut color = None;
     let mut auto_count = 0usize;
     for token in font::tokens(&val)? {
-        let font::Token::Word(part, _) = token else { return None };
+        let font::Token::Word(part, _) = token else {
+            return None;
+        };
         let part = part.as_str();
         if matches!(part, "initial" | "inherit" | "unset" | "revert") {
             return None;
@@ -3588,7 +3599,9 @@ pub fn parse_outline_declarations(
             && matches!(part, "none" | "solid" | "dashed" | "dotted" | "double")
         {
             style = Some(part.to_owned());
-        } else if color.is_none() && (part == "currentcolor" || agent_browser_dom::computed_css_color(part).is_some()) {
+        } else if color.is_none()
+            && (part == "currentcolor" || agent_browser_dom::computed_css_color(part).is_some())
+        {
             color = Some(part.to_owned());
         } else {
             return None;

@@ -103,3 +103,88 @@ fn computed_colors_share_control_parsing_and_paint_after_variable_changes() {
     "#,
     );
 }
+
+#[test]
+fn root_relative_spacing_and_borders_follow_the_document_font_and_later_edits() {
+    check(
+        r#"
+        const root=document.documentElement;
+        root.style.cssText='font-size:40px;border:2rem solid black;text-indent:1rem';
+        p.style.cssText='font-size:20px;border-spacing:2rem';
+        s.cssText='font-size:10px;border:2rem solid black;text-indent:-1.5rem';
+        check(getComputedStyle(root).borderTopWidth==='80px','root border uses its own final font');
+        check(getComputedStyle(root).textIndent==='40px','root indentation');
+        check(getComputedStyle(c).borderSpacing==='80px','inherited root-relative spacing');
+        check(getComputedStyle(c).borderTopWidth==='80px','descendant border');
+        check(getComputedStyle(c).textIndent==='-60px','descendant indent');
+        root.style.fontSize='24px';
+        check(getComputedStyle(c).borderSpacing==='48px','spacing updates with root');
+        check(getComputedStyle(c).borderTopWidth==='48px','border updates with root');
+        check(getComputedStyle(c).textIndent==='-36px','indent updates with root');
+        root.style.fontSize='2rem';
+        check(getComputedStyle(root).fontSize==='32px','root font rem uses initial font');
+        check(getComputedStyle(c).borderSpacing==='64px','spacing uses computed root font');
+    "#,
+    );
+}
+
+#[test]
+fn mixed_percentage_indents_compute_relative_lengths_without_resolving_percentages() {
+    check(
+        r#"
+        document.documentElement.style.fontSize='40px';
+        s.fontSize='20px';
+        for(const [source,expected] of [
+            ['calc(10% + 2em)','calc(10% + 40px)'],
+            ['calc((10% + 2em) * 2)','calc(20% + 80px)'],
+            ['calc(10% - 1rem)','calc(10% - 40px)'],
+            ['min(10%, 2em)','min(10%, 40px)'],
+            ['max(10%, calc(2rem - 1em))','max(10%, 60px)'],
+            ['clamp(1em, 10%, 2rem)','clamp(20px, 10%, 80px)'],
+            ['calc(10% * 2px / 1px)','20%'],
+            ['calc(5% + 0px)','5%'],
+            ['calc(0% + 10px)','calc(0% + 10px)'],
+            ['calc(10% - 10% + 10px)','calc(0% + 10px)'],
+            ['calc(0px + 0%)','0%'],
+            ['calc(1px * 10% / 2px)','5%'],
+            ['calc(5% - 5%)','0%'],
+            ['min(10% + 1em, 20%)','min(10% + 20px, 20%)'],
+        ]) {
+            s.textIndent=source;
+            check(getComputedStyle(c).textIndent===expected,source+' computed as '+getComputedStyle(c).textIndent);
+        }
+        p.style.cssText='font-size:20px;text-indent:calc(10% + 2em)';
+        s.cssText='font-size:30px';
+        check(getComputedStyle(c).textIndent==='calc(10% + 40px)','computed expression inherits');
+    "#,
+    );
+}
+
+#[test]
+fn spacing_changes_update_geometry_and_hit_testing() {
+    check(
+        r#"
+        document.body.style.margin='0';
+        p.style.cssText='width:200px;font-size:20px;line-height:0;text-indent:calc(10% + 2em)';
+        p.innerHTML='<span id="mark" style="display:inline-block;vertical-align:top;width:40px;height:20px;background:green"></span>';
+        const marker=document.getElementById('mark');
+        const offset=()=>marker.getBoundingClientRect().x-p.getBoundingClientRect().x;
+        check(offset()===60,'computed indent reaches layout');
+        let r=marker.getBoundingClientRect();
+        check(document.elementFromPoint(r.x+2,r.y+2)===marker,'indented content hit testing');
+        p.style.width='100px';
+        check(offset()===50,'percentage indent follows width');
+        p.style.textIndent='10px';
+        check(offset()===10,'indent edit invalidates layout');
+        p.style.cssText='';
+        p.innerHTML='<table id="t" style="padding:0;border-spacing:10px 7px;border-collapse:separate"><tr><td id="a" style="padding:0;width:40px;height:20px"></td><td id="b" style="padding:0;width:40px;height:20px"></td></tr></table>';
+        const table=document.getElementById('t'),a=document.getElementById('a'),b=document.getElementById('b');
+        const gap=()=>b.getBoundingClientRect().left-a.getBoundingClientRect().right;
+        check(gap()===10 && table.getBoundingClientRect().width===110,'table spacing reaches layout');
+        r=b.getBoundingClientRect();
+        check(document.elementFromPoint(r.x+2,r.y+2)===b,'spaced table cell hit testing');
+        table.style.borderSpacing='4px 3px';
+        check(gap()===4 && table.getBoundingClientRect().width===92,'table spacing edit invalidates layout');
+    "#,
+    );
+}

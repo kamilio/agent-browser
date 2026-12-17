@@ -52,13 +52,7 @@ prototype results do not establish support in the deployed browser.
   the passing basic substitution, cycle, dependency-chain, layer rollback,
   computed-inheritance and invalid-value assertions. Finish custom-property
   trailing comment removal, escaped CSS-wide keyword serialization and
-  rejection of malformed `url()` values. Resolve root-relative spacing and
-  mixed percentage/length math: with a 40px root font, `border-spacing:2rem`
-  and a visible `border-width:2rem` compute to 32px instead of 80px;
-  `text-indent:calc(10% + 2em)` retains `em`
-  instead of computing it to pixels. Verify these properties in layout and
-  paint independently: a 30px text indent still positions its inline child at
-  0px, and a table with 10px border spacing still has a 0px cell gap.
+  rejection of malformed `url()` values.
   Preserve oversized-value fallbacks, valid large values, cycle membership,
   inherited styles, computed border widths and subsequent edits.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
@@ -122,6 +116,14 @@ prototype results do not establish support in the deployed browser.
   Finish border corner color joins and non-solid styles: a 40×30px box with a
   3px red top and 5px blue right border differs from Chromium at 10 corner
   pixels; dotted/dashed/double styles still paint solid rectangles.
+  Finish captioned table layout and painting: a two-cell table with 10px/7px
+  spacing and a 10px caption still measures 320×30px instead of 110×44px,
+  placing cells at (0,10)/(40,10) instead of (10,17)/(60,17). Complete caption
+  wrapper sizing, table/background separation, default table spacing, baseline
+  alignment, anonymous table structures and intrinsic sizing in flex/grid.
+  Preserve the matching separate-table spans, row groups, RTL columns, cell
+  padding and dynamic spacing hit tests. Finish inline whitespace and bidi text
+  layout beyond the covered adjacent boxes, indentation and wrapping fixtures.
   Finish textarea resize and scrollbar painting. The appearance fixtures match
   only with `resize:none; overflow:hidden`; default textarea controls still
   differ from Chromium.
@@ -146,6 +148,16 @@ prototype results do not establish support in the deployed browser.
   upstream and WebDriver checks; preserve native input and selection handling.
 
 ## Performance and prototype promotion
+
+- [ ] Recheck the marginal spacing costs against `17433a9e`. Eighteen paired
+  release runs across two campaigns without concurrent builds/tests measured
+  100 mixed-math indent edits/readbacks at 1.421 → 1.439 ms (median paired
+  +0.022 ms), 100 nodes with mixed spacing at 2.228 → 2.287 ms (+0.031 ms),
+  and 100 color edits at 1.301 → 1.300 ms (+0.001 ms paired). Separate timing
+  variation from reproducible cost. Border edits, styled layout, rotating fonts,
+  tables and screenshots improved across the paired runs. Preserve root-relative
+  borders/spacing, computed percentage/length math, table gaps, indentation
+  geometry, dynamic hit testing and the 16 independent pixel matches.
 
 - [ ] Recheck and resolve the measured login-budget/form-paint increases against
   `a48b4f4e`. Nine paired release runs without concurrent builds/tests measured
@@ -282,6 +294,8 @@ prototype results do not establish support in the deployed browser.
   logins, each followed by a separate-process Hub renewal with matching
   identity and future expiry. These passes do not retrospectively classify
   the original generic failure.
+  The spacing candidate also passed four fresh logins and independent native
+  Hub renewals with matching identity and future expiry.
   Continue bounded fresh-login and separate-process Hub renewal checks,
   recording only fixed worker codes and output-shape, identity and expiry
   pass/fail results; never log credential values.
@@ -292,6 +306,9 @@ prototype results do not establish support in the deployed browser.
   successful harness completion and retain all 376 passing assertions. Preload
   the static fixture dependencies before comparing results; fetching them on first request
   previously left helper functions undefined and one stylesheet unloaded.
+  The spacing candidate retained all 376 baseline passing assertions in the
+  92-page sample, with no missing fixture responses. Its 15 incomplete pages
+  remain unresolved.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
   assertions because nested `cssRules` are missing. Variant `?include=0` of
   `all-prop-revert-layer-noop.html` produces 15 failures because computed styles
@@ -306,3 +323,7 @@ prototype results do not establish support in the deployed browser.
   navigation and initialization across slow script/timer callbacks. The five
   local slow-initialization fixtures now complete, but the full live-page
   campaign remains open; shell rendering alone is insufficient.
+  Two local viewer navigation checks also fail on both `17433a9e` and the spacing
+  candidate: inspection of a response with a script policy is rejected, so the
+  navigation assertions cannot complete. The native JPEG display/interaction
+  check passes; restore the separate navigation checks without weakening them.

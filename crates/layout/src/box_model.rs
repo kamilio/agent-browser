@@ -398,6 +398,312 @@ fn flex_cross_offset(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn layout_table(
+    tree: &DocumentTree,
+    table: NodeId,
+    style: &ComputedStyle,
+    origin: (f32, f32),
+    available_width: f32,
+    definite_width: bool,
+    intrinsic: &BTreeMap<NodeId, IntrinsicWidths>,
+    styles: &BTreeMap<NodeId, ComputedStyle>,
+    boxes: &mut BTreeMap<NodeId, Rect>,
+    paint_order: &mut Vec<NodeId>,
+) -> Option<(f32, f32)> {
+    use crate::{
+        TableColumnContribution, TableRowContribution, TableSlotCellInput, TableSlotGroupInput,
+        TableSlotRowInput, TableVerticalAlign,
+    };
+    let node = tree.get(table).ok()?;
+    let mut groups = Vec::<TableSlotGroupInput>::new();
+    for &child in &node.children {
+        let child_node = tree.get(child).ok()?;
+        if child_node.kind == NodeKind::Comment
+            || child_node.kind.is_text() && child_node.data.trim().is_empty()
+            || styles
+                .get(&child)
+                .is_some_and(|style| style.display == Display::None)
+        {
+            continue;
+        }
+        let display = styles.get(&child)?.display;
+        if display == Display::TableRow {
+            if groups
+                .last()
+                .is_none_or(|group| group.id != table.0 as usize)
+            {
+                groups.push(TableSlotGroupInput {
+                    id: table.0 as usize,
+                    rows: Vec::new(),
+                });
+            }
+            groups.last_mut()?.rows.push(TableSlotRowInput {
+                id: child.0 as usize,
+                cells: Vec::new(),
+            });
+        } else if matches!(child_node.tag_name.as_str(), "thead" | "tbody" | "tfoot")
+            || styles
+                .get(&child)?
+                .properties
+                .get("display")
+                .is_some_and(|value| {
+                    matches!(
+                        value.as_str(),
+                        "table-row-group" | "table-header-group" | "table-footer-group"
+                    )
+                })
+        {
+            let rows = child_node
+                .children
+                .iter()
+                .filter(|id| {
+                    styles
+                        .get(id)
+                        .is_some_and(|style| style.display == Display::TableRow)
+                })
+                .map(|id| TableSlotRowInput {
+                    id: id.0 as usize,
+                    cells: Vec::new(),
+                })
+                .collect();
+            groups.push(TableSlotGroupInput {
+                id: child.0 as usize,
+                rows,
+            });
+        } else {
+            return None;
+        }
+    }
+    groups.sort_by_key(|group| {
+        let id = NodeId(group.id as u64);
+        match tree.get(id).ok().map(|node| node.tag_name.as_str()) {
+            Some("thead") => 0,
+            Some("tfoot") => 2,
+            _ => match styles
+                .get(&id)
+                .and_then(|style| style.properties.get("display"))
+                .map(String::as_str)
+            {
+                Some("table-header-group") => 0,
+                Some("table-footer-group") => 2,
+                _ => 1,
+            },
+        }
+    });
+    for group in &mut groups {
+        for row in &mut group.rows {
+            for &cell in &tree.get(NodeId(row.id as u64)).ok()?.children {
+                if styles
+                    .get(&cell)
+                    .is_some_and(|style| style.display == Display::TableCell)
+                {
+                    let node = tree.get(cell).ok()?;
+                    row.cells.push(TableSlotCellInput {
+                        id: cell.0 as usize,
+                        col_span: node
+                            .get_attribute("colspan")
+                            .and_then(|value| value.parse().ok())
+                            .unwrap_or(1usize)
+                            .clamp(1, 1000),
+                        row_span: node
+                            .get_attribute("rowspan")
+                            .and_then(|value| value.parse().ok())
+                            .unwrap_or(1usize)
+                            .min(65_534),
+                    });
+                }
+            }
+        }
+    }
+    let grid = crate::place_table_cells(&groups).ok()?;
+    let mut spacing = style
+        .properties
+        .get("border-spacing")
+        .into_iter()
+        .flat_map(|value| value.split_whitespace())
+        .filter_map(|value| value.strip_suffix("px")?.parse::<f32>().ok());
+    let mut horizontal = spacing.next().unwrap_or(0.);
+    let mut vertical = spacing.next().unwrap_or(horizontal);
+    if style
+        .properties
+        .get("border-collapse")
+        .is_some_and(|value| value.eq_ignore_ascii_case("collapse"))
+    {
+        horizontal = 0.;
+        vertical = 0.;
+    }
+    let columns: Vec<_> = grid
+        .cells
+        .iter()
+        .map(|cell| {
+            let id = NodeId(cell.id as u64);
+            let size = intrinsic.get(&id).copied().unwrap_or_default();
+            let cs = &styles[&id];
+            let edges = if cs
+                .properties
+                .get("box-sizing")
+                .is_some_and(|value| value.eq_ignore_ascii_case("border-box"))
+            {
+                0.
+            } else {
+                cs.padding.horizontal() + cs.border.horizontal()
+            };
+            let specified = cs.width.map_or(0., |width| width + edges);
+            let span = cell.col_end - cell.col_start;
+            let gaps = horizontal * (span - 1) as f32;
+            TableColumnContribution {
+                column: cell.col_start,
+                span,
+                min_content: (size.min.max(specified) - gaps).max(0.),
+                max_content: (size.max.max(specified) - gaps).max(0.),
+            }
+        })
+        .collect();
+    let preferred = crate::compute_table_column_sizing(grid.column_count, &columns, 0., horizontal);
+    let width = if definite_width {
+        available_width.max(preferred.min_content_width)
+    } else {
+        available_width
+            .min(preferred.max_content_width)
+            .max(preferred.min_content_width)
+    };
+    let columns =
+        crate::compute_table_column_sizing(grid.column_count, &columns, width, horizontal);
+    let mut heights = Vec::new();
+    for group in &groups {
+        if group.id != table.0 as usize {
+            paint_order.push(NodeId(group.id as u64));
+        }
+        paint_order.extend(group.rows.iter().map(|row| NodeId(row.id as u64)));
+    }
+    let rtl = style
+        .properties
+        .get("direction")
+        .is_some_and(|value| value.eq_ignore_ascii_case("rtl"));
+    for cell in &grid.cells {
+        let id = NodeId(cell.id as u64);
+        let width = columns.sizes[cell.col_start..cell.col_end]
+            .iter()
+            .sum::<f32>()
+            + horizontal * (cell.col_end - cell.col_start - 1) as f32;
+        let x = if rtl {
+            columns.used_width - columns.offsets[cell.col_start] - width
+        } else {
+            columns.offsets[cell.col_start]
+        };
+        let rect = layout_node(
+            tree,
+            id,
+            origin.0 + x,
+            origin.1,
+            width,
+            Some(width),
+            intrinsic,
+            styles,
+            boxes,
+            paint_order,
+        );
+        let cs = &styles[&id];
+        let edges = if cs
+            .properties
+            .get("box-sizing")
+            .is_some_and(|value| value.eq_ignore_ascii_case("border-box"))
+        {
+            0.
+        } else {
+            cs.padding.vertical() + cs.border.vertical()
+        };
+        let vertical_align = match cs.properties.get("vertical-align").map(String::as_str) {
+            Some("top") => TableVerticalAlign::Top,
+            Some("bottom") => TableVerticalAlign::Bottom,
+            Some("baseline") => TableVerticalAlign::Baseline,
+            _ => TableVerticalAlign::Middle,
+        };
+        heights.push(TableRowContribution {
+            id: cell.id,
+            row: cell.row_start,
+            span: cell.row_end - cell.row_start,
+            height: rect
+                .height
+                .max(cs.height.map_or(0., |height| height + edges)),
+            baseline: None,
+            vertical_align,
+        });
+    }
+    let rows = crate::compute_table_row_sizing(
+        grid.row_count,
+        &heights,
+        vertical,
+        style
+            .height
+            .map(|height| (height - style.padding.vertical() - style.border.vertical()).max(0.)),
+    );
+    for (cell, sizing) in grid.cells.iter().zip(&rows.cells) {
+        let id = NodeId(cell.id as u64);
+        shift_subtree(
+            tree,
+            id,
+            0.,
+            rows.offsets[cell.row_start],
+            styles,
+            boxes,
+            true,
+        );
+        boxes.get_mut(&id)?.height = sizing.area_height;
+        if sizing.offset != 0. {
+            for &child in &tree.get(id).ok()?.children {
+                shift_subtree(tree, child, 0., sizing.offset, styles, boxes, false);
+            }
+        }
+    }
+    let mut first_row = 0;
+    for group in &groups {
+        let count = group
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(index, row)| {
+                index
+                    + row
+                        .cells
+                        .iter()
+                        .map(|cell| cell.row_span.max(1))
+                        .max()
+                        .unwrap_or(1)
+            })
+            .max()
+            .unwrap_or(0)
+            .max(group.rows.len());
+        for (index, row) in group.rows.iter().enumerate() {
+            boxes.insert(
+                NodeId(row.id as u64),
+                Rect {
+                    x: origin.0 + horizontal,
+                    y: origin.1 + rows.offsets[first_row + index],
+                    width: (columns.used_width - 2. * horizontal).max(0.),
+                    height: rows.sizes[first_row + index],
+                },
+            );
+        }
+        if group.id != table.0 as usize {
+            let height = rows.sizes[first_row..first_row + count].iter().sum::<f32>()
+                + vertical * count.saturating_sub(1) as f32;
+            boxes.insert(
+                NodeId(group.id as u64),
+                Rect {
+                    x: origin.0 + horizontal,
+                    y: origin.1 + rows.offsets.get(first_row).copied().unwrap_or(0.),
+                    width: (columns.used_width - 2. * horizontal).max(0.),
+                    height,
+                },
+            );
+        }
+        first_row += count;
+    }
+    Some((columns.used_width, rows.used_height))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn layout_node(
     tree: &DocumentTree,
     node_id: NodeId,
@@ -702,7 +1008,23 @@ fn layout_node(
             let mut children_max_right = inner_x;
             let mut children_max_bottom = inner_y;
 
-            if !children.is_empty()
+            if style.display == Display::Table
+                && let Some((width, height)) = layout_table(
+                    tree,
+                    node_id,
+                    style,
+                    (inner_x, inner_y),
+                    inner_avail_w,
+                    explicit_w.is_some(),
+                    intrinsic,
+                    styles,
+                    boxes,
+                    paint_order,
+                )
+            {
+                children_max_right = inner_x + width;
+                children_max_bottom = inner_y + height;
+            } else if !children.is_empty()
                 && style.display == Display::Flex
                 && style.flex_direction == FlexDirection::Row
             {
@@ -938,13 +1260,53 @@ fn layout_node(
                 }
             } else {
                 // Flow layout: inline/inline-block children share lines until wrap; block children stack vertically
-                let mut line_x = inner_x;
+                let indent = if style.display == Display::Inline {
+                    None
+                } else {
+                    style.properties.get("text-indent").and_then(|value| {
+                        crate::parse_css_text_indent(value, style.font_size, inner_avail_w)
+                    })
+                };
+                let first_indent = indent
+                    .filter(|value| !value.hanging)
+                    .map_or(0., |value| value.size_px);
+                let continued_indent = indent
+                    .filter(|value| value.hanging)
+                    .map_or(0., |value| value.size_px);
+                let mut line_x = inner_x + first_indent;
                 let mut line_y = inner_y;
                 let mut line_height: f32 = 0.0;
+                let mut pending_space = false;
 
                 for &child in children {
                     let child_pos = styles.get(&child).map_or(Position::Static, |s| s.position);
                     let is_out_of_flow = matches!(child_pos, Position::Absolute | Position::Fixed);
+                    if !is_out_of_flow
+                        && tree.get(child).is_ok_and(|node| node.tag_name == "br")
+                        && styles
+                            .get(&child)
+                            .is_none_or(|style| style.display != Display::None)
+                    {
+                        boxes.insert(
+                            child,
+                            Rect {
+                                x: line_x,
+                                y: line_y,
+                                width: 0.,
+                                height: line_height,
+                            },
+                        );
+                        line_y += line_height.max(style.font_size * 1.2);
+                        line_height = 0.;
+                        pending_space = false;
+                        line_x = inner_x
+                            + if indent.is_some_and(|value| value.each_line) {
+                                first_indent
+                            } else {
+                                continued_indent
+                            };
+                        continue;
+                    }
                     let is_inline_like = !is_out_of_flow
                         && style.display != Display::Flex
                         && match tree.get(child).ok().map(|n| &n.kind) {
@@ -978,6 +1340,23 @@ fn layout_node(
                         };
 
                     if is_inline_like {
+                        let text = tree
+                            .get(child)
+                            .ok()
+                            .filter(|node| node.kind.is_text())
+                            .map(|node| node.data.as_str());
+                        if let Some(text) = text {
+                            pending_space |= text.starts_with(char::is_whitespace);
+                            if text.trim().is_empty() {
+                                boxes.insert(child, Rect::default());
+                                continue;
+                            }
+                        }
+                        if pending_space && line_height > 0. {
+                            line_x += 4.;
+                        }
+                        pending_space =
+                            text.is_some_and(|text| text.ends_with(char::is_whitespace));
                         let r = layout_node(
                             tree,
                             child,
@@ -995,10 +1374,10 @@ fn layout_node(
                                 styles.get(&child).map_or(0.0, |s| s.margin.bottom);
                             let child_margin_right =
                                 styles.get(&child).map_or(0.0, |s| s.margin.right);
-                            if line_x > inner_x && (line_x - inner_x) + r.width > inner_avail_w {
+                            if line_height > 0. && (line_x - inner_x) + r.width > inner_avail_w {
                                 // Wrap to next line
                                 line_y += line_height.max(20.0);
-                                line_x = inner_x;
+                                line_x = inner_x + continued_indent;
                                 line_height = 0.0;
                                 let wrapped = layout_node(
                                     tree,
@@ -1012,14 +1391,14 @@ fn layout_node(
                                     boxes,
                                     paint_order,
                                 );
-                                line_x = wrapped.right() + child_margin_right.max(4.0);
+                                line_x = wrapped.right() + child_margin_right;
                                 line_height = line_height
                                     .max((wrapped.bottom() - line_y) + child_margin_bottom);
                                 children_max_right = children_max_right.max(wrapped.right());
                                 children_max_bottom =
                                     children_max_bottom.max(wrapped.bottom() + child_margin_bottom);
                             } else {
-                                line_x = r.right() + child_margin_right.max(4.0);
+                                line_x = r.right() + child_margin_right;
                                 line_height =
                                     line_height.max((r.bottom() - line_y) + child_margin_bottom);
                                 children_max_right = children_max_right.max(r.right());
@@ -1027,10 +1406,19 @@ fn layout_node(
                                     children_max_bottom.max(r.bottom() + child_margin_bottom);
                             }
                         }
+                        if is_rtl && style.display != Display::Inline {
+                            let rect = boxes.get(&child).copied().unwrap_or_default();
+                            let dx = 2. * inner_x + inner_avail_w - rect.right() - rect.x;
+                            shift_subtree(tree, child, dx, 0., styles, boxes, true);
+                            children_max_right = children_max_right.max(rect.right() + dx);
+                        }
                     } else {
+                        if !is_out_of_flow {
+                            pending_space = false;
+                        }
                         if !is_out_of_flow && line_height > 0.0 {
                             line_y += line_height;
-                            line_x = inner_x;
+                            line_x = inner_x + first_indent;
                             line_height = 0.0;
                         }
                         let r = layout_node(
@@ -1051,6 +1439,7 @@ fn layout_node(
                             let child_margin_bottom =
                                 styles.get(&child).map_or(0.0, |s| s.margin.bottom);
                             line_y = r.bottom() + child_margin_bottom + style.gap;
+                            line_x = inner_x + first_indent;
                             children_max_right = children_max_right.max(r.right());
                             children_max_bottom = children_max_bottom.max(r.bottom());
                         }
@@ -1104,6 +1493,9 @@ fn layout_node(
             if let Some(mh) = style.max_height {
                 total_h = total_h.min(mh);
             }
+            if style.display == Display::Table {
+                total_h = total_h.max(content_h + pad_top + pad_bottom + style.border.vertical());
+            }
 
             let content_w = (children_max_right - inner_x)
                 .max(intrinsic_media_w)
@@ -1114,6 +1506,9 @@ fn layout_node(
                         intrinsic_media_w + style.padding.horizontal() + style.border.horizontal()
                     } else {
                         match style.display {
+                            Display::Table => {
+                                content_w + style.padding.horizontal() + style.border.horizontal()
+                            }
                             Display::Inline | Display::InlineBlock | Display::TableCell
                                 if !has_in_flow_block_child =>
                             {
