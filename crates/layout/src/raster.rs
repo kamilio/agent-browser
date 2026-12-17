@@ -791,13 +791,21 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 node.tag_name.as_str(),
                 "button" | "input" | "select" | "textarea"
             ) {
-                fb.stroke_rect(rect, [120, 128, 140, 255]);
+                let native_appearance = !style
+                    .properties
+                    .get("appearance")
+                    .is_some_and(|value| value.eq_ignore_ascii_case("none"));
+                if native_appearance {
+                    fb.stroke_rect(rect, [120, 128, 140, 255]);
+                }
                 let input_type = node
                     .get_attribute("type")
                     .unwrap_or("text")
                     .to_ascii_lowercase();
-                if node.tag_name == "input"
-                    && matches!(input_type.as_str(), "checkbox" | "radio")
+                let is_checkable = node.tag_name == "input"
+                    && matches!(input_type.as_str(), "checkbox" | "radio");
+                if native_appearance
+                    && is_checkable
                     && (node.control.checked.unwrap_or(false)
                         || node.get_attribute("checked").is_some())
                 {
@@ -816,7 +824,11 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                         accent_rgba,
                     );
                 }
-                let raw_val = tree.control_value(node_id).unwrap_or_default();
+                let raw_val = if is_checkable {
+                    String::new()
+                } else {
+                    tree.control_value(node_id).unwrap_or_default()
+                };
                 if !raw_val.is_empty() {
                     let is_password = node
                         .get_attribute("type")

@@ -122,8 +122,9 @@ prototype results do not establish support in the deployed browser.
   Finish border corner color joins and non-solid styles: a 40×30px box with a
   3px red top and 5px blue right border differs from Chromium at 10 corner
   pixels; dotted/dashed/double styles still paint solid rectangles.
-  Honor `border:0; appearance:none` on inputs: the slow-form reference fixture
-  still paints a thin native outline around otherwise matching green controls.
+  Finish textarea resize and scrollbar painting. The appearance fixtures match
+  only with `resize:none; overflow:hidden`; default textarea controls still
+  differ from Chromium.
   Verify shadow-slot geometry and paint with upstream reference images;
   direction-value comparisons alone do not establish pixel parity.
 - [ ] Close remaining canvas transforms, line styles and compositing state,

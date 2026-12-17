@@ -85,3 +85,45 @@ fn repeated_rendering_tracks_dom_and_viewport_without_accumulating_transforms() 
             .unwrap()
     );
 }
+
+#[test]
+fn changing_control_appearance_invalidates_paint_without_removing_text() {
+    let mut browser = BrowserSession::default();
+    browser.navigate_html("https://render.example/", "<!doctype html><style>body{margin:0;background:white}input{display:block;box-sizing:border-box;width:100px;height:30px;border:0;padding:0;background:green;color:black;appearance:none}</style><body><input id=c value=hello>").unwrap();
+    let plain = browser
+        .screenshot_png_with_dimensions(120., 60., 1.)
+        .unwrap();
+    let pixels = agent_browser_layout::decode_png(&plain)
+        .unwrap()
+        .framebuffer;
+    assert_eq!(pixels.get_pixel(0, 0), Some([0, 128, 0, 255]));
+    assert!(pixels.pixels.contains(&[0, 0, 0, 255]));
+    browser
+        .evaluate("document.getElementById('c').style.appearance='auto'")
+        .unwrap();
+    let decorated = browser
+        .screenshot_png_with_dimensions(120., 60., 1.)
+        .unwrap();
+    assert_eq!(
+        agent_browser_layout::decode_png(&decorated)
+            .unwrap()
+            .framebuffer
+            .get_pixel(0, 0),
+        Some([120, 128, 140, 255])
+    );
+    browser
+        .evaluate("document.getElementById('c').style.appearance='none'")
+        .unwrap();
+    assert_eq!(
+        plain,
+        browser
+            .screenshot_png_with_dimensions(120., 60., 1.)
+            .unwrap()
+    );
+    assert_eq!(
+        browser
+            .evaluate_to_string("document.getElementById('c').value")
+            .unwrap(),
+        "hello"
+    );
+}

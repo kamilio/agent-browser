@@ -192,3 +192,46 @@ fn border_color_keywords_preserve_inherited_currentcolor_and_explicit_colors() {
         }
     }
 }
+
+#[test]
+fn appearance_none_removes_widget_decoration_but_preserves_css_borders() {
+    for control in [
+        "<input>",
+        "<input type=password>",
+        "<input type=checkbox checked>",
+        "<input type=radio checked>",
+        "<textarea></textarea>",
+        "<button></button>",
+        "<select></select>",
+    ] {
+        for border in ["0", "3px solid red"] {
+            let style = format!(
+                "body{{margin:0;background:white}}body>*{{display:block;box-sizing:border-box;width:40px;height:20px;margin:0;padding:0;border:{border};background:green;appearance:NoNe;resize:none;overflow:hidden}}"
+            );
+            let tree = parse_html_document(
+                &format!("<!doctype html><style>{style}</style><body>{control}"),
+                "https://controls.test/",
+                None,
+            )
+            .unwrap();
+            let layout = LayoutTree::compute(&tree, 60., 40.);
+            let pixels = render_page_to_framebuffer(&tree, &layout);
+            for y in 0..40 {
+                for x in 0..60 {
+                    let expected = if x >= 40 || y >= 20 {
+                        [255, 255, 255, 255]
+                    } else if border != "0" && (!(3..37).contains(&x) || !(3..17).contains(&y)) {
+                        [255, 0, 0, 255]
+                    } else {
+                        [0, 128, 0, 255]
+                    };
+                    assert_eq!(
+                        pixels.get_pixel(x, y),
+                        Some(expected),
+                        "{control}, border:{border}, pixel {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+}
