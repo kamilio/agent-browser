@@ -73,6 +73,12 @@ pub(crate) fn apply_translations(
     // Preserve original boxes only for nodes that actually move. Offsets and
     // normal flow must not change merely because an element is translated.
     let mut original = BTreeMap::new();
+    if !styles
+        .values()
+        .any(|style| style.properties.contains_key("transform"))
+    {
+        return original;
+    }
     let mut pending = vec![(tree.root(), 0.0f32, 0.0f32)];
     while let Some((id, mut dx, mut dy)) = pending.pop() {
         let Ok(node) = tree.get(id) else {

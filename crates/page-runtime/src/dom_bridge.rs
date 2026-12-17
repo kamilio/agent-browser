@@ -9223,44 +9223,47 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
     function hasComputedStyleProperty(target, prop) {
         if (prop in target) return true;
         if (typeof prop !== 'string') return false;
-        const name = prop === 'cssFloat' ? 'float' : prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+        const name = prop === 'cssFloat' ? 'float' : host.cssPropertyName(prop);
         return host.supportsStyleProperty(name);
     }
+    const computedStyleReaders = new WeakMap();
+    const computedStyleHandler = {
+        has: hasComputedStyleProperty,
+        get(target, prop) {
+            if (prop in target) return target[prop];
+            if (typeof prop === 'string') {
+                const kebab = prop === 'cssFloat' ? 'float' : host.cssPropertyName(prop);
+                return computedStyleReaders.get(target)(kebab);
+            }
+            return undefined;
+        }
+    };
     globalThis.getComputedStyle = function(element) {
         if (!element || typeof element.getBoundingClientRect !== 'function') {
             throw new TypeError('Expected an Element');
         }
-        const getProp = (prop) => {
-            prop = String(prop);
-            if (prop === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
-                return 'none';
-            }
-            const sym = Object.getOwnPropertySymbols(element)[0];
-            const id = sym ? element[sym] : 0;
-            if (prop.startsWith('--')) return id ? host.getComputedProperty(id, prop) : '';
-            const val = id ? host.getComputedProperty(id, prop) : '';
-            if (val && !val.includes('var(')) return val;
-            // Unequal computed sides serialize border to an empty string.
-            if (prop === 'border') return val;
-            const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
-                ? element.style.getPropertyValue(prop)
-                : '';
-            if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
-            return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
-        };
-        return new Proxy({
-            getPropertyValue(prop) { return getProp(prop); }
-        }, {
-            has: hasComputedStyleProperty,
-            get(target, prop) {
-                if (prop in target) return target[prop];
-                if (typeof prop === 'string') {
-                    const kebab = prop === 'cssFloat' ? 'float' : prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
-                    return getProp(kebab);
+        const sym = Object.getOwnPropertySymbols(element)[0];
+        const id = sym ? element[sym] : 0;
+        const target = {
+            getPropertyValue(prop) {
+                prop = String(prop);
+                if (prop === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
+                    return 'none';
                 }
-                return undefined;
+                if (prop.startsWith('--')) return id ? host.getComputedProperty(id, prop) : '';
+                const val = id ? host.getComputedProperty(id, prop) : '';
+                if (val && !val.includes('var(')) return val;
+                // Unequal computed sides serialize border to an empty string.
+                if (prop === 'border') return val;
+                const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
+                    ? element.style.getPropertyValue(prop)
+                    : '';
+                if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
+                return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
             }
-        });
+        };
+        computedStyleReaders.set(target, target.getPropertyValue);
+        return new Proxy(target, computedStyleHandler);
     };
 
     // 7. Permissionless MediaStream, navigator.mediaDevices, AudioContext & Zoom Participant Audio Hub

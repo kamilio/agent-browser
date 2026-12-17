@@ -252,3 +252,50 @@ fn anonymous_tables_regroup_after_display_changes_without_dom_mutations() {
     "#,
     );
 }
+
+#[test]
+fn computed_style_views_keep_property_names_and_follow_later_element_edits() {
+    check(
+        r#"
+        s.cssText='width:40px;height:20px;border:3px solid red;float:left;--MixedCase:green';
+        const view=getComputedStyle(c),other=getComputedStyle(p);
+        check(view.borderTopWidth==='3px' && view['border-top-width']==='3px','camel and kebab names');
+        check(view.cssFloat==='left' && view.getPropertyValue('float')==='left','float alias');
+        check('borderTopWidth' in view && 'border-top-width' in view,'property membership');
+        check(view.getPropertyValue('--MixedCase')==='green','custom-property case');
+        check(view.getPropertyValue('--mixedcase')==='','different custom property');
+        check(view.width==='40px','initial used width');
+        s.width='60px';s.borderTopWidth='5px';s.setProperty('--MixedCase','blue');
+        check(view.width==='60px' && view.borderTopWidth==='5px','retained view is live');
+        check(view.getPropertyValue('--MixedCase')==='blue','live custom property');
+        p.style.width='100px';check(other.width==='100px' && view.width==='60px','independent elements');
+        const read=view.getPropertyValue;view.getPropertyValue=()=> 'overridden';
+        check(view.width==='60px' && view.getPropertyValue('width')==='overridden','method override leaves property reads intact');
+        s.width='80px';check(read('width')==='80px' && view.width==='80px','borrowed reader remains live');
+        "#,
+    );
+}
+
+#[test]
+fn used_sizes_follow_formatting_context_and_transform_changes() {
+    check(
+        r#"
+        document.body.style.margin='0';p.style.cssText='width:200px;position:relative';
+        p.innerHTML='<div id=box style="padding:4px;border:3px solid red"><div id=child style="width:60px;height:8px"></div></div>';
+        const box=document.getElementById('box'),child=document.getElementById('child'),view=getComputedStyle(box);
+        check(box.getBoundingClientRect().width===200 && view.width==='186px','ordinary block size');
+        box.style.display='inline-block';
+        check(box.getBoundingClientRect().width===74 && view.width==='60px','inline shrink-to-fit');
+        box.style.display='block';p.style.display='flex';
+        check(box.getBoundingClientRect().width===74 && view.width==='60px','flex intrinsic contribution');
+        child.style.width='100px';
+        check(box.getBoundingClientRect().width===114 && view.width==='100px','changed descendant size');
+        p.style.display='block';box.style.position='absolute';box.style.left='0';
+        check(box.getBoundingClientRect().width===114 && view.width==='100px','positioned shrink-to-fit');
+        p.style.transform='translate(8px, 10px)';
+        let r=box.getBoundingClientRect();check(r.x===8 && r.y===10 && r.width===114,'new transform');
+        p.style.removeProperty('transform');
+        r=box.getBoundingClientRect();check(r.x===0 && r.y===0 && view.width==='100px','removed transform');
+        "#,
+    );
+}

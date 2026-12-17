@@ -136,7 +136,16 @@ fn shift_subtree(
 impl LayoutTree {
     pub fn compute(tree: &DocumentTree, viewport_width: f32, viewport_height: f32) -> Self {
         let styles = compute_styles_with_viewport(tree, viewport_width, viewport_height);
-        let intrinsic = measure_intrinsic_widths(tree, &styles);
+        // Ordinary block flow never consumes intrinsic-width contributions.
+        // Other formatting contexts and positioned boxes can shrink to fit.
+        let intrinsic = if styles.values().any(|style| {
+            !matches!(style.display, Display::Block | Display::None)
+                || matches!(style.position, Position::Absolute | Position::Fixed)
+        }) {
+            measure_intrinsic_widths(tree, &styles)
+        } else {
+            BTreeMap::new()
+        };
         let mut boxes = BTreeMap::new();
         let mut paint_order = Vec::new();
         let mut table_captions = BTreeMap::new();
@@ -320,6 +329,39 @@ fn stacking_paint_order(
     tree: &DocumentTree,
     styles: &BTreeMap<NodeId, ComputedStyle>,
 ) -> Vec<NodeId> {
+    // Without non-root stacking contexts, paint order is simply DOM order.
+    // Avoid allocating and sorting a context key for every node on such pages.
+    if !styles.values().any(|style| {
+        style.properties.contains_key("z-index")
+            || matches!(style.position, Position::Fixed | Position::Sticky)
+            || style.opacity < 1.0
+            || style
+                .properties
+                .get("transform")
+                .is_some_and(|value| value != "none")
+            || style
+                .properties
+                .get("isolation")
+                .is_some_and(|value| value == "isolate")
+    }) {
+        let mut order = Vec::new();
+        let mut pending = vec![tree.root()];
+        while let Some(id) = pending.pop() {
+            let Ok(node) = tree.get(id) else { continue };
+            if node.kind == NodeKind::Element {
+                if !styles.get(&id).is_some_and(ComputedStyle::is_visible) {
+                    continue;
+                }
+                order.push(id);
+            } else if node.kind.is_text() {
+                order.push(id);
+            }
+            if node.tag_name != "canvas" {
+                pending.extend(node.children.iter().rev().copied());
+            }
+        }
+        return order;
+    }
     let mut pending = vec![(tree.root(), Vec::<(i32, usize)>::new())];
     let mut entries = Vec::new();
     let mut tree_order = 0usize;

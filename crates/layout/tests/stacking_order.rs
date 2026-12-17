@@ -58,3 +58,35 @@ fn z_index_on_an_ordinary_static_block_does_not_create_a_context() {
         [255, 0, 0, 255],
     );
 }
+
+#[test]
+fn ordinary_paint_order_recovers_after_adding_and_removing_a_stacking_context() {
+    let mut tree = parse_html_document(
+        "<body style='margin:0'><div id='first' style='position:absolute;width:100px;height:100px;background:red'></div><div id='last' style='position:absolute;width:100px;height:100px;background:blue'></div></body>",
+        "https://stacking.example/", None,
+    ).unwrap();
+    let first = DocumentQueries::query_selector(&tree, tree.root(), "#first")
+        .unwrap()
+        .unwrap();
+    let last = DocumentQueries::query_selector(&tree, tree.root(), "#last")
+        .unwrap()
+        .unwrap();
+    for (extra, expected, color) in [
+        ("", last, [0, 0, 255, 255]),
+        ("z-index:1", first, [255, 0, 0, 255]),
+        ("", last, [0, 0, 255, 255]),
+    ] {
+        tree.set_attribute(
+            first,
+            "style",
+            &format!("position:absolute;width:100px;height:100px;background:red;{extra}"),
+        )
+        .unwrap();
+        let layout = LayoutTree::compute(&tree, 300., 200.);
+        assert_eq!(layout.element_from_point(50., 50.), Some(expected));
+        assert_eq!(
+            render_page_to_framebuffer(&tree, &layout).get_pixel(50, 50),
+            Some(color)
+        );
+    }
+}

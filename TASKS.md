@@ -164,18 +164,22 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
-- [ ] Resolve used-size read costs against `80804769` before promotion. Nine
-  paired release runs measured 100 width edits with computed reads at
-  1.178 → 1.394 ms (+0.247 ms paired), 100 height edits at
-  1.164 → 1.417 ms (+0.245 ms), and 1,000 unchanged width reads at
-  2.322 → 2.436 ms (+0.071 ms). Layout now supplies constrained used sizes;
-  do not restore authored values or duplicate style computation to reduce cost.
-  Recheck screenshot costs: ten plain-box captures increased by 0.366 ms paired;
-  18 broader paired runs measured ten table captures at +0.099 ms and 20 caption
-  tables at +0.002 ms. Differences varied in both directions; other broader
-  workloads improved in the combined paired medians. Preserve the independent
-  box-sizing results, 383 passing sampled WPT assertions, all three viewer
-  checks and fresh Okta login/separate-process Hub renewal.
+- [ ] Resolve remaining used-size read costs against `80804769` before promotion.
+  Eighteen paired release runs without concurrent builds measured 100 width
+  edits with computed reads at 1.176 → 1.237 ms (+0.069 ms paired), and
+  100 height edits at 1.155 → 1.243 ms (+0.086 ms). Layout must continue
+  supplying constrained used sizes without duplicate style computation.
+  Recheck ten table screenshots: 12.749 → 12.660 ms, but +0.084 ms paired;
+  individual paired differences ranged from -1.264 to +5.138 ms. Separate
+  timing variation from reproducible cost. Plain screenshots, unchanged/reused
+  width reads, ordinary style edits, layout, fonts, spacing and tables improved
+  in the combined paired medians. Preserve live computed-style views, intrinsic
+  sizing after formatting-context changes and paint/hit order after adding or
+  removing stacking contexts. Retain the independent box-sizing results,
+  sampled WPT assertions, all three viewer checks and fresh Okta login with
+  separate-process Hub renewal. The expanded reference check matches all
+  60 target geometry/computed-size/hit cases and 56 full-page images; its four
+  inline-block line-gap differences remain open.
 
 - [ ] Recheck the small anonymous-table costs against `fcce38bc`. Eighteen paired
   release runs across two campaigns without concurrent builds measured 100 color
@@ -355,7 +359,7 @@ prototype results do not establish support in the deployed browser.
   logins, each followed by a separate-process Hub renewal with matching
   identity and future expiry. These passes do not retrospectively classify
   the original generic failure.
-  The box-sizing candidate passed three fresh logins and independent
+  The layout/read-cost candidate passed three fresh logins and independent
   native Hub renewals, each matching identity and future expiry.
   Continue bounded fresh-login and separate-process Hub renewal checks,
   recording only fixed worker codes and output-shape, identity and expiry
@@ -370,6 +374,11 @@ prototype results do not establish support in the deployed browser.
   The box-sizing candidate retained all 376 baseline passing assertions and
   added seven passes in the 92-page sample, with no missing fixture responses.
   The 15 incomplete pages remain unresolved.
+  An expanded 105-page variables/nesting/border sample retained all 422
+  individually matched passing assertions against `5409c91c`, with no missing
+  fixture responses. Its 16 incomplete pages include the additional
+  `border-image-width-interpolation-math-functions.html`; the broader count
+  does not close the original incomplete pages or full-suite coverage.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
   assertions because nested `cssRules` are missing. Variant `?include=0` of
   `all-prop-revert-layer-noop.html` produces 15 failures because computed styles
