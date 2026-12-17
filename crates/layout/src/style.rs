@@ -277,6 +277,7 @@ impl ComputedStyle {
                     Display::None => "none".to_owned(),
                 };
             }
+            "font-size" => return format!("{}px", self.font_size),
             "color" => return self.color.clone(),
             "background-color" => return self.background_color.clone(),
             _ => {}
@@ -310,7 +311,11 @@ impl ComputedStyle {
             },
             "color" => self.color.clone(),
             "background-color" => self.background_color.clone(),
-            "font-size" => format!("{}px", self.font_size),
+            "font-weight" => "400".to_owned(),
+            "font-style" | "font-stretch" | "font-variant-caps" | "line-height" => {
+                "normal".to_owned()
+            }
+            "font-family" => "serif".to_owned(),
             "opacity" => format!("{}", self.opacity),
             "width" => self
                 .width
@@ -1292,16 +1297,14 @@ fn compute_single_element_style(
             if prop.starts_with("--") {
                 continue;
             }
-            if *important {
-                important_props.insert(prop.clone());
-            }
-            apply_declaration_with_viewport(
+            apply_cascaded_declaration(
                 &mut style,
                 parent_style,
                 prop,
                 val,
-                viewport_w,
-                viewport_h,
+                *important,
+                &mut important_props,
+                (viewport_w, viewport_h),
             );
         }
 
@@ -1320,14 +1323,15 @@ fn compute_single_element_style(
         // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
         if let (Some(inline_css), Some(inline_decls)) = (inline_css, inline_decls) {
             for (prop, val, important) in &inline_decls {
-                if !prop.starts_with("--") && (*important || !important_props.contains(prop)) {
-                    apply_declaration_with_viewport(
+                if !prop.starts_with("--") {
+                    apply_cascaded_declaration(
                         &mut style,
                         parent_style,
                         prop,
                         val,
-                        viewport_w,
-                        viewport_h,
+                        *important,
+                        &mut important_props,
+                        (viewport_w, viewport_h),
                     );
                 }
             }
@@ -1680,6 +1684,66 @@ pub fn unicode_titlecase_mapping(ch: char) -> Option<&'static str> {
     }
 }
 
+// Expand font after variable substitution, but before longhand importance checks.
+fn apply_cascaded_declaration(
+    style: &mut ComputedStyle,
+    parent: Option<&ComputedStyle>,
+    prop: &str,
+    value: &str,
+    important: bool,
+    important_props: &mut std::collections::BTreeSet<String>,
+    viewport: (f32, f32),
+) {
+    if prop == "font" {
+        let value = resolve_css_variables_with_custom(value, style.properties.custom());
+        let names = [
+            "font-style",
+            "font-weight",
+            "font-stretch",
+            "font-variant-caps",
+            "font-size",
+            "line-height",
+            "font-family",
+        ];
+        let values = if matches!(value.trim(), "inherit" | "initial" | "unset") {
+            std::array::from_fn(|_| value.trim().to_owned())
+        } else if let Some(font) = crate::parse_css_font_shorthand(&value) {
+            [
+                font.font_style,
+                font.font_weight,
+                font.font_stretch,
+                if font.small_caps {
+                    "small-caps"
+                } else {
+                    "normal"
+                }
+                .into(),
+                font.font_size,
+                font.line_height,
+                font.font_family,
+            ]
+        } else {
+            return;
+        };
+        for (name, value) in names.into_iter().zip(values) {
+            apply_cascaded_declaration(
+                style,
+                parent,
+                name,
+                &value,
+                important,
+                important_props,
+                viewport,
+            );
+        }
+    } else if important || !important_props.contains(prop) {
+        if important {
+            important_props.insert(prop.to_owned());
+        }
+        apply_declaration_with_viewport(style, parent, prop, value, viewport.0, viewport.1);
+    }
+}
+
 fn apply_declaration_with_viewport(
     style: &mut ComputedStyle,
     parent_style: Option<&ComputedStyle>,
@@ -1851,8 +1915,37 @@ fn apply_declaration_with_viewport(
         "top" => style.top = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h),
         "left" => style.left = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h),
         "font-size" => {
-            if let Some(px) = parse_px_with_viewport(val, style.font_size, viewport_w, viewport_h) {
+            let parent_size = parent_style.map_or(16., |p| p.font_size);
+            let px = match val {
+                "inherit" | "unset" => Some(parent_size),
+                "initial" | "medium" => Some(16.),
+                _ => parse_px_with_viewport(val, parent_size, viewport_w, viewport_h),
+            };
+            if let Some(px) = px {
                 style.font_size = px;
+            }
+        }
+        "font-weight" => {
+            let parent = parent_style.map_or_else(|| "400".into(), |p| p.get_property_value(prop));
+            let weight = match val {
+                "inherit" | "unset" => Some(parent.clone()),
+                "initial" => Some("400".into()),
+                _ => crate::compute_font_weight(val, &parent),
+            };
+            if let Some(weight) = weight {
+                style.properties.insert(prop.to_owned(), weight);
+            }
+        }
+        "font-family" | "font-style" | "font-stretch" | "font-variant-caps" | "line-height" => {
+            if matches!(val, "inherit" | "initial" | "unset") {
+                let value = if val != "initial"
+                    && let Some(parent) = parent_style
+                {
+                    parent.get_property_value(prop)
+                } else {
+                    ComputedStyle::default().get_property_value(prop)
+                };
+                style.properties.insert(prop.to_owned(), value);
             }
         }
         "grid-template-columns" => {

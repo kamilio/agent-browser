@@ -149,7 +149,11 @@ iframes expose restricted window objects while protecting their documents.
 Separate cross-origin child execution remains incomplete. Canvas text uses
 poe-code's bundled fonts, Rustybuzz shaping, and native antialiased glyph painting.
 Canvas text supports left-to-right and right-to-left base directions, start/end
-alignment, and saved direction state in pages and workers.
+alignment, and saved direction state in pages and workers. Canvas font assignments
+resolve absolute, element-relative and viewport sizes when assigned; invalid
+assignments preserve the previous font. Saved fonts retain their resolved size
+across style changes, and zero-size fonts produce no text pixels. These behaviors
+also apply to OffscreenCanvas and worker contexts.
 HTML `dir="auto"` resolves Unicode text direction and follows changes to text,
 form values, and slot assignments. `:dir()` follows HTML directionality; computed CSS
 and inherited canvas direction also account for CSS overrides and slot inheritance.

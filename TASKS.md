@@ -32,13 +32,15 @@ prototype results do not establish support in the deployed browser.
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
-  loading, canvas font units and validation, script segmentation, fallback
-  coverage and font-provided baseline tables. Invalid font assignments must
-  retain the previous valid font; `12pt Arial` must resolve to `16px Arial`,
-  and `0px Arial` must produce zero-sized text instead of the current 10px
-  fallback. Reconcile inherited canvas
-  direction with HTML directionality when CSS overrides it; the current inherited
-  direction follows computed CSS, matching Chromium's rendering behavior.
+  loading, upstream font grammar/unit coverage, synthetic small caps, stretch,
+  oblique angles, script segmentation, fallback coverage and font-provided
+  baseline tables. Resolve CSSOM ordering when `style.font` replaces existing
+  font longhands, remaining computed font-size/line-height units, comments in
+  font math, and fractional-size metric differences. Missing families and the
+  default serif still differ from the reference browser's font selection.
+  Reconcile inherited canvas direction with HTML directionality when CSS
+  overrides it; inherited direction currently follows computed CSS, matching
+  Chromium's rendering behavior.
   Verify dynamic font/style changes in both document and worker contexts, and
   compare shaped text metrics and rendered pixels with upstream references.
   Reduce the remaining canvas saved-state overhead before expanding font
@@ -51,6 +53,13 @@ prototype results do not establish support in the deployed browser.
   (+0.137 ms paired). Retain text-state restoration, enum validation and shared
   context accessors while reducing these costs; check nested, rotating and
   empty-stack workloads alongside repeated save/change/restore.
+  Font assignment also needs optimization: nine paired release runs against
+  `806a9054` measured 1,000 repeated assignments at 0.25 → 0.36 ms
+  (+0.111 ms paired), alternating two fonts with measurement at 5.66 → 5.75 ms
+  (+0.097 ms), and save/font-change/restore at 0.64 → 0.82 ms (+0.170 ms).
+  Preserve assignment-time resolution, invalid-value handling and saved font
+  snapshots; include cache eviction, changing text, context creation and ordinary
+  layout in the next comparison.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit

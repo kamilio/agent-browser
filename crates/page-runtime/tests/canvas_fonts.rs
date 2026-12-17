@@ -455,3 +455,124 @@ fn worker_offscreen_text_matches_window_pixels() {
         if(actual.length!==expected.length || actual.some((v,i)=>v!==expected[i]))throw Error('worker glyph pixels differ');
     "#, "check.js", timeout).unwrap();
 }
+
+const FONT_ASSIGNMENT_CHECKS: &str = r#"
+    function check(v,m){if(!v)throw Error(m)}
+    x.font='20px Arial';const initial=x.measureText('Hello').width;
+    for(const invalid of ['',null,undefined,123,'bogus','20px','-1px Arial','20px Arial,','italic italic 20px Arial','1001 20px Arial','calc(1px * 1px) Arial']) {
+        x.font=invalid;check(x.font==='20px Arial'&&x.measureText('Hello').width===initial,'invalid font '+invalid);
+    }
+    let calls=0;x.font={[Symbol.toPrimitive](hint){check(hint==='string','font conversion hint');calls++;return '12pt Arial'}};
+    check(calls===1&&x.font==='16px Arial','font assignment conversion');
+    try{x.font=Symbol();throw Error('accepted symbol')}catch(e){check(e instanceof TypeError,'font symbol')}
+    check(x.font==='16px Arial','failed conversion preserves font');
+    for(const [input,px] of [['12pt',16],['1pc',16],['1in',96],['2.54cm',96],['25.4mm',96],['101.6q',96],['.5px',.5],['1e1px',10],['+20PX',20],['calc(10px + 2px)',12],['min(20px,30px)',20],['0px',0]]) {
+        x.font=px+'px Arial';const reference=x.measureText('Hello');x.clearRect(0,0,400,100);x.fillText('Hello',0,80);
+        const pixels=Array.from(x.getImageData(0,0,400,100).data);
+        x.font=input+' Arial';check(x.font===px+'px Arial','canonical '+input);
+        check(Math.abs(x.measureText('Hello').width-reference.width)<1e-9,'metric unit '+input);
+        x.clearRect(0,0,400,100);x.fillText('Hello',0,80);
+        check(x.getImageData(0,0,400,100).data.every((v,i)=>v===pixels[i]),'paint unit '+input);
+    }
+    for(let pass=0;pass<2;pass++)for(let size=0;size<24;size++) {
+        x.font=size+'px Arial';check(Math.abs(x.measureText('Hello').width-initial*size/20)<1e-8,'rotating font sizes');
+    }
+    x.font='0px Arial';check(x.measureText('Hello').width===0,'zero width');
+    x.clearRect(0,0,400,100);x.fillText('Hello',0,80);check(x.getImageData(0,0,400,100).data.every(v=>v===0),'zero pixels');
+    x.font='20px Arial';x.save();x.font='12pt monospace';x.save();x.font='0px Arial';x.restore();check(x.font==='16px monospace','inner font');x.restore();check(x.font==='20px Arial','outer font');
+    const width=x.measureText('Hello').width;
+    Object.defineProperty(x,'font',{configurable:true,value:'40px Arial'});
+    check(x.measureText('Hello').width===width,'drawing uses internal font state');delete x.font;
+    x.save();x.font='24px Arial';x.reset();x.restore();check(x.font==='10px sans-serif','reset discards font stack');
+"#;
+
+#[test]
+fn canvas_font_assignment_resolves_units_and_preserves_invalid_state() {
+    check(&format!(
+        "for(const offscreen of [false,true]){{const x=(offscreen?new OffscreenCanvas(400,100):document.createElement('canvas')).getContext('2d');{FONT_ASSIGNMENT_CHECKS}}}"
+    ));
+}
+
+#[test]
+fn worker_canvas_font_assignment_resolves_units_and_preserves_invalid_state() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body>",
+        "https://fonts.test/",
+        None,
+    )
+    .unwrap();
+    let script = format!(
+        "try{{const x=new OffscreenCanvas(400,100).getContext('2d');{FONT_ASSIGNMENT_CHECKS};postMessage('ok')}}catch(e){{postMessage(String(e))}}"
+    );
+    page.evaluate(&format!("let result;const w=new Worker(URL.createObjectURL(new Blob([String.raw`{script}`],{{type:'text/javascript'}})));w.onmessage=e=>{{result=e.data;w.terminate()}}"),"worker.js",Duration::from_secs(5)).unwrap();
+    page.advance_timers(Duration::from_millis(50), Duration::from_secs(5))
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("result", "result.js", Duration::from_secs(5))
+            .unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn canvas_font_relative_sizes_resolve_at_assignment_and_survive_style_changes() {
+    check(
+        r#"
+        document.documentElement.style.fontSize='16px';c.style.fontSize='20px';c.style.fontFamily='Arial';
+        ctx.font='2em Arial';check(ctx.font==='40px Arial','element em');const width=ctx.measureText('Hello').width;
+        ctx.save();c.style.fontSize='30px';check(ctx.font==='40px Arial'&&ctx.measureText('Hello').width===width,'assignment snapshot');
+        ctx.font='2em Arial';check(ctx.font==='60px Arial','reassignment observes style');ctx.restore();check(ctx.font==='40px Arial','restore does not resolve again');
+        ctx.font='200% Arial';check(ctx.font==='60px Arial','percentage size');ctx.font='2rem Arial';check(ctx.font==='32px Arial','root size');
+        document.documentElement.style.fontSize='24px';ctx.font='2rem Arial';check(ctx.font==='48px Arial','changed root size');
+        c.style.fontSize='20px';ctx.font='1ex Arial';check(Math.abs(parseFloat(ctx.font)-10.5664)<.001,'font x-height');
+        ctx.font='1ch Arial';check(Math.abs(parseFloat(ctx.font)-11.123)<.001,'font zero advance');
+        ctx.font='1cap Arial';check(Math.abs(parseFloat(ctx.font)-13.7598)<.001,'font cap-height');
+        const d=document.createElement('canvas').getContext('2d');d.font='2em Arial';check(d.font==='20px Arial','detached base');
+        c.remove();ctx.font='2em Arial';check(ctx.font==='20px Arial','detachment invalidates style');
+        const off=new OffscreenCanvas(1,1).getContext('2d');off.font='2em Arial';check(off.font==='20px Arial','offscreen em');
+        off.font='2rem Arial';check(off.font==='20px Arial','offscreen rem');off.font='200% Arial';check(off.font==='0px Arial','offscreen percentage');
+    "#,
+    );
+}
+
+#[test]
+fn canvas_font_uses_cascaded_shorthand_and_relative_weight() {
+    check(
+        r#"
+        const sheet=document.createElement('style');document.head.appendChild(sheet);
+        function expect(css, size, weight=400) {
+            c.setAttribute('style',css);ctx.font='2em Arial';
+            check(ctx.font===size*2+'px Arial','shorthand size '+css+': '+ctx.font);
+            ctx.font='bolder 20px Arial';
+            check(ctx.font===(weight<350?'':weight<550?'bold ':'900 ')+'20px Arial','relative weight '+css+': '+ctx.font);
+        }
+        expect('font:20px Arial',20);
+        expect('font:italic bold 20px/1.5 Arial;font-size:30px',30,700);
+        expect('font-size:30px;font:20px Arial',20);
+        expect('font:20px Arial !important;font-size:30px',20);
+        expect('font-size:30px !important;font:20px Arial',30);
+        sheet.textContent='canvas{font:700 22px Arial !important}';
+        expect('font:20px Arial',22,700);
+        expect('font:20px Arial !important',20);
+        sheet.textContent='canvas{font-size:28px !important}';
+        expect('font:bold 20px Arial',28,700);
+        sheet.textContent='canvas{font:var(--canvas-font)}';
+        expect('--canvas-font:700 24px Arial',24,700);
+        sheet.remove();
+        document.body.style.font='700 26px Arial';
+        expect('',26,700);expect('font:inherit',26,700);expect('font:initial',16);
+        expect('font:20px Arial;font-size:2em',52);
+        c.setAttribute('style','font:20px Arial');ctx.font='1lh Arial';check(ctx.font==='23px Arial','normal line height '+ctx.font);
+        c.setAttribute('style','font:20px/1.5 Arial');ctx.font='1lh Arial';check(ctx.font==='30px Arial','explicit line multiplier');
+        c.setAttribute('style','font:20px/40px Arial');ctx.font='1lh Arial';check(ctx.font==='40px Arial','explicit line length');
+        ctx.font='lighter 20px Arial';check(ctx.font==='100 20px Arial','lighter weight');
+        const detached=document.createElement('canvas').getContext('2d');
+        detached.font='1lh Arial';check(detached.font==='11px Arial','detached line height '+detached.font);
+    "#,
+    );
+}

@@ -1,5 +1,7 @@
 pub mod box_model;
 mod flex_layout;
+mod font;
+pub use font::{CssFontShorthand, parse_css_font_shorthand, font_family_names, resolve_font_size};
 pub mod image_decoder;
 pub mod image_encoder;
 mod properties;
@@ -2427,76 +2429,6 @@ pub fn parse_font_wide_declarations(source: &str) -> Option<Vec<(&'static str, S
         ("font-weight", val.clone()),
         ("line-height", val),
     ])
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CssFontShorthand {
-    pub font_style: String,
-    pub font_weight: String,
-    pub font_size: String,
-    pub line_height: String,
-    pub font_family: String,
-}
-
-/// Parses a CSS `font` shorthand (`[italic|normal] [bold|400|700] <font-size>[/<line-height>] <font-family>`),
-/// mirroring `src/css-font.ts`.
-pub fn parse_css_font_shorthand(source: &str) -> Option<CssFontShorthand> {
-    let tokens: Vec<&str> = source.split_whitespace().collect();
-    if tokens.len() < 2 {
-        return None;
-    }
-    let mut font_style = "normal".to_owned();
-    let mut font_weight = "400".to_owned();
-    let mut idx = 0usize;
-    while idx + 1 < tokens.len() {
-        let low = tokens[idx].to_ascii_lowercase();
-        if matches!(low.as_str(), "italic" | "oblique" | "normal") {
-            font_style = low;
-            idx += 1;
-        } else if matches!(
-            low.as_str(),
-            "bold"
-                | "bolder"
-                | "lighter"
-                | "100"
-                | "200"
-                | "300"
-                | "400"
-                | "500"
-                | "600"
-                | "700"
-                | "800"
-                | "900"
-        ) {
-            font_weight = if low == "bold" { "700".to_owned() } else { low };
-            idx += 1;
-        } else {
-            break;
-        }
-    }
-    if idx + 1 >= tokens.len() {
-        return None;
-    }
-    let size_token = tokens[idx];
-    let (font_size, line_height) = if let Some((sz, lh)) = size_token.split_once('/') {
-        (sz.trim().to_owned(), lh.trim().to_owned())
-    } else {
-        (size_token.trim().to_owned(), "normal".to_owned())
-    };
-    if font_size.is_empty() || !font_size.chars().next()?.is_ascii_digit() {
-        return None;
-    }
-    let font_family = tokens[idx + 1..].join(" ").trim().to_owned();
-    if font_family.is_empty() {
-        return None;
-    }
-    Some(CssFontShorthand {
-        font_style,
-        font_weight,
-        font_size,
-        line_height,
-        font_family,
-    })
 }
 
 #[derive(Clone, Debug, PartialEq)]

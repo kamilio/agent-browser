@@ -115,7 +115,17 @@ impl StyleProperties {
 
     pub(crate) fn inherit(parent: &Self) -> Self {
         let mut ordinary = BTreeMap::new();
-        for name in ["text-align", "text-transform", "direction"] {
+        for name in [
+            "text-align",
+            "text-transform",
+            "direction",
+            "font-family",
+            "font-weight",
+            "font-style",
+            "font-stretch",
+            "font-variant-caps",
+            "line-height",
+        ] {
             if let Some(value) = parent.ordinary.get(name) {
                 ordinary.insert(name.to_owned(), value.clone());
             }

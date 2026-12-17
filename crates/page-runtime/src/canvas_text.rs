@@ -39,11 +39,12 @@ impl CanvasFont {
 
 pub(crate) fn text<'js>(
     ctx: Ctx<'js>,
-    text: String,
-    css: String,
+    mut text: String,
+    primary: usize,
+    size: f64,
+    small_caps: bool,
     paint: bool,
     rtl: bool,
-    selection: &mut Option<(String, usize, f64)>,
 ) -> Result<Object<'js>> {
     static FONTS: OnceLock<[CanvasFont; 15]> = OnceLock::new();
     let fonts = FONTS.get_or_init(|| {
@@ -53,29 +54,12 @@ pub(crate) fn text<'js>(
             bounds: Mutex::new(HashMap::new()),
         })
     });
-    let (primary, size) = if let Some((_, primary, size)) = selection
-        .as_ref()
-        .filter(|(previous, _, _)| *previous == css)
-    {
-        (*primary, *size)
-    } else {
-        let parsed = agent_browser_layout::parse_css_font_shorthand(&css).unwrap_or_else(|| {
-            agent_browser_layout::parse_css_font_shorthand("10px sans-serif").unwrap()
-        });
-        let size = parsed
-            .font_size
-            .strip_suffix("px")
-            .and_then(|s| s.parse::<f64>().ok())
-            .filter(|s| s.is_finite() && *s > 0.)
-            .unwrap_or(10.);
-        let bold = parsed.font_weight.parse::<u16>().is_ok_and(|w| w >= 600)
-            || parsed.font_weight == "bolder";
-        let primary =
-            pdf_ast_rust::builtin_font(&parsed.font_family, bold, parsed.font_style != "normal")
-                .unwrap_or(usize::from(bold) + 2 * usize::from(parsed.font_style != "normal"));
-        *selection = Some((css, primary, size));
-        (primary, size)
-    };
+    if primary >= fonts.len() || !size.is_finite() || size < 0. {
+        return Err(Exception::throw_type(&ctx, "Invalid canvas font"));
+    }
+    if size == 0. {
+        text.clear();
+    }
     let glyphs = paint.then(|| Array::new(ctx.clone())).transpose()?;
     let mut bitmaps = HashMap::<(usize, u16), Object<'js>>::new();
     let mut advance = 0.;
@@ -145,7 +129,16 @@ pub(crate) fn text<'js>(
                     rustybuzz::Direction::LeftToRight
                 });
                 buffer.guess_segment_properties();
-                let shaped = rustybuzz::shape(shaping_face, &[], buffer);
+                let features = [rustybuzz::Feature::new(
+                    rustybuzz::ttf_parser::Tag::from_bytes(b"smcp"),
+                    1,
+                    ..,
+                )];
+                let shaped = rustybuzz::shape(
+                    shaping_face,
+                    if small_caps { &features } else { &[] },
+                    buffer,
+                );
                 for (info, position) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
                     let glyph = info.glyph_id as u16;
                     let glyph_x = advance + f64::from(position.x_offset) * scale;
