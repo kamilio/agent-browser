@@ -161,6 +161,17 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
+- [ ] Resolve native CDP evaluation costs against `d7fcb9b1` before promotion.
+  Eighteen paired release runs without concurrent builds measured 1,000 rotating
+  font writes at 4.655 → 4.906 ms (median paired +0.221 ms), 100 border edits
+  at 1.411 → 1.465 ms (+0.055 ms), 100 width edits/readbacks at
+  1.584 → 1.602 ms (+0.022 ms), and 100 color edits at 1.242 → 1.264 ms
+  (+0.015 ms). Mixed spacing and caption tables increased by 0.004 ms and
+  0.002 ms paired; ten screenshots increased by 0.079 ms. Styled layout
+  improved by 0.049 ms and ordinary tables by 0.002 ms paired. Preserve direct
+  host evaluation, statement completion, promises and errors, callback ordering,
+  existing execution limits, all three viewer checks and fresh login/renewal.
+
 - [ ] Recheck the small anonymous-table costs against `fcce38bc`. Eighteen paired
   release runs across two campaigns without concurrent builds measured 100 color
   edits at 1.239 → 1.258 ms (median paired +0.012 ms), 100 border edits at
@@ -321,6 +332,14 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
+- [ ] Restore a runnable independent live Zoom verifier for the remaining
+  recording, participant audio, video and chat features. Automations removed
+  `scripts/test-agent-browser-zoom.ts` in `fd5c2975b` with the retired voice/avatar
+  features; its README references no longer identify an executable check.
+  Keep removed Live/voice/avatar controls out of acceptance. Use the authorized
+  room and a separate candidate binary, verify admission, received audio/video,
+  chat, recording continuity, departure and cleanup, and preserve the existing
+  timing limits. Fresh Okta login and Hub renewal do not cover this gate.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1
   with `LOGIN_FAILED` after two successful logins and renewals. Instrumented
@@ -331,7 +350,7 @@ prototype results do not establish support in the deployed browser.
   logins, each followed by a separate-process Hub renewal with matching
   identity and future expiry. These passes do not retrospectively classify
   the original generic failure.
-  The anonymous-table candidate passed three fresh logins and independent
+  The native-evaluation candidate passed three fresh logins and independent
   native Hub renewals, each matching identity and future expiry.
   Continue bounded fresh-login and separate-process Hub renewal checks,
   recording only fixed worker codes and output-shape, identity and expiry
@@ -343,7 +362,7 @@ prototype results do not establish support in the deployed browser.
   successful harness completion and retain all 376 passing assertions. Preload
   the static fixture dependencies before comparing results; fetching them on first request
   previously left helper functions undefined and one stylesheet unloaded.
-  The anonymous-table candidate retained all 376 baseline passing assertions
+  The native-evaluation candidate retained all 376 baseline passing assertions
   in the 92-page sample, with no missing fixture responses. The
   15 incomplete pages remain unresolved.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
@@ -360,7 +379,6 @@ prototype results do not establish support in the deployed browser.
   navigation and initialization across slow script/timer callbacks. The five
   local slow-initialization fixtures now complete, but the full live-page
   campaign remains open; shell rendering alone is insufficient.
-  Two local viewer navigation checks still fail on the anonymous-table candidate
-  as on the preceding versions: inspection of a response with a script policy
-  is rejected, so the navigation assertions cannot complete. The native JPEG display/interaction
-  check passes; restore the separate navigation checks without weakening them.
+  Preserve the three local viewer checks for JPEG display/interaction, link/form
+  navigation and HTTP redirects/response initialization while completing the
+  broader campaign.

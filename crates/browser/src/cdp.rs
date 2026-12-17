@@ -6290,13 +6290,12 @@ fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_
             }
         }
     }
-    let step1 = format!(
-        r#"(() => {{
+    let completion = format!(
+        r#"(__v) => {{
             globalThis.__cdpPendingEvals = globalThis.__cdpPendingEvals || {{}};
             const __entry = {{ pending: false, res: undefined, err: null }};
             globalThis.__cdpPendingEvals[{req_id}] = __entry;
             try {{
-                const __v = (0, eval)({expr:?});
                 if (__v && typeof __v.then === 'function') {{
                     __entry.pending = true;
                     __v.then(
@@ -6309,15 +6308,22 @@ fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_
             }} catch (e) {{
                 __entry.err = String(e && e.message ? e.message : e);
             }}
-        }})()"#
+        }}"#
     );
-    if let Err(err) = target.session.evaluate(&step1)
+    let mut evaluated = target.session.evaluate_with_handler(expr, &completion);
+    if let Err(err) = &evaluated
         && is_live_https
         && err.to_string().contains("out of memory")
         && target.session.recover_from_js_oom()
     {
         target.apply_bindings_and_init_scripts();
-        let _ = target.session.evaluate(&step1);
+        evaluated = target.session.evaluate_with_handler(expr, &completion);
+    }
+    if let Err(err) = evaluated {
+        return format!(
+            r#"{{"result":{{"type":"undefined"}},"exceptionDetails":{{"text":"{}"}}}}"#,
+            escape_json(&err.to_string()),
+        );
     }
     let is_raf_only = expr.contains("requestAnimationFrame(") && !expr.contains("fetch(");
     let is_async_net = expr.contains("fetch(")
@@ -6434,7 +6440,7 @@ fn evaluate_cdp_expression_with_id(target: &mut CdpTargetEntry, expr: &str, req_
         };
         if is_oom && target.session.recover_from_js_oom() {
             target.apply_bindings_and_init_scripts();
-            let _ = target.session.evaluate(&step1);
+            let _ = target.session.evaluate_with_handler(expr, &completion);
             step2_res = target.session.evaluate_to_string(&step2);
         }
     }
@@ -7762,6 +7768,61 @@ fn extract_json_array_raw(json: &str, key: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod evaluation_tests {
+    use super::*;
+
+    #[test]
+    fn cdp_preserves_script_completions_and_promises_on_response_policy_pages() {
+        let mut state = CdpEngineState::default();
+        let target = state.targets.get_mut("page-1").unwrap();
+        target.init_scripts.push((
+            "evaluation-init".into(),
+            "globalThis.initialized=42; globalThis.rejections=0; addEventListener('unhandledrejection',()=>rejections++)".into(),
+        ));
+        load_cdp_http_response(
+            target,
+            HttpResponse {
+                status: 200,
+                final_url: agent_browser_net::ParsedUrl::parse("http://viewer.test/page").unwrap(),
+                redirect_chain: vec![],
+                headers: vec![("content-type".into(), "text/html".into())],
+                body:
+                    b"<title>Actual response</title><script>globalThis.pageScriptRan=true</script>"
+                        .to_vec(),
+                csp_headers: vec!["script-src 'none'".into()],
+            },
+            CookieJar::default(),
+            false,
+        )
+        .unwrap();
+        for (index, (source, expected)) in [
+            ("document.title", r#""value":"Actual response""#),
+            ("initialized", r#""value":42"#),
+            ("typeof pageScriptRan", r#""value":"undefined""#),
+            ("var n=3; if(n===3){n+4}", r#""value":7"#),
+            ("Promise.resolve(8).then(n=>n+1)", r#""value":9"#),
+            (
+                "Promise.reject(new Error('promise failed'))",
+                "promise failed",
+            ),
+            ("throw new Error('script failed')", "script failed"),
+            ("const =", "exceptionDetails"),
+            ("({get then(){throw Error('then failed')}})", "then failed"),
+            ("rejections", r#""value":0"#),
+            ("globalThis.eval=()=>99; 12", r#""value":12"#),
+            ("13", r#""value":13"#),
+            ("document.body", r#""subtype":"node""#),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let result = evaluate_cdp_expression_with_id(target, source, index as u64 + 1);
+            assert!(result.contains(expected), "{source}: {result}");
+        }
+    }
 }
 
 #[cfg(test)]

@@ -201,18 +201,14 @@ blocked diagnostic writes, worker transport and the bundled Rust/JS handoff.
 The old 40 ms audio buffer is a fault-injection control which must reproduce gaps.
 Live websites, SafeJS, sockets and TTY/PTY checks are separate acceptance gates.
 
-For the independent Zoom receiver on Ubuntu hosts with restricted user
-namespaces, use the installed Chrome covered by its AppArmor profile. The
-Automations verifier `scripts/test-agent-browser-zoom.ts` accepts
-`--chromium-executable=/opt/chrome-for-testing/chrome-linux64/chrome` and
-`--agent-browser-executable=/absolute/path/to/candidate/agent-browser`.
-This keeps the reference browser sandbox enabled and tests the native candidate
-without replacing the deployed executable.
+The Automations live verifier `scripts/test-agent-browser-zoom.ts` was removed
+with the retired voice/avatar features. Restoring its checks for the remaining
+meeting features is pending in [TASKS.md](TASKS.md); the historical measurements
+below do not replace fresh verification of a candidate.
 
-Add `--participant-audio` to test simultaneous source isolation, durable receipt
-writes, retries while audio arrives, and partial final chunks. Add
-`--incoming-video --video-latency --soak-minutes=30` for the separate endurance
-gate with bidirectional audio and received video.
+Independent Zoom receivers on Ubuntu hosts with restricted user namespaces use
+the installed Chrome covered by its AppArmor profile. Candidate tests must use
+a separate native executable to preserve the deployed browser.
 
 Put the intended Bun executable on the browser process's `PATH`, including when
 launching through systemd. Starting the verifier with an absolute Bun path does

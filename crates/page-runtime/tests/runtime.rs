@@ -59,6 +59,53 @@ fn classic_globals_persist_and_pages_are_isolated() {
 }
 
 #[test]
+fn host_evaluation_handles_completion_before_promise_jobs_without_serializing() {
+    let mut page = page();
+    page.evaluate_with_handler(
+        "globalThis.order=[]; Promise.resolve().then(()=>order.push('job')); globalThis.object={toJSON(){throw Error('serialized')}}; object",
+        "inspector.js",
+        Duration::from_secs(2),
+        "value => { if(value!==object)throw Error('identity'); order.push('handler'); }",
+    ).unwrap();
+    run(
+        &mut page,
+        "if(order.join()!=='handler,job')throw Error(order)",
+    )
+    .unwrap();
+}
+
+#[test]
+fn host_evaluation_handler_uses_the_source_budget_and_deadline() {
+    let mut limited = PageRuntime::new(Limits {
+        memory_bytes: 8 * 1024 * 1024,
+        stack_bytes: 256 * 1024,
+        source_bytes: 16,
+    })
+    .unwrap();
+    assert_eq!(
+        limited.evaluate_with_handler(
+            "1",
+            "inspector.js",
+            Duration::from_secs(2),
+            "() => { globalThis.executed=true; }"
+        ),
+        Err(RuntimeError::SourceTooLarge),
+    );
+    assert!(!limited.is_closed());
+    let mut page = page();
+    assert_eq!(
+        page.evaluate_with_handler(
+            "1",
+            "inspector.js",
+            Duration::from_millis(10),
+            "() => { while(true){} }"
+        ),
+        Err(RuntimeError::TimedOut),
+    );
+    assert!(page.is_closed());
+}
+
+#[test]
 fn argument_counts_preserve_missing_values_and_observable_arguments_objects() {
     run(
         &mut page(),

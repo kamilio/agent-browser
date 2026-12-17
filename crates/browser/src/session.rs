@@ -3106,6 +3106,12 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             .evaluate_to_string(script, "session_eval.js", timeout)
     }
 
+    pub fn evaluate_with_handler(&mut self, script: &str, handler: &str) -> Result<(), RuntimeError> {
+        let timeout = self.effective_eval_timeout(script);
+        self.page_mut()?
+            .evaluate_with_handler(script, "session_eval.js", timeout, handler)
+    }
+
     pub fn current_url(&self) -> Option<&str> {
         self.history
             .get(self.history_index)

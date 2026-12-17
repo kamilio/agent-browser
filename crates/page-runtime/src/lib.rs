@@ -1542,6 +1542,30 @@ impl PageRuntime {
         filename: &str,
         timeout: Duration,
     ) -> Result<String, RuntimeError> {
+        self.evaluate_result(source, filename, timeout, None)
+    }
+
+    /// Evaluate a host-supplied script and pass its completion value to a
+    /// JavaScript handler before draining Promise jobs. Both scripts enter the
+    /// engine directly, without calling the page's global `eval` function.
+    pub fn evaluate_with_handler(
+        &mut self,
+        source: &str,
+        filename: &str,
+        timeout: Duration,
+        handler: &str,
+    ) -> Result<(), RuntimeError> {
+        self.evaluate_result(source, filename, timeout, Some(handler))
+            .map(|_| ())
+    }
+
+    fn evaluate_result(
+        &mut self,
+        source: &str,
+        filename: &str,
+        timeout: Duration,
+        handler: Option<&str>,
+    ) -> Result<String, RuntimeError> {
         if self.is_closed() {
             return Err(RuntimeError::Closed);
         }
@@ -1549,7 +1573,7 @@ impl PageRuntime {
             self.close();
             return Err(RuntimeError::Cancelled);
         }
-        if source.len() > self.limits.source_bytes {
+        if source.len().saturating_add(handler.map_or(0, str::len)) > self.limits.source_bytes {
             return Err(RuntimeError::SourceTooLarge);
         }
         let end = Instant::now()
@@ -1565,7 +1589,7 @@ impl PageRuntime {
                 false
             }
         });
-        let result = self.execute_to_string(source, filename);
+        let result = self.execute_result(source, filename, handler);
         if set_live_dl && let Some(ref d) = self.dom {
             d.borrow_mut().live_load_deadline = None;
         }
@@ -2146,7 +2170,7 @@ impl PageRuntime {
                 false
             }
         });
-        let result = self.execute_to_string(source, "inline.js");
+        let result = self.execute_result(source, "inline.js", None);
         if set_live_dl && let Some(ref d) = self.dom {
             d.borrow_mut().live_load_deadline = None;
         }
@@ -2156,7 +2180,12 @@ impl PageRuntime {
         result
     }
 
-    fn execute_to_string(&self, source: &str, filename: &str) -> Result<String, RuntimeError> {
+    fn execute_result(
+        &self,
+        source: &str,
+        filename: &str,
+        handler: Option<&str>,
+    ) -> Result<String, RuntimeError> {
         if let Some(error) = self.stop_reason() {
             return Err(error);
         }
@@ -2164,7 +2193,19 @@ impl PageRuntime {
         self.record_script_fingerprint(source);
         let engine = self.engine.as_ref().ok_or(RuntimeError::Closed)?;
         let script_result: Result<String, RuntimeError> = engine.context.with(|ctx| {
-            self.ensure_eval_headroom(engine, &ctx, source.len())?;
+            self.ensure_eval_headroom(
+                engine,
+                &ctx,
+                source.len().saturating_add(handler.map_or(0, str::len)),
+            )?;
+            let callback: Option<Function> = match handler {
+                Some(handler) => Some(
+                    ctx.eval(handler)
+                        .catch(&ctx)
+                        .map_err(|error| self.map_js_error(&ctx, error))?,
+                ),
+                None => None,
+            };
             let mut options = EvalOptions::default();
             options.strict = false;
             options.filename = Some(filename.to_owned());
@@ -2172,6 +2213,13 @@ impl PageRuntime {
                 .eval_with_options(source, options)
                 .catch(&ctx)
                 .map_err(|error| self.map_js_error(&ctx, error))?;
+            if let Some(callback) = callback {
+                callback
+                    .call::<_, ()>((val,))
+                    .catch(&ctx)
+                    .map_err(|error| self.map_js_error(&ctx, error))?;
+                return Ok(String::new());
+            }
             if val.is_undefined() {
                 return Ok("undefined".to_owned());
             }
