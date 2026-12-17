@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { existsSync } from "node:fs";
-import { mediaWorkerBootstrap, readVideoQos, readVideoEncoderStats, readVideoCaptureStats } from "./zoom-media-worker.mjs";
+import { mediaWorkerBootstrap, readVideoQos, readVideoEncoderStats, readVideoDecoderStats, readVideoCaptureStats } from "./zoom-media-worker.mjs";
 
 function transport({ failDiagnostics = false, threadCpu = true, threadPath, url = "wss://example.test/media?type=a" } = {}) {
 	const packets = [];
@@ -264,4 +264,20 @@ test("SDK capture reports expose only their numeric frame history", () => {
 		{ at: 1001, reportedAt: 1000, timerCalls: 94, capturedFrames: 90, framesPerSecond: [30,29,31] });
 	for (const data of ["WCL_M,VCAPTURE:1000-94-90-0-2-30|29|31", "WCL_M,VCAPTURE:1000-94-90-0-1-private", "WCL_M,VCAPTURE:1000-94-90-0-3-30||31", "other report"])
 		assert.equal(readVideoCaptureStats({ status: 21, data }), undefined);
+});
+
+test("video decoder counters retain signed timestamps and distinguish sources without payloads", () => {
+	const envelope = { status: 203, kind: "video", type: "inbound-rtp", nodeId: 16778242, token: "private" };
+	const counters = { timestamp: -2044637759, rtt: 7, jitter: 2, frameWidth: 640, frameHeight: 360,
+		framesPerSecond: 27, packetsLost: 3, packetsReceived: 130, framesDecoded: 270 };
+	assert.deepEqual(readVideoDecoderStats({ ...envelope, ...counters }, 99), { at: 99, id: 16778240, ssrc: 16778242, ...counters });
+	assert.equal(readVideoDecoderStats({ ...envelope, ...counters, nodeId: 16783362 }).id, 16783360);
+	assert.deepEqual(readVideoDecoderStats({ ...envelope, ...counters,
+		bytesReceived: 120000n, jitterBufferEmittedCount: 270n }, 99),
+		{ at: 99, id: 16778240, ssrc: 16778242, ...counters });
+	for (const change of [{ status: 202 }, { kind: "audio" }, { type: "outbound-rtp" },
+		{ nodeId: 0 }, { nodeId: 1023 }, { nodeId: -1 }, { nodeId: 2**32 }, { nodeId: 0.5 }, { nodeId: "42" },
+		{ timestamp: Infinity }, { rtt: NaN }, { framesDecoded: -1 },
+		{ packetsReceived: null }, { jitter: undefined }])
+		assert.equal(readVideoDecoderStats({ ...envelope, ...counters, ...change }), undefined);
 });

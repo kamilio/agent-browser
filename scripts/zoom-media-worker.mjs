@@ -238,6 +238,22 @@ export function readVideoEncoderStats(message, now = Date.now()) {
 	return result;
 }
 
+/** Per-source decoder totals separate transport/codec progress from painted frames. */
+export function readVideoDecoderStats(message, now = Date.now()) {
+	if (message?.status !== 203 || message.kind !== "video" || message.type !== "inbound-rtp" ||
+		!Number.isInteger(message.nodeId) || message.nodeId < 1024 || message.nodeId > 0xffffffff) return undefined;
+	// Decoder reports use a stream SSRC; roster and painted frames use its participant ID.
+	const result = { at: now, id: (message.nodeId & ~1023) >>> 0, ssrc: message.nodeId };
+	for (const field of ["timestamp", "rtt", "jitter", "frameWidth", "frameHeight", "framesPerSecond",
+		"packetsLost", "packetsReceived", "framesDecoded"]) {
+		const value = message[field];
+		if (typeof value !== "number" || !Number.isFinite(value) ||
+			(value < 0 && field !== "timestamp")) return undefined;
+		result[field] = value;
+	}
+	return result;
+}
+
 /** The SDK capture report precedes its native encoder's frame filtering. */
 export function readVideoCaptureStats(message, now = Date.now()) {
 	if (message?.status !== 21 || typeof message.data !== "string" || message.data.length > 1024) return undefined;

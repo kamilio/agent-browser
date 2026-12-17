@@ -13,7 +13,7 @@ import { mediaLog } from "./media-log.mjs";
 import { MediaDecoder, MediaMessage, mediaWriter } from "./media-pipe.mjs";
 import { audioKeyPdu } from "./zoom-media-protocol.mjs";
 import { MediaPortRouter, mediaPortBootstrap } from "./zoom-media-ports.mjs";
-import { mediaWorkerBootstrap, readVideoQos, readVideoEncoderStats, readVideoCaptureStats } from "./zoom-media-worker.mjs";
+import { mediaWorkerBootstrap, readVideoQos, readVideoEncoderStats, readVideoDecoderStats, readVideoCaptureStats } from "./zoom-media-worker.mjs";
 import { workerAudioCommands } from "./worker-audio-clock.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -336,6 +336,7 @@ const breakoutState = {
 		return userNodeList;
 	};
 	const ignoreWorkerErr = name => err => { try { err?.preventDefault?.(); } catch {} log(`${name} error: ${err?.message || err}`); };
+	const videoDecoders = new Map();
 	let videoReceiveReady = false, videoReceiveFrames = 0, videoReceiveErrors = 0, lastReceivedFrameAt = 0;
 	let videoQos, videoEncoderStats, videoCaptureStats;
 	let videoReceiveConfiguration;
@@ -390,6 +391,8 @@ const breakoutState = {
 			if (videoReceiveWorker) return;
 			videoReceiveWorker = ports.attach(mediaWorker([wrapWorkerCode(videoRaw, "/tmp/video.decode.wasm")]), "video-decode");
 			videoReceiveWorker.onmessage = e => {
+				const decoder = readVideoDecoderStats(e.data);
+				if (decoder && rosterState.has(decoder.id)) { videoDecoders.set(decoder.id, decoder); return; }
 				if (e.data?.status === 30) videoReceiveWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: videoWasm });
 				else if (e.data?.status === 7) { videoReceiveReady = true; startVideoReceive(); }
 				else if (e.data?.cmd === 133) {
@@ -401,6 +404,9 @@ const breakoutState = {
 					videoReceiveWorker.postMessage({ command: "RenderInMain" });
 					videoReceiveWorker.postMessage({ command: "VideoPlayStatus", data: { isVideoPlayWork: true } });
 					videoReceiveConfiguration.start();
+					// Without SDK receiver reporting, two full-motion streams lose roughly
+					// half their frames during startup. Keep reporting active from initialization.
+					videoReceiveWorker.postMessage({ command: 160, data: { isVideo: true, enable: true } });
 				} else if (e.data?.status === 0 && e.data.data instanceof Uint8Array) {
 					const frame = e.data;
 					retainVideoFrame(frame); lastReceivedFrameAt = Date.now();
@@ -890,13 +896,14 @@ const breakoutState = {
 	}, 10);
 	let previousFaults = "", lastFaultLog = 0, diagnosticWriteFailed = false;
 	startAsyncPoll(async () => {
+		for (const id of videoDecoders.keys()) if (!rosterState.has(id) || !cameraStates.get(id)) videoDecoders.delete(id);
 		const stats = { ...(audioInputStats ?? speechPlayout.snapshot()), at: Date.now(), protocol: speechProtocol,
 			workerTransport: ports.nativeBridges ? "message-channel" : "publisher-relay",
 			workerHandoffs: ports.snapshot(),
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false,
 			sourceFailed: speechCommands.failed || audioInputStats?.sourceFailed === true,
 			videoReceive: { frames: videoReceiveFrames, errors: videoReceiveErrors, lastFrameAt: lastReceivedFrameAt,
-				ready: videoReceiveReady, sources: retainVideoFrame.stats() },
+				ready: videoReceiveReady, sources: retainVideoFrame.stats(), decoders: [...videoDecoders.values()] },
             video: { ...videoStats, qos: videoQos, encoder: videoEncoderStats, capture: videoCaptureStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
 				frameRate: videoStats.activeMs > 0 ? videoStats.intervals * 1000 / videoStats.activeMs : 0 } };
 		try {

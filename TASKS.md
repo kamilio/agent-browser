@@ -347,13 +347,6 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
-- [ ] Attribute the reduced video rate with full-frame animation before claiming
-  that load is qualified. After camera warmup, two independent color-changing
-  sources each drew 303 frames in ten seconds, but the native receiver decoded
-  only 136 frames from the second source in one run (below the 150-frame gate).
-  Measure the reference encoder's actual output to distinguish sender adaptation
-  from native reception loss. The restored live baseline uses a stable color grid
-  with a moving patch; its passes do not close this full-motion coverage gap.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1
   with `LOGIN_FAILED` after two successful logins and renewals. Instrumented

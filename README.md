@@ -211,10 +211,12 @@ NODE_ENV=test AGENT_BROWSER_TEST_BINARY=/absolute/path/to/candidate \
 The verifier uses the adjacent Automations checkout (`AUTOMATIONS_REPO` overrides
 its location), its existing Zoom cookie file, and its Rust recording/media checks.
 Build its test codec once with `bun run frame-stamp:build` in Automations.
-Two independent Chrome participants supply test-only tones and a color grid with
-a moving patch;
-the candidate receives media, records through the real meeting connection, and
-exchanges chat. No retired Live, voice or avatar feature is required.
+Two independent Chrome participants supply test-only tones and animated camera grids.
+The verifier measures full-frame color changes, a moving patch on a stable grid,
+and a second full-frame interval. Each interval has a 15-second warmup and a
+10-second measurement. It pairs cumulative encoder counters with the native
+received-frame count for each participant, while keeping the same received-video
+limits. The candidate records through the real meeting connection and exchanges chat. No retired Live, voice or avatar feature is required.
 
 The check requires exact roster agreement, chat received exactly once in both
 directions, fresh video from both sources, camera pixels in a meeting photo,
@@ -362,6 +364,11 @@ For incoming video, `videoReceive.sources` reports validated decoded frames,
 maximum frame gap and last-frame time for each participant. Compare frame counts
 across the test interval and require every expected source to remain fresh.
 These counts include frames omitted from the throttled gallery snapshots.
+`videoReceive.decoders` adds the SDK's cumulative decoded-frame and received/lost
+packet counters. Each entry includes the participant `id`, stream `ssrc`, report
+arrival time `at` and SDK `timestamp`; use differences across fresh reports to
+measure rates. SDK timestamps can wrap as signed 32-bit milliseconds, and its
+`framesPerSecond` field can cover more than one second.
 
 `Zoom.participantAudio` uses an owner-scoped receipt protocol. `start` returns
 `acknowledged: true`; `drain` returns up to 16 chunks with a stable `receipt`

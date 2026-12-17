@@ -45,6 +45,7 @@ test.skipIf(process.env.ZOOM_SOURCE_TEST !== "1")(
       }
       await evaluate(`(${installZoomAcceptanceSource.toString()})()`);
       const result = await evaluate(`(async () => {
+      __zoomAcceptance.fullFrame=false;
       const stream = await navigator.mediaDevices.getUserMedia({audio:true,video:true});
       const context = new AudioContext({sampleRate:48000}); await context.resume();
       const input = context.createMediaStreamSource(stream), processor = context.createScriptProcessor(2048,1,1);
@@ -54,20 +55,30 @@ test.skipIf(process.env.ZOOM_SOURCE_TEST !== "1")(
       const video = document.createElement('video'); video.muted = true; video.srcObject = stream; await video.play();
       const canvas = document.createElement('canvas'); canvas.width=640; canvas.height=360;
       const paint = canvas.getContext('2d');
-      const pixel = () => {paint.drawImage(video,0,0);return Array.from(paint.getImageData(0,180,640,1).data);};
+      const pixel = () => {paint.drawImage(video,0,0);return paint.getImageData(0,0,640,360).data;};
+      const changed = (a,b) => {
+        let count=0;
+        for(let i=0;i<a.length;i+=4) if(a[i]!==b[i] || a[i+1]!==b[i+1] || a[i+2]!==b[i+2]) count++;
+        return count;
+      };
       await new Promise(resolve => setTimeout(resolve,200));
       const before=pixel();
       await __zoomAcceptance.play(${JSON.stringify(audio.playoutTonePcm(733, 2).toString("base64"))});
       await new Promise(resolve => setTimeout(resolve,200));
-      const after=pixel(), state=__zoomAcceptance.snapshot();
+      const after=pixel();
       processor.disconnect(); input.disconnect(); await context.close();
+      __zoomAcceptance.fullFrame=true;
+      await new Promise(resolve => setTimeout(resolve,1000));
+      const full=pixel(), state=__zoomAcceptance.snapshot();
       stream.getTracks().forEach(track => track.stop()); await __zoomAcceptance.close();
       const pcm = new Uint8Array(Math.floor(samples.length/3)*2), view = new DataView(pcm.buffer);
       for(let i=0;i<pcm.length/2;i++) view.setInt16(i*2,Math.round(Math.max(-1,Math.min(1,(samples[i*3]+samples[i*3+1]+samples[i*3+2])/3))*32767),true);
-      return {pcm: btoa(String.fromCharCode(...pcm)), before, after, state};
+      return {pcm: btoa(String.fromCharCode(...pcm)), patchPixels: changed(before,after), fullPixels: changed(after,full), state};
     })()`);
       audio.assertContinuousTone(audio.toneStats([Buffer.from(result.pcm, "base64")], 733), 2);
-      assert.notDeepEqual(result.before, result.after);
+      // A moving 32×40 patch changes at most its old and new positions.
+      assert(result.patchPixels > 0 && result.patchPixels <= 32 * 40 * 2);
+      assert(result.fullPixels > 640 * 360 * 0.95, "Full-frame stimulus must change the whole grid");
       assert(result.state.frames >= 60);
       assert.equal(result.state.audioState, "running");
     } finally {

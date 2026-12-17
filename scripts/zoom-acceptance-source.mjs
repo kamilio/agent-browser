@@ -16,7 +16,7 @@ export function installZoomAcceptanceSource() {
   const draw = () => {
     for (let y = 0; y < 6; y++)
       for (let x = 0; x < 10; x++) {
-        paint.fillStyle = `hsl(${(x * 31 + y * 47) % 360} 80% 55%)`;
+        paint.fillStyle = `hsl(${((globalThis.__zoomAcceptance?.fullFrame ? frame : 0) + x * 31 + y * 47) % 360} 80% 55%)`;
         paint.fillRect(x * 64, y * 60, 64, 60);
       }
     paint.fillStyle = "white";
@@ -50,6 +50,7 @@ export function installZoomAcceptanceSource() {
     return stream;
   };
   globalThis.__zoomAcceptance = {
+    fullFrame: true,
     async play(encoded) {
       await context.resume();
       const bytes = Uint8Array.from(atob(encoded), (c) => c.charCodeAt(0));
@@ -78,7 +79,9 @@ export function installZoomAcceptanceSource() {
       const visible = (e) => e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0;
       const name = (e) => e.getAttribute("aria-label") || e.textContent.trim();
       const button = (pattern) =>
-        [...document.querySelectorAll('button,[role="button"]')].find((e) => visible(e) && pattern.test(name(e)));
+        [...document.querySelectorAll('button,[role="button"]')].find(
+          (e) => visible(e) && pattern.test(name(e)),
+        );
       const profile = () =>
         [...document.querySelectorAll('[role="radio"]')].find(
           (e) => visible(e) && name(e) === "Browser built-in noise suppression",

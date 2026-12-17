@@ -22,6 +22,7 @@ const [
   audio,
   video,
   { evalRustJson },
+  { renderProbeSource, installWorkerRenderProbe },
 ] = await Promise.all([
   load("packages/browser/src/cdp.ts"),
   load("packages/zoom-notetaker/src/browser-meeting.ts"),
@@ -31,9 +32,11 @@ const [
   load("packages/native/src/audio.ts"),
   load("scripts/video-frame-stamp.mjs"),
   load("packages/zoom-notetaker/src/rust-engine.ts"),
+  load("scripts/zoom-render-probe.mjs"),
 ]);
 // Fail missing test-codec setup before creating browsers or joining the room.
 video.createFrameStampCodec();
+const encoderProbe = renderProbeSource({ encoder: true });
 const cookieFile = resolve(automations, ".automations/zoom-hub/cookies.json");
 accessSync(cookieFile, constants.R_OK);
 // Chromium creates Unix sockets under TMPDIR; keep this path short enough for sockaddr_un.
@@ -78,6 +81,7 @@ async function join(backend, index) {
   stage = `join-${backend}-${index}`;
   const peer = {
     backend,
+    mediaWorkers: new Map(),
     name: `Browser check ${run} ${index}`,
     received: new audio.ReceivedPcmWindow(16000 * 2 * 360),
   };
@@ -90,6 +94,44 @@ async function join(backend, index) {
         ...options,
         ephemeralProfileRoot: `${directory}/profiles`,
       }));
+      if (backend === "chromium") {
+        const rawSend = browser.send.bind(browser);
+        const arming = new Map(),
+          sessions = new Map();
+        // The launcher also resumes workers. Arm the application breakpoint first.
+        browser.send = async (method, params, session, options) => {
+          if (method === "Runtime.runIfWaitingForDebugger") await arming.get(sessions.get(session));
+          return rawSend(method, params, session, options);
+        };
+        browser.on("Target.attachedToTarget", ({ targetInfo, sessionId }) => {
+          if (targetInfo?.type !== "worker" || !sessionId) return;
+          const target = targetInfo.targetId;
+          sessions.set(sessionId, target);
+          if (peer.mediaWorkers.has(target)) return;
+          peer.mediaWorkers.set(target, sessionId);
+          const armed = Promise.withResolvers();
+          arming.set(target, armed.promise);
+          void installWorkerRenderProbe(
+            { on: browser.on.bind(browser), send: rawSend },
+            sessionId,
+            encoderProbe,
+            armed.resolve,
+          )
+            .catch(() => {
+              peer.mediaWorkers.delete(target);
+              report("encoder-probe-failed", { index });
+            })
+            .finally(() => {
+              armed.resolve();
+              arming.delete(target);
+            });
+        });
+        browser.on("Target.detachedFromTarget", ({ sessionId }) => {
+          sessions.delete(sessionId);
+          for (const [target, session] of peer.mediaWorkers)
+            if (session === sessionId) peer.mediaWorkers.delete(target);
+        });
+      }
       stage = `admit-${backend}-${index}`;
       return {
         on: browser.on.bind(browser),
@@ -97,7 +139,7 @@ async function join(backend, index) {
         async send(method, params = {}, session) {
           if (method === "Page.navigate" && String(params.url).startsWith("https://app.zoom.us/")) {
             peer.session = session;
-            if (backend === "chromium")
+            if (backend === "chromium") {
               await browser.send(
                 "Page.addScriptToEvaluateOnNewDocument",
                 {
@@ -105,6 +147,17 @@ async function join(backend, index) {
                 },
                 session,
               );
+              await browser.send(
+                "Target.setAutoAttach",
+                {
+                  autoAttach: true,
+                  waitForDebuggerOnStart: true,
+                  flatten: true,
+                  filter: [{ type: "worker" }, { exclude: true }],
+                },
+                session,
+              );
+            }
           }
           return browser.send(method, params, session);
         },
@@ -122,6 +175,28 @@ async function join(backend, index) {
   );
   report("admitted", { backend, index });
   return peer;
+}
+async function encoderStats(peer, enable = false) {
+  const samples = await Promise.all(
+    [...peer.mediaWorkers.entries()].map(async ([target, session]) => {
+      const response = await peer.browser.send(
+        "Runtime.evaluate",
+        {
+          expression: `globalThis.__zoomEncoderProbe?.(${enable})`,
+          returnByValue: true,
+        },
+        session,
+      );
+      assert(!response.exceptionDetails, "Encoder probe snapshot failed");
+      return { target, ...response.result.value };
+    }),
+  );
+  if (enable) return;
+  const active = samples.filter((sample) => sample.encoder);
+  assert.equal(active.length, 1, "Expected one measured reference encoder");
+  const sample = active[0];
+  assert(Date.now() - sample.encoder.at < 5000, "Stale reference encoder counters");
+  return sample;
 }
 async function click(peer, action) {
   let point = await evaluate(peer, `globalThis.__notetaker.point(${JSON.stringify(action)})`);
@@ -307,7 +382,9 @@ try {
   mkdirSync(`${directory}/temp`, { mode: 0o700 });
   process.env.TMPDIR = `${directory}/temp`;
   db = new Database(`${directory}/recordings.sqlite`);
-  store = new RecordingStore(db, new FileAudioStorage(`${directory}/audio`), Date.now, { captureWorker: true });
+  store = new RecordingStore(db, new FileAudioStorage(`${directory}/audio`), Date.now, {
+    captureWorker: true,
+  });
   const sources = [await join("chromium", 1), await join("chromium", 2)];
   const native = await join("agent-browser", 3);
   stage = "roster";
@@ -318,7 +395,9 @@ try {
       const counts = rosters.map((roster) => ({
         complete: roster.coverage === "complete",
         count: roster.participants.length,
-        owned: peers.map((peer) => roster.participants.filter((person) => person.displayName === peer.name).length),
+        owned: peers.map(
+          (peer) => roster.participants.filter((person) => person.displayName === peer.name).length,
+        ),
       }));
       if (JSON.stringify(counts) !== lastRoster) {
         lastRoster = JSON.stringify(counts);
@@ -335,6 +414,15 @@ try {
     "Room must contain exactly the owned test participants",
   );
   isolated = true;
+  const nativeRoster = await native.connection.listParticipants(abort.signal);
+  for (const source of sources) {
+    const participant = nativeRoster.participants.find((person) => person.displayName === source.name);
+    source.nodeId = Number(/^user-(\d+)$/.exec(participant?.id)?.[1]);
+    assert(
+      Number.isSafeInteger(source.nodeId) && source.nodeId > 0,
+      "Source missing from native transport roster",
+    );
+  }
   stage = "recording-start";
   native.capture = await native.connection.record({
     store,
@@ -381,12 +469,24 @@ try {
     );
   }
   stage = "received-video";
-  const videoStats = async () => (await send(native, "Zoom.getAudioPlayoutStats")).stats?.videoReceive;
+  const videoStats = async () => {
+    const stats = (await send(native, "Zoom.getAudioPlayoutStats")).stats;
+    return {
+      ...stats?.videoReceive,
+      workers: stats?.workerHandoffs?.filter(
+        (row) => row.worker === "video-decode" || row.worker === "video-network",
+      ),
+    };
+  };
   let lastVideo;
   await wait(
     async () => {
       const stats = await videoStats();
-      const state = JSON.stringify({ ready: stats?.ready, errors: stats?.errors, count: stats?.sources?.length });
+      const state = JSON.stringify({
+        ready: stats?.ready,
+        errors: stats?.errors,
+        count: stats?.sources?.length,
+      });
       if (state !== lastVideo) {
         lastVideo = state;
         report("received-video-state", JSON.parse(state));
@@ -396,42 +496,87 @@ try {
     15000,
     "Two video sources did not arrive",
   );
-  await Bun.sleep(15000); // Match the previous verifier's camera/decoder warmup.
-  const sourceBefore = await Promise.all(sources.map((peer) => evaluate(peer, "__zoomAcceptance.snapshot()")));
-  const before = await videoStats(),
-    began = Date.now();
-  stage = "received-video-continuity";
-  report("received-video-baseline", {
-    ready: before.ready,
-    errors: before.errors,
-    sources: before.sources.map((s) => ({
-      id: s.id,
-      frames: s.frames,
-      maxGapMs: s.maxGapMs,
-      ageMs: Date.now() - s.lastFrameAt,
-    })),
-  });
-  await Bun.sleep(10000);
-  const after = await videoStats(),
-    ended = Date.now();
-  report("received-video-measured", {
-    ready: after.ready,
-    errors: after.errors,
-    sources: after.sources.map((s) => ({
-      id: s.id,
-      frames: s.frames,
-      maxGapMs: s.maxGapMs,
-      ageMs: Date.now() - s.lastFrameAt,
-    })),
-  });
-  const sourceAfter = await Promise.all(sources.map((peer) => evaluate(peer, "__zoomAcceptance.snapshot()")));
-  report("source-frame-counts", { frames: sourceAfter.map((state, i) => state.frames - sourceBefore[i].frames) });
-  try {
-    video.assertNativeReceivedVideo(before, after, (ended - began) / 1000, ended);
-    report("received-video-passed", { sources: 2 });
-  } catch (error) {
-    failure ??= error;
-    report("received-video-failed");
+  await Promise.all(sources.map((peer) => encoderStats(peer, true)));
+  for (const fullFrame of [true, false, true]) {
+    await Promise.all(sources.map((peer) => evaluate(peer, `__zoomAcceptance.fullFrame = ${fullFrame}`)));
+    await Bun.sleep(15000); // Match the previous verifier's camera/decoder warmup.
+    const sourceBefore = await Promise.all(
+      sources.map((peer) => evaluate(peer, "__zoomAcceptance.snapshot()")),
+    );
+    const encoderBefore = await Promise.all(sources.map((peer) => encoderStats(peer)));
+    const before = await videoStats(),
+      began = Date.now();
+    stage = "received-video-continuity";
+    report("received-video-baseline", {
+      fullFrame,
+      ready: before.ready,
+      errors: before.errors,
+      sources: before.sources.map((s) => ({
+        id: s.id,
+        frames: s.frames,
+        maxGapMs: s.maxGapMs,
+        ageMs: Date.now() - s.lastFrameAt,
+      })),
+    });
+    await Bun.sleep(10000);
+    const after = await videoStats(),
+      ended = Date.now();
+    report("received-video-measured", {
+      fullFrame,
+      ready: after.ready,
+      errors: after.errors,
+      sources: after.sources.map((s) => ({
+        id: s.id,
+        frames: s.frames,
+        maxGapMs: s.maxGapMs,
+        ageMs: Date.now() - s.lastFrameAt,
+      })),
+    });
+    const encoderAfter = await Promise.all(sources.map((peer) => encoderStats(peer)));
+    report("source-encoder-counts", {
+      fullFrame,
+      workers: { before: before.workers, after: after.workers },
+      decoders: { before: before.decoders, after: after.decoders },
+      sources: encoderAfter.map((sample, index) => {
+        const start = encoderBefore[index];
+        assert.equal(sample.target, start.target, "Reference encoder changed during measurement");
+        // The SDK's signed timestamp wraps, and its framesPerSecond field can
+        // contain a multi-second total. Use cumulative frames over the actual interval.
+        const milliseconds = (sample.encoder.timestamp - start.encoder.timestamp) >>> 0;
+        const frames = sample.encoder.framesEncoded - start.encoder.framesEncoded;
+        assert(milliseconds > 0 && milliseconds < 15000 && frames >= 0, "Invalid encoder interval");
+        const receivedBefore = before.sources.find((source) => source.id === sources[index].nodeId);
+        const receivedAfter = after.sources.find((source) => source.id === sources[index].nodeId);
+        assert(receivedBefore && receivedAfter, "Source missing from decoder counters");
+        const receivedFrames = receivedAfter.frames - receivedBefore.frames;
+        return {
+          index,
+          frames,
+          milliseconds,
+          fps: (frames * 1000) / milliseconds,
+          receivedFrames,
+          receivedFps: (receivedFrames * 1000) / (ended - began),
+          width: sample.encoder.frameWidthSent,
+          height: sample.encoder.frameHeightSent,
+          bytes: sample.encoder.bytesSent - start.encoder.bytesSent,
+          packets: sample.encoder.packetsSent - start.encoder.packetsSent,
+        };
+      }),
+    });
+    const sourceAfter = await Promise.all(
+      sources.map((peer) => evaluate(peer, "__zoomAcceptance.snapshot()")),
+    );
+    report("source-frame-counts", {
+      fullFrame,
+      frames: sourceAfter.map((state, i) => state.frames - sourceBefore[i].frames),
+    });
+    try {
+      video.assertNativeReceivedVideo(before, after, (ended - began) / 1000, ended);
+      report("received-video-passed", { fullFrame, sources: 2 });
+    } catch (error) {
+      failure ??= error;
+      report("received-video-failed", { fullFrame });
+    }
   }
   stage = "received-video-photo";
   try {
