@@ -1,6 +1,8 @@
 pub mod box_model;
 mod flex_layout;
 mod font;
+mod css_variables;
+pub use css_variables::{resolve_custom_properties_with_cycle_detection, trim_open_comment};
 pub use font::{system_font, FONT_LONGHANDS, FONT_VARIANT_LONGHANDS, font_components, font_longhand, font_variant_components, serialize_font, CssFontShorthand, parse_css_font_shorthand, font_family_names, resolve_font_size};
 pub mod image_decoder;
 pub mod image_encoder;
@@ -1093,100 +1095,6 @@ impl StyleSelectorCache {
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
-}
-
-/// Resolves a map of CSS custom properties (`--*`) against inherited custom properties,
-/// detecting `var(--*)` dependency cycles (`--a: var(--b); --b: var(--a)`) and returning
-/// `None` (guaranteed-invalid) for cyclic custom properties.
-///
-/// Mirrors `src/css-variables.ts` and `src/css-variable-resolution-cache.ts`.
-pub fn resolve_custom_properties_with_cycle_detection(
-    specified: &std::collections::BTreeMap<String, String>,
-    parent: &std::collections::BTreeMap<String, String>,
-) -> std::collections::BTreeMap<String, Option<String>> {
-    use std::collections::{BTreeMap, BTreeSet};
-
-    let mut combined: BTreeMap<String, String> = parent.clone();
-    for (k, v) in specified {
-        if k.starts_with("--") {
-            combined.insert(k.clone(), v.clone());
-        }
-    }
-
-    fn evaluate_var(
-        name: &str,
-        raw_map: &BTreeMap<String, String>,
-        visiting: &mut BTreeSet<String>,
-        memo: &mut BTreeMap<String, Option<String>>,
-    ) -> Option<String> {
-        if let Some(cached) = memo.get(name) {
-            return cached.clone();
-        }
-        if !visiting.insert(name.to_owned()) {
-            memo.insert(name.to_owned(), None);
-            return None;
-        }
-        let Some(raw_val) = raw_map.get(name) else {
-            visiting.remove(name);
-            memo.insert(name.to_owned(), None);
-            return None;
-        };
-        let resolved = expand_expr(raw_val, raw_map, visiting, memo);
-        visiting.remove(name);
-        memo.insert(name.to_owned(), resolved.clone());
-        resolved
-    }
-
-    fn expand_expr(
-        expr: &str,
-        raw_map: &BTreeMap<String, String>,
-        visiting: &mut BTreeSet<String>,
-        memo: &mut BTreeMap<String, Option<String>>,
-    ) -> Option<String> {
-        let mut current = expr.to_owned();
-        for _ in 0..32 {
-            let Some(start) = current.find("var(") else {
-                return Some(current);
-            };
-            let rest = &current[start + 4..];
-            let mut depth = 1usize;
-            let mut close_rel = None;
-            for (i, ch) in rest.char_indices() {
-                if ch == '(' {
-                    depth += 1;
-                } else if ch == ')' {
-                    depth -= 1;
-                    if depth == 0 {
-                        close_rel = Some(i);
-                        break;
-                    }
-                }
-            }
-            let end_idx = close_rel?;
-            let inner = &rest[..end_idx];
-            let (var_name, fallback) = match inner.split_once(',') {
-                Some((n, fb)) => (n.trim(), Some(fb.trim())),
-                None => (inner.trim(), None),
-            };
-            let sub = match evaluate_var(var_name, raw_map, visiting, memo) {
-                Some(v) => v,
-                None => {
-                    let fb_str = fallback?;
-                    expand_expr(fb_str, raw_map, visiting, memo)?
-                }
-            };
-            current = format!("{}{}{}", &current[..start], sub, &rest[end_idx + 1..]);
-        }
-        None
-    }
-
-    let mut memo: BTreeMap<String, Option<String>> = BTreeMap::new();
-    let mut visiting: BTreeSet<String> = BTreeSet::new();
-    let keys: Vec<String> = combined.keys().cloned().collect();
-    for k in keys {
-        let _ = evaluate_var(&k, &combined, &mut visiting, &mut memo);
-    }
-    memo
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

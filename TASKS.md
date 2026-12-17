@@ -31,15 +31,20 @@ prototype results do not establish support in the deployed browser.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
+- [ ] Finish CSS variable computed-value validation and serialization. Five
+  assertions remain in `css/css-variables/variable-substitution-basic.html`:
+  invalid token combinations in border-spacing/text-indent, serialization of
+  adjacent substituted lengths, and inherited color after invalid substitution.
+  The `revert-layer` assertion in
+  `variable-css-wide-keywords-after-substitution.html` still fails. Preserve
+  the passing cycle, dependency-chain, computed-inheritance and invalid-value
+  assertions while closing these six failures. Finish custom-property trailing
+  comment removal, escaped CSS-wide keyword serialization and rejection of
+  malformed `url()` values; these still differ from Chromium readback.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, upstream font grammar/unit coverage, synthetic small caps, stretch,
   oblique angles, script segmentation, fallback coverage and font-provided
-  baseline tables. Finish variable substitution for escaped function/variable
-  identifiers and cyclic-variable fallbacks, plus unterminated-comment
-  serialization. `v\61 r(--face)` and `var(--f\61 ce)` still inherit instead
-  of resolving `--face`; a cyclic `--face` ignores the fallback in
-  `var(--face,20px Arial)`. `var(--face/*` computes but retains the unfinished
-  comment in CSSOM readback. Complete the remaining font/longhand grammar.
+  baseline tables. Complete the remaining font/longhand grammar.
   Finish computed font-size/line-height units and math, and fractional-size
   metric differences. Missing families and the default serif still differ from
   the reference browser's font selection.
@@ -76,6 +81,13 @@ prototype results do not establish support in the deployed browser.
   at 45.865 → 46.471 ms (+0.131 ms paired). Preserve pending-font overrides,
   removal, cloning/importing, attribute invalidation, EOF function handling,
   mutation records and inherited canvas pixels while resolving these costs.
+  Recheck the measured increases from variable resolution against `ab274b65`:
+  nine paired release CDP runs measured 1,000 rotating complex font writes at
+  6.076 → 6.098 ms (+0.009 ms paired), 1,000 mixed font edits with `cssText`
+  reads at 100.740 → 100.127 ms (+0.126 ms paired), and 10,000
+  save/rotating-font/restore cycles at 15.885 → 16.201 ms (+0.203 ms paired).
+  Preserve escaped names, cyclic fallbacks, computed inheritance, token
+  boundaries, open-comment font readback and the matching canvas pixels.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit

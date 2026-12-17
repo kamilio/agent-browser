@@ -4,7 +4,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CustomProperties {
     parent: Option<Arc<CustomProperties>>,
-    local: BTreeMap<String, String>,
+    local: BTreeMap<String, Option<String>>,
 }
 
 impl CustomProperties {
@@ -12,7 +12,7 @@ impl CustomProperties {
         let mut cur = Some(self);
         while let Some(node) = cur {
             if let Some(val) = node.local.get(name) {
-                return Some(val);
+                return val.as_ref();
             }
             cur = node.parent.as_deref();
         }
@@ -40,7 +40,11 @@ impl CustomProperties {
         let mut merged = BTreeMap::new();
         for map in chain.into_iter().rev() {
             for (k, v) in map {
-                merged.insert(k.clone(), v.clone());
+                if let Some(value) = v {
+                    merged.insert(k.clone(), value.clone());
+                } else {
+                    merged.remove(k);
+                }
             }
         }
         merged
@@ -76,25 +80,28 @@ impl StyleProperties {
 
     pub fn insert(&mut self, name: String, value: String) -> Option<String> {
         if name.starts_with("--") {
-            // Repeated declarations need not copy the inherited map.
-            let prev = self.custom.get(&name).cloned();
-            if prev.as_ref() == Some(&value) {
-                return prev;
-            }
-            if let Some(inner) = Arc::get_mut(&mut self.custom) {
-                inner.local.insert(name, value);
-            } else {
-                let mut local = BTreeMap::new();
-                local.insert(name, value);
-                self.custom = Arc::new(CustomProperties {
-                    parent: Some(self.custom.clone()),
-                    local,
-                });
-            }
-            prev
+            self.set_custom(name, Some(value))
         } else {
             self.ordinary.insert(name, value)
         }
+    }
+
+    pub(crate) fn set_custom(&mut self, name: String, value: Option<String>) -> Option<String> {
+        let prev = self.custom.get(&name).cloned();
+        if prev == value {
+            return prev;
+        }
+        if let Some(inner) = Arc::get_mut(&mut self.custom) {
+            inner.local.insert(name, value);
+        } else {
+            let mut local = BTreeMap::new();
+            local.insert(name, value);
+            self.custom = Arc::new(CustomProperties {
+                parent: Some(self.custom.clone()),
+                local,
+            });
+        }
+        prev
     }
 
     pub fn len(&self) -> usize {

@@ -1669,8 +1669,9 @@
             value=normalized;
         }
         if(k==='font-variant') {
-            const parts=host.fontVariantComponents(value);
-            if(!parts)return false;
+            const parsed=host.fontVariantComponents(value);
+            if(!parsed)return false;
+            const parts=parsed[0];value=parsed[1];
             expandFont(map);expandVariant(map);
             const pending=!parts.length?{name:'font-variant',value}:undefined;
             const order=pending || ['initial','inherit','unset','revert','revert-layer'].includes(parts[0])?fontVariantOrder:parts.every(v=>v==='normal') || parts[0]==='none'?fontVariants:fontVariantParsedOrder;

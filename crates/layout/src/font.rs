@@ -257,7 +257,7 @@ pub fn font_longhand(name: &str, source: &str) -> Option<String> {
         return Some(word.clone());
     }
     if pending_font(&parts, 0)? {
-        return Some(source.to_owned());
+        return Some(crate::css_variables::trim_open_comment(source).to_owned());
     }
     if let Some(index) = FONT_VARIANT_LONGHANDS.iter().position(|key| *key == name) {
         let mut values = font_variant_components(source)?;
@@ -388,7 +388,7 @@ fn ident_start(c: char) -> bool {
     c.is_ascii_alphabetic() || c == '_' || c as u32 >= 128
 }
 
-fn escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<char> {
+pub(crate) fn escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Option<char> {
     let first = chars.next()?;
     if matches!(first, '\n' | '\r' | '\x0c') {
         return None;

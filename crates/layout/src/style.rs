@@ -256,11 +256,7 @@ impl ComputedStyle {
     pub fn get_property_value(&self, name: &str) -> String {
         let trimmed = name.trim();
         if trimmed.starts_with("--") {
-            return self
-                .properties
-                .get(trimmed)
-                .map(|v| resolve_css_variables_with_custom(v, self.properties.custom()))
-                .unwrap_or_default();
+            return self.properties.get(trimmed).cloned().unwrap_or_default();
         }
         let key = trimmed.to_ascii_lowercase();
         match key.as_str() {
@@ -1030,6 +1026,16 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
             std::borrow::Cow::Borrowed(name)
         };
         let name = name.trim();
+        let decoded;
+        let name = if name.contains('\\') {
+            let Some(value) = crate::css_variables::identifier(name) else {
+                return;
+            };
+            decoded = value;
+            decoded.as_ref()
+        } else {
+            name
+        };
         if !name.is_empty() && (!value.trim().is_empty() || name.starts_with("--")) {
             out.push((
                 if name.starts_with("--") {
@@ -1384,8 +1390,15 @@ fn compute_single_element_style(
                 final_custom_props.insert(prop, val.trim());
             }
         }
-        for (prop, val) in final_custom_props {
-            style.properties.insert(prop.to_owned(), val.to_owned());
+        if !final_custom_props.is_empty() {
+            let mut resolver = crate::css_variables::Resolver::new(&final_custom_props, |name| {
+                parent_style.and_then(|p| p.properties.get(name)).cloned()
+            });
+            for prop in final_custom_props.keys() {
+                style
+                    .properties
+                    .set_custom((*prop).to_owned(), resolver.get(prop));
+            }
         }
 
         // Pass 2: cascade ordinary properties using the finalized custom-property map.
@@ -1725,104 +1738,17 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
 }
 
 pub fn resolve_css_variables(input: &str, props: &BTreeMap<String, String>) -> String {
-    resolve_css_variables_with_lookup(input, |name| props.get(name).map(String::as_str))
+    let resolved = crate::resolve_custom_properties_with_cycle_detection(props, &BTreeMap::new());
+    crate::css_variables::substitute(input.trim(), &mut |n| resolved.get(n).cloned().flatten(), 0)
+        .unwrap_or_else(|| "unset".to_owned())
 }
 
 pub(crate) fn resolve_css_variables_with_custom(
     input: &str,
     props: &crate::properties::CustomProperties,
 ) -> String {
-    resolve_css_variables_with_lookup(input, |name| props.get(name).map(String::as_str))
-}
-
-fn resolve_css_variables_with_lookup<'a>(
-    input: &str,
-    mut lookup: impl FnMut(&str) -> Option<&'a str>,
-) -> String {
-    let mut current = input.trim().to_owned();
-    for _ in 0..8 {
-        if !current.contains("var(") {
-            break;
-        }
-        let bytes = current.as_bytes();
-        let mut quote = None;
-        let mut comment = false;
-        let mut start = None;
-        let mut i = 0;
-        while i < bytes.len() {
-            let c = bytes[i];
-            if comment {
-                if c == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    comment = false;
-                    i += 1;
-                }
-            } else if c == b'\\' {
-                i += 1;
-            } else if let Some(q) = quote {
-                if c == q {
-                    quote = None;
-                }
-            } else if c == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                comment = true;
-                i += 1;
-            } else if matches!(c, b'\'' | b'"') {
-                quote = Some(c);
-            } else if bytes[i..].starts_with(b"var(")
-                && (i == 0
-                    || !matches!(bytes[i-1],b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_'))
-            {
-                start = Some(i);
-                break;
-            }
-            i += 1;
-        }
-        let Some(start) = start else { break };
-        let mut depth = 1usize;
-        let mut comma = None;
-        i = start + 4;
-        quote = None;
-        comment = false;
-        while i < bytes.len() {
-            let c = bytes[i];
-            if comment {
-                if c == b'*' && bytes.get(i + 1) == Some(&b'/') {
-                    comment = false;
-                    i += 1;
-                }
-            } else if c == b'\\' {
-                i += 1;
-            } else if let Some(q) = quote {
-                if c == q {
-                    quote = None;
-                }
-            } else if c == b'/' && bytes.get(i + 1) == Some(&b'*') {
-                comment = true;
-                i += 1;
-            } else if matches!(c, b'\'' | b'"') {
-                quote = Some(c);
-            } else if c == b'(' {
-                depth += 1;
-            } else if c == b')' {
-                depth -= 1;
-                if depth == 0 {
-                    break;
-                }
-            } else if c == b',' && depth == 1 && comma.is_none() {
-                comma = Some(i);
-            }
-            i += 1;
-        }
-        let end = i.min(bytes.len());
-        let name = strip_css_comments(&current[start + 4..comma.unwrap_or(end)]);
-        let fallback = comma.map(|c| current[c + 1..end].trim());
-        let Some(replacement) = lookup(name.trim()).or(fallback) else {
-            break;
-        };
-        // Component values close at EOF, even though CSSOM preserves their source spelling.
-        let suffix = if depth == 0 { &current[end + 1..] } else { "" };
-        current = format!("{}{}{}", &current[..start], replacement, suffix);
-    }
-    current
+    crate::css_variables::substitute(input.trim(), &mut |n| props.get(n).cloned(), 0)
+        .unwrap_or_else(|| "unset".to_owned())
 }
 
 pub fn canonical_css_property(name: &str) -> &str {

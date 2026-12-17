@@ -350,3 +350,123 @@ fn pending_font_serialization_order_and_attribute_mutations_match_cssom() {
     "#,
     );
 }
+
+#[test]
+fn escaped_variable_names_functions_and_open_comments_preserve_font_readback() {
+    check(
+        r#"
+        s.setProperty('--face','italic 22px Arial');
+        for(const source of ['v\\61 r(--face)','var(--f\\61 ce)','VAR(--face)','var(/*name*/--face)']) {
+            s.font=source;
+            check(s.font===source,'authored spelling '+source);
+            check(getComputedStyle(c).fontSize==='22px' && getComputedStyle(c).fontStyle==='italic','resolved '+source);
+            s.fontSize='30px';check(getComputedStyle(c).fontStyle==='italic','partial escaped font '+source);
+        }
+        s.cssText='--f\\61 ce:24px Arial;font:var(--face)';
+        check(s.getPropertyValue('--face')==='24px Arial' && getComputedStyle(c).fontSize==='24px','escaped declaration name');
+        for(const [source,expected] of [['var(--face/*','var(--face'],['var(--face)/* unfinished','var(--face)']]) {
+            s.font=source;check(s.font===expected,'open comment readback');
+            check(getComputedStyle(c).fontSize==='24px','open comment computes');
+        }
+        s.setProperty('--variant','small-caps');s.fontVariant='var(--variant/*';
+        check(s.fontVariant==='var(--variant' && getComputedStyle(c).fontVariantCaps==='small-caps','variant open comment');
+        s.fontSize='var(--missing,26px)/*';
+        check(s.fontSize==='var(--missing,26px)' && getComputedStyle(c).fontSize==='26px','longhand open comment');
+        s.font='var(--missing,20px "/*literal")';
+        check(s.font==='var(--missing,20px "/*literal")' && getComputedStyle(c).fontSize==='20px','quoted comment preserved');
+    "#,
+    );
+}
+
+#[test]
+fn cyclic_custom_properties_use_external_fallbacks_and_recover_after_mutation() {
+    check(
+        r#"
+        for(const declarations of ['--face:var(--face)','--face:var(--face,26px Arial)',
+            '--face:var(--b,26px Arial);--b:var(--face,28px Arial)',
+            '--a:var(--b);--b:var(--a) var(--face);--face:var(--b,13px Arial)']) {
+            s.cssText=declarations+';font:var(--face,20px Arial)';
+            check(getComputedStyle(c).fontSize==='20px','cyclic fallback '+declarations);
+            check(getComputedStyle(c).getPropertyValue('--face')==='','cycle computes invalid');
+            s.setProperty('--face','24px Arial');check(getComputedStyle(c).fontSize==='24px','cycle recovers');
+        }
+        s.cssText='--a:var(--b);--b:var(--a) var(--missing,var(--face));--face:var(--b,13px Arial);font:var(--face)';
+        check(getComputedStyle(c).fontSize==='13px','fallback in an already-invalid value is unused');
+        s.cssText='--bad:var(--bad);--face:var(--bad,24px Arial);font:var(--face)';
+        check(getComputedStyle(c).fontSize==='24px','noncyclic consumer uses fallback');
+        s.cssText='--ok:22px Arial;--face:var(--ok,var(--face));font:var(--face,20px Arial)';
+        check(getComputedStyle(c).fontSize==='22px','unused fallback does not create cycle');
+        s.cssText='--face:22px "var(--face)";font:var(--face)';
+        check(getComputedStyle(c).fontSize==='22px' && getComputedStyle(c).fontFamily==='"var(--face)"','quoted variable text');
+    "#,
+    );
+}
+
+#[test]
+fn custom_font_values_compute_before_inheritance_and_distinguish_empty_from_invalid() {
+    check(
+        r#"
+        document.body.style.cssText='font:40px Arial;--size:22px;--face:var(--size) Arial;--tone:red';
+        s.cssText='--size:30px;font:var(--face)';
+        check(getComputedStyle(c).fontSize==='22px','inherited value already substituted');
+        check(getComputedStyle(c).getPropertyValue('--face')==='22px Arial','computed custom readback');
+        s.setProperty('--face','initial');check(getComputedStyle(c).getPropertyValue('--face')==='','initial hides inherited value');
+        s.font='var(--face,20px Arial)';check(getComputedStyle(c).fontSize==='20px','invalid value uses fallback');
+        s.setProperty('--face','inherit');check(getComputedStyle(c).fontSize==='22px','explicit inheritance');
+        s.setProperty('--face','unset');check(getComputedStyle(c).fontSize==='22px','unset inherits');
+        s.cssText='--empty:;font:var(--face,20px Arial)';
+        for(const keyword of ['initial','inherit','unset']) {
+            s.setProperty('--face','var(--empty) '+keyword);
+            check(getComputedStyle(c).fontSize===(keyword==='initial'?'20px':'22px'),'keyword after substitution '+keyword);
+        }
+        s.cssText='--face:;font:var(--face,20px Arial)';check(getComputedStyle(c).fontSize==='40px','empty value does not use fallback');
+        s.cssText='--face:var(--face);font:var(--face,20px Arial)';
+        const child=document.createElement('span');c.appendChild(child);child.style.font='var(--face,26px Arial)';
+        check(getComputedStyle(child).fontSize==='26px','invalid override masks ancestor in descendants');
+        s.removeProperty('--face');check(getComputedStyle(child).fontSize==='22px','removal restores inherited value');
+    "#,
+    );
+}
+
+#[test]
+fn font_variables_resolve_long_chains_many_occurrences_and_nested_fallbacks() {
+    check(
+        r#"
+        for(let i=0;i<40;i++)s.setProperty('--f'+i,i===39?'24px Arial':'var(--f'+(i+1)+')');
+        s.font='var(--f0)';check(getComputedStyle(c).fontSize==='24px','long dependency chain');
+        s.setProperty('--size','2px');s.font='calc('+Array(12).fill('var(--size)').join(' + ')+') Arial';
+        check(getComputedStyle(c).fontSize==='24px','many variable occurrences');
+        s.font='var(--a,var(--b,var(--c,26px Arial)))';check(getComputedStyle(c).fontSize==='26px','nested fallback');
+        s.setProperty('--variant','small-caps tabular-nums');s.fontVariant='v\\61 r(--variant)';
+        check(getComputedStyle(c).fontVariantCaps==='small-caps' && getComputedStyle(c).fontVariantNumeric==='tabular-nums','variant escaped substitution');
+        s.setProperty('--variant','var(--variant)');s.fontVariant='var(--variant,all-small-caps)';
+        check(getComputedStyle(c).fontVariantCaps==='all-small-caps','variant cycle fallback');
+    "#,
+    );
+}
+
+#[test]
+fn variable_substitution_preserves_token_boundaries_and_canvas_inheritance() {
+    check(
+        r#"
+        document.body.style.font='40px Arial';
+        s.cssText='--n:22;font:var(--n)px Arial';
+        check(getComputedStyle(c).fontSize==='40px','substitution cannot construct a dimension');
+        s.cssText='--n:Arial;font:22px var(--n)Sans';
+        check(getComputedStyle(c).fontFamily==='"Arial Sans"','adjacent identifiers stay separate');
+        s.cssText='--n:22;--face:var(--n)px Arial;font:var(--face,20px Arial)';
+        check(getComputedStyle(c).fontSize==='40px','nested substitution preserves token boundaries');
+        s.cssText='--face:var(--face);font:var(--face,24px Arial)';
+        const ctx=c.getContext('2d');ctx.font='2em Arial';
+        check(ctx.font==='48px Arial','canvas observes cyclic fallback');
+        s.setProperty('--face','30px Arial');ctx.font='2em Arial';
+        check(ctx.font==='60px Arial','canvas observes recovered variable');
+        const reference=document.createElement('canvas');reference.width=c.width;reference.height=c.height;
+        const expected=reference.getContext('2d');expected.font='60px Arial';
+        ctx.fillText('Zoom',4,72);expected.fillText('Zoom',4,72);
+        const actualPixels=ctx.getImageData(0,0,c.width,c.height).data;
+        const expectedPixels=expected.getImageData(0,0,c.width,c.height).data;
+        check(actualPixels.some(v=>v!==0) && actualPixels.every((v,i)=>v===expectedPixels[i]),'recovered font paints matching pixels');
+    "#,
+    );
+}

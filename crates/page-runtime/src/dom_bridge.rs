@@ -5148,7 +5148,7 @@ pub fn install_dom_bindings<'js>(
     host.set("fontLonghands", agent_browser_layout::FONT_LONGHANDS.to_vec())?;
     host.set("fontComponents", Function::new(ctx.clone(), |ctx: Ctx<'js>, source: String, defaults: Object<'js>| -> JsResult<_> {
         let Some(parts) = agent_browser_layout::font_components(&source) else { return Ok(None) };
-        let value = agent_browser_layout::serialize_font(&parts).or_else(|| agent_browser_layout::system_font(&source).map(str::to_owned)).unwrap_or(source);
+        let value = agent_browser_layout::serialize_font(&parts).or_else(|| agent_browser_layout::system_font(&source).map(str::to_owned)).unwrap_or_else(|| agent_browser_layout::trim_open_comment(&source).to_owned());
         // Keep reset components in one JS-owned prototype; each parsed font stores
         // only the values that differ. No JS context is retained by this closure.
         let components = Object::new_proto(ctx, (!parts.is_empty()).then_some(&defaults))?;
@@ -5160,7 +5160,9 @@ pub fn install_dom_bindings<'js>(
         Ok(Some(rquickjs::convert::List((components, value))))
     })?)?;
     host.set("fontVariantComponents", Function::new(ctx.clone(), |value: String| {
-        agent_browser_layout::font_variant_components(&value)
+        agent_browser_layout::font_variant_components(&value).map(|parts| {
+            rquickjs::convert::List((parts, agent_browser_layout::trim_open_comment(&value).to_owned()))
+        })
     })?)?;
     host.set("fontLonghand", Function::new(ctx.clone(), |name: String, value: String| {
         agent_browser_layout::font_longhand(&name, &value)
@@ -9141,15 +9143,17 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             throw new TypeError('Expected an Element');
         }
         const getProp = (prop) => {
-            if (String(prop) === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
+            prop = String(prop);
+            if (prop === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
                 return 'none';
             }
             const sym = Object.getOwnPropertySymbols(element)[0];
             const id = sym ? element[sym] : 0;
+            if (prop.startsWith('--')) return id ? host.getComputedProperty(id, prop) : '';
             const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
-                ? element.style.getPropertyValue(String(prop))
+                ? element.style.getPropertyValue(prop)
                 : '';
-            const val = id ? host.getComputedProperty(id, String(prop)) : '';
+            const val = id ? host.getComputedProperty(id, prop) : '';
             if (val && !String(val).includes('var(')) return val;
             if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
             return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
