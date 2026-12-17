@@ -1407,6 +1407,35 @@ fn css_property_name<'js>(
     js_utf16(ctx, &out)
 }
 
+fn css_custom_property_value<'js>(
+    ctx: Ctx<'js>,
+    value: rquickjs::String<'js>,
+) -> JsResult<Option<rquickjs::Value<'js>>> {
+    match value.to_string() {
+        Ok(source) => agent_browser_layout::custom_property_value(&source)
+            .map(|parsed| rquickjs::String::from_str(ctx, &parsed).map(|s| s.into_value()))
+            .transpose(),
+        Err(JsError::Utf8(_)) => {
+            let units = string_units(&ctx, &value)?;
+            let source = String::from_utf16_lossy(&units);
+            match agent_browser_layout::custom_property_value(&source) {
+                None => Ok(None),
+                Some(std::borrow::Cow::Owned(keyword)) =>
+                    rquickjs::String::from_str(ctx, &keyword).map(|s| Some(s.into_value())),
+                Some(std::borrow::Cow::Borrowed(parsed)) => {
+                    // Replacement characters preserve each lone surrogate's
+                    // UTF-16 length. Apply the parsed slice to the original units.
+                    let start = parsed.as_ptr() as usize - source.as_ptr() as usize;
+                    let first = source[..start].encode_utf16().count();
+                    let end = first + parsed.encode_utf16().count();
+                    js_utf16(ctx, &units[first..end]).map(Some)
+                }
+            }
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn js_attribute<'js>(
     ctx: &Ctx<'js>,
     tree: &DocumentTree,
@@ -5249,6 +5278,7 @@ pub fn install_dom_bindings<'js>(
         agent_browser_layout::style::parse_declarations(&css).into_iter()
             .map(rquickjs::convert::List).collect::<Vec<_>>()
     })?)?;
+    host.set("customPropertyValue", Function::new(ctx.clone(), css_custom_property_value)?)?;
     host.set("canvasText", Function::new(ctx.clone(), crate::canvas_text::text)?)?;
     {
         let st = state.clone();

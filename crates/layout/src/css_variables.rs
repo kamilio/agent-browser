@@ -75,6 +75,128 @@ fn skip_string(source: &str, start: usize) -> usize {
     i
 }
 
+fn escape_end(source: &str, start: usize) -> Option<usize> {
+    let b = source.as_bytes();
+    let mut end = start + 1;
+    if end == b.len() || matches!(b[end], b'\n' | b'\r' | 0x0c) {
+        return None;
+    }
+    if b[end].is_ascii_hexdigit() {
+        while end < b.len() && end < start + 7 && b[end].is_ascii_hexdigit() {
+            end += 1;
+        }
+        if b.get(end) == Some(&b'\r') && b.get(end + 1) == Some(&b'\n') {
+            end += 2;
+        } else if b.get(end).is_some_and(u8::is_ascii_whitespace) {
+            end += 1;
+        }
+    } else {
+        end += source[end..].chars().next()?.len_utf8();
+    }
+    Some(end)
+}
+
+/// Parse a custom property's declaration value, preserving interior source text.
+/// Edge comments are not part of the serialization; CSS-wide keywords serialize
+/// as keywords even when authored with escapes or mixed case.
+pub fn custom_property_value(source: &str) -> Option<Cow<'_, str>> {
+    let b = source.as_bytes();
+    let start = skip_space_comments(source, 0);
+    let mut i = start;
+    let mut end = start;
+    let mut blocks = Vec::new();
+    while i < b.len() {
+        if b[i].is_ascii_whitespace() || b[i..].starts_with(b"/*") {
+            i = skip_space_comments(source, i);
+            continue;
+        }
+        match b[i] {
+            b'\'' | b'"' => {
+                let quote = b[i];
+                i += 1;
+                while i < b.len() && b[i] != quote {
+                    if matches!(b[i], b'\n' | b'\r' | 0x0c) {
+                        return None;
+                    }
+                    if b[i] == b'\\' {
+                        i = match b.get(i + 1) {
+                            Some(b'\r') if b.get(i + 2) == Some(&b'\n') => i + 3,
+                            Some(b'\n' | b'\r' | 0x0c) => i + 2,
+                            _ => escape_end(source, i).unwrap_or(b.len()),
+                        };
+                    } else {
+                        i += 1;
+                    }
+                }
+                i = (i + 1).min(b.len());
+            }
+            b'(' | b'[' | b'{' => {
+                blocks.push(match b[i] {
+                    b'(' => b')',
+                    b'[' => b']',
+                    _ => b'}',
+                });
+                i += 1;
+            }
+            b')' | b']' | b'}' => {
+                if blocks.pop() != Some(b[i]) {
+                    return None;
+                }
+                i += 1;
+            }
+            b';' | b'!' if blocks.is_empty() => return None,
+            b'#' | b'@' => {
+                i += 1;
+                if let Some((_, after)) = identifier_at(source, i) {
+                    i = after;
+                }
+            }
+            c if c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'\\') || c >= 128 => {
+                let (name, after) = identifier_at(source, i)?;
+                i = after;
+                if name.eq_ignore_ascii_case("url") && b.get(i) == Some(&b'(') {
+                    let mut next = i + 1;
+                    while b.get(next).is_some_and(u8::is_ascii_whitespace) {
+                        next += 1;
+                    }
+                    // Quoted url() is a function token. Unquoted url() is one
+                    // URL token, whose contents have their own tokenization.
+                    if !matches!(b.get(next), Some(b'\'' | b'"')) {
+                        i = next;
+                        while i < b.len() && b[i] != b')' {
+                            match b[i] {
+                                b'\'' | b'"' | b'(' | 0..=8 | 11 | 14..=31 | 127 => return None,
+                                b'\\' => i = escape_end(source, i)?,
+                                c if c.is_ascii_whitespace() => {
+                                    while b.get(i).is_some_and(u8::is_ascii_whitespace) {
+                                        i += 1;
+                                    }
+                                    if i < b.len() && b[i] != b')' {
+                                        return None;
+                                    }
+                                }
+                                _ => i += 1,
+                            }
+                        }
+                        i = (i + 1).min(b.len());
+                    }
+                }
+            }
+            _ => i += 1,
+        }
+        end = i;
+    }
+    let value = &source[start..end];
+    if let Some(name) = identifier(value) {
+        for keyword in ["initial", "inherit", "unset", "revert", "revert-layer"] {
+            if name.eq_ignore_ascii_case(keyword) {
+                return Some(Cow::Owned(keyword.to_owned()));
+            }
+        }
+    }
+    Some(Cow::Borrowed(value))
+}
+
 /// Preserve authored spelling, but CSS tokenization drops a trailing open comment.
 pub fn trim_open_comment(source: &str) -> &str {
     if !source.contains("/*") {

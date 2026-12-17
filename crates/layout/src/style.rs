@@ -281,7 +281,9 @@ impl ComputedStyle {
     pub fn get_property_value(&self, name: &str) -> String {
         let trimmed = name.trim();
         if trimmed.starts_with("--") {
-            return self.properties.get(trimmed).cloned().unwrap_or_default();
+            return self.properties.get(trimmed).map(|value| {
+                if value.is_empty() { " ".to_owned() } else { value.clone() }
+            }).unwrap_or_default();
         }
         let key = trimmed.to_ascii_lowercase();
         match key.as_str() {
@@ -959,10 +961,9 @@ fn parse_stylesheet_with_pointer(
     layer: &[String],
     parent: Option<&str>,
 ) {
-    let stripped = strip_css_comments(css);
     let mut pos = 0usize;
     let mut pending = 0usize;
-    let bytes = stripped.as_bytes();
+    let bytes = css.as_bytes();
     while pos < bytes.len() {
         while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
             pos += 1;
@@ -971,15 +972,21 @@ fn parse_stylesheet_with_pointer(
             break;
         }
         let start = pos;
-        let Some((open_idx, delimiter)) = css_rule_boundary(&stripped, pos) else {
+        let Some((open_idx, delimiter)) = css_rule_boundary(css, pos) else {
             break;
         };
-        let header = stripped[pos..open_idx].trim();
+        let header = &css[pos..open_idx];
+        let header = if header.contains("/*") {
+            std::borrow::Cow::Owned(strip_css_comments(header))
+        } else {
+            std::borrow::Cow::Borrowed(header)
+        };
+        let header = header.trim();
         if delimiter == b';' {
             pos = open_idx + 1;
             if let Some(names) = layer_prelude(header) {
                 if let Some(parent) = parent {
-                    append_style_rule(parent, &stripped[pending..start], order, out, layer);
+                    append_style_rule(parent, &css[pending..start], order, out, layer);
                 }
                 pending = pos;
                 // Layer statements are not valid inside a style rule.
@@ -1003,6 +1010,9 @@ fn parse_stylesheet_with_pointer(
                 if bytes[idx] == delimiter {
                     quote = None;
                 }
+            } else if bytes[idx..].starts_with(b"/*") {
+                idx = css[idx + 2..].find("*/").map_or(bytes.len(), |end| idx + end + 4);
+                continue;
             } else if matches!(bytes[idx], b'\'' | b'"') {
                 quote = Some(bytes[idx]);
             } else if bytes[idx] == b'{' {
@@ -1013,7 +1023,7 @@ fn parse_stylesheet_with_pointer(
             idx += 1;
         }
         let body_end = if depth == 0 { idx - 1 } else { idx };
-        let body = &stripped[open_idx + 1..body_end];
+        let body = &css[open_idx + 1..body_end];
         pos = idx;
         // Braces in a custom property's value are a component block, not a rule.
         if parent.is_some()
@@ -1024,7 +1034,7 @@ fn parse_stylesheet_with_pointer(
             continue;
         }
         if let Some(parent) = parent {
-            append_style_rule(parent, &stripped[pending..start], order, out, layer);
+            append_style_rule(parent, &css[pending..start], order, out, layer);
         }
         pending = pos;
 
@@ -1079,7 +1089,7 @@ fn parse_stylesheet_with_pointer(
         }
     }
     if let Some(parent) = parent {
-        append_style_rule(parent, &stripped[pending..], order, out, layer);
+        append_style_rule(parent, &css[pending..], order, out, layer);
     }
 }
 
@@ -1196,6 +1206,9 @@ fn css_rule_boundary(css: &str, start: usize) -> Option<(usize, u8)> {
             if byte == delimiter {
                 quote = None;
             }
+        } else if bytes[index..].starts_with(b"/*") {
+            index = css[index + 2..].find("*/").map_or(bytes.len(), |end| index + end + 4);
+            continue;
         } else {
             match byte {
                 b'\'' | b'"' => quote = Some(byte),
@@ -1213,8 +1226,18 @@ fn css_rule_boundary(css: &str, start: usize) -> Option<(usize, u8)> {
 fn strip_css_comments(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
     let mut chars = css.chars().peekable();
+    let mut quote = None;
     while let Some(c) = chars.next() {
-        if c == '/' && chars.peek() == Some(&'*') {
+        if c == '\\' {
+            out.push(c);
+            if let Some(next) = chars.next() { out.push(next); }
+        } else if let Some(delimiter) = quote {
+            out.push(c);
+            if c == delimiter { quote = None; }
+        } else if matches!(c, '\'' | '"') {
+            quote = Some(c);
+            out.push(c);
+        } else if c == '/' && chars.peek() == Some(&'*') {
             chars.next();
             while let Some(nc) = chars.next() {
                 if nc == '*' && chars.peek() == Some(&'/') {
@@ -1261,14 +1284,25 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
         } else {
             name
         };
-        if !name.is_empty() && (!value.trim().is_empty() || name.starts_with("--")) {
+        let custom = name.starts_with("--");
+        let value = if custom {
+            if name.len() == 2 { return; }
+            let Some(value) = crate::css_variables::custom_property_value(value) else { return; };
+            value
+        } else if value.contains("/*") {
+            let Some(value) = crate::css_variables::custom_property_value(value) else { return; };
+            value
+        } else {
+            std::borrow::Cow::Borrowed(value.trim())
+        };
+        if !name.is_empty() && (!value.is_empty() || custom) {
             out.push((
                 if name.starts_with("--") {
                     name.to_owned()
                 } else {
                     name.to_ascii_lowercase()
                 },
-                value.trim().to_owned(),
+                value.into_owned(),
                 important.is_some(),
             ));
         }
@@ -1627,7 +1661,7 @@ fn compute_single_element_style(
                 if important {
                     important_props.insert(prop.clone());
                 }
-                final_custom_props.insert(prop.as_str(), (val.trim(), layer));
+                final_custom_props.insert(prop.as_str(), (val.as_str(), layer));
             }
         }
         for (prop, val, important, _) in inline_decls() {
@@ -1635,7 +1669,7 @@ fn compute_single_element_style(
                 if important {
                     important_props.insert(prop.to_owned());
                 }
-                final_custom_props.insert(prop, (val.trim(), &[usize::MAX, usize::MAX]));
+                final_custom_props.insert(prop, (val, &[usize::MAX, usize::MAX]));
             }
         }
         if !final_custom_props.is_empty() {
@@ -1644,7 +1678,7 @@ fn compute_single_element_style(
                     if let Some(below) = below {
                         matched.iter().rev().find_map(|(_, _, declaration, layer)| {
                             (declaration.property == name && layer.as_slice() < below)
-                                .then_some((declaration.value.trim(), layer.as_slice()))
+                                .then_some((declaration.value.as_str(), layer.as_slice()))
                         })
                     } else {
                         final_custom_props.get(name).copied()

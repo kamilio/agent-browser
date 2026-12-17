@@ -4,7 +4,7 @@ mod css_math;
 mod css_variables;
 mod flex_layout;
 mod font;
-pub use css_variables::{resolve_custom_properties_with_cycle_detection, trim_open_comment};
+pub use css_variables::{custom_property_value, resolve_custom_properties_with_cycle_detection, trim_open_comment};
 pub use font::{
     CssFontShorthand, FONT_LONGHANDS, FONT_VARIANT_LONGHANDS, font_components, font_family_names,
     font_longhand, font_variant_components, parse_css_font_shorthand, resolve_font_size,

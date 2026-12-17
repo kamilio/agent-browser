@@ -50,9 +50,15 @@ prototype results do not establish support in the deployed browser.
   blank `004`, `013` and `014` targets as passing against that reference.
 - [ ] Finish CSS variable computed-value validation and serialization. Preserve
   the passing basic substitution, cycle, dependency-chain, layer rollback,
-  computed-inheritance and invalid-value assertions. Finish custom-property
-  trailing comment removal, escaped CSS-wide keyword serialization and
-  rejection of malformed `url()` values.
+  computed-inheritance and invalid-value assertions. Close the four property-name
+  failures in `variable-definition.html`, eight registered-property default
+  failures in `variable-css-wide-keywords.html`, and 19 remaining assertions in
+  `test_variable_legal_values.html`, including invalid substituted colors and
+  declaration recovery. Finish EOF URL/token handling and reconcile escaped
+  trailing whitespace: native preserves the authored escape while the reference
+  returns a replacement character. Preserve edge-comment trimming, escaped
+  CSS-wide keywords, empty-value round trips, rejection of malformed balanced
+  URLs, UTF-16 CSSOM strings and ordinary comment token boundaries.
   Preserve oversized-value fallbacks, valid large values, cycle membership,
   inherited styles, computed border widths and subsequent edits.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
@@ -164,6 +170,15 @@ prototype results do not establish support in the deployed browser.
   upstream and WebDriver checks; preserve native input and selection handling.
 
 ## Performance and prototype promotion
+
+- [ ] Resolve the custom-property parsing candidate's width-read increase against
+  `ac82a300` before promotion. Eighteen paired release runs at 400×300, with
+  100 sibling boxes and one comparison process at a time pinned to the same CPU,
+  measured 100 width edits with computed reads at 6.85 → 7.09 ms (median paired
+  +0.21 ms; bootstrap 95% interval +0.14 to +0.31 ms). Preserve the custom-property,
+  font, cascade and painting regressions, the 124 passing assertions in the
+  focused eight-page upstream sample, and fresh login with separate-process
+  Hub renewal. The 31 failures in that sample remain open above.
 
 - [ ] Resolve remaining used-size read costs against `80804769` before promotion.
   Nine paired release runs without concurrent builds measured 100 width
@@ -347,6 +362,16 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
+- [ ] Resolve intermittent full-frame video loss at camera startup despite enabled
+  decoder statistics. The custom-property candidate and unchanged `ac82a300`
+  control both failed the first 10-second full-frame interval after the existing
+  15-second warmup: the second source received 14.2 and 14.5 fps while its sender
+  encoded 26.8 and 26.7 fps. Candidate decoder counters also recorded the lower
+  rate with zero reported packet loss; later localized and full-frame intervals
+  recovered. Keep decoder reporting enabled and classify sender transport,
+  receiving transport and decoder progress before claiming the earlier startup
+  fix reliable. Retain the unchanged gates of at least 15 fps per source,
+  maximum 500 ms gap and 1,000 ms freshness, including both full-frame intervals.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1
   with `LOGIN_FAILED` after two successful logins and renewals. Instrumented
