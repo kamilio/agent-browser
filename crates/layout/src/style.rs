@@ -443,6 +443,7 @@ impl ComputedStyle {
             }
             .to_owned(),
             "direction" => "ltr".to_owned(),
+            "pointer-events" => "auto".to_owned(),
             "outline-width" | "outline-offset" | "border-width" => "0px".to_owned(),
             "border-top-style"
             | "border-right-style"
@@ -1730,7 +1731,7 @@ fn compute_single_element_style(
         }
 
         // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
-        if let Some(inline_css) = inline_css {
+        if inline_css.is_some() {
             if let Some(declarations) = &rolled_back {
                 for d in declarations.iter().filter(|d| d.inline) {
                     apply_declaration_with_viewport(
@@ -1789,30 +1790,6 @@ fn compute_single_element_style(
                         (viewport_w, viewport_h),
                     );
                 }
-            }
-            let ic_lower = inline_css.to_ascii_lowercase();
-            let cls_lower = node
-                .get_attribute("class")
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
-            let is_overlay_or_menu = [
-                "submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer",
-                "loader",
-            ]
-            .iter()
-            .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
-            if style.opacity == 0.0
-                && !is_overlay_or_menu
-                && (ic_lower.contains("transform")
-                    || ic_lower.contains("transition")
-                    || !cls_lower.contains("h-0"))
-                && !ic_lower.contains("height:0")
-                && !ic_lower.contains("height: 0")
-                && !ic_lower.contains("pointer-events:none")
-                && !ic_lower.contains("pointer-events: none")
-            {
-                style.opacity = 1.0;
             }
         }
         if node.parent == Some(tree.root()) {
@@ -1880,39 +1857,6 @@ fn compute_single_element_style(
                 } else {
                     0.
                 };
-            }
-        }
-        if style.opacity == 0.0 {
-            let cls_lower = node
-                .get_attribute("class")
-                .unwrap_or("")
-                .to_ascii_lowercase();
-            let id_lower = node.get_attribute("id").unwrap_or("").to_ascii_lowercase();
-            let is_page_root = matches!(tag.as_str(), "html" | "body" | "main" | "article")
-                || matches!(id_lower.as_str(), "root" | "__next" | "app" | "fusion-app");
-            let is_overlay_or_menu = [
-                "submenu", "dropdown", "menu", "modal", "popup", "tooltip", "popover", "drawer",
-                "loader", "skeleton", "spinner",
-            ]
-            .iter()
-            .any(|kw| cls_lower.contains(kw) || id_lower.contains(kw));
-            let has_pointer_events_none = style
-                .properties
-                .get("pointer-events")
-                .is_some_and(|v| v.trim().eq_ignore_ascii_case("none"));
-            if is_page_root || (!is_overlay_or_menu && cls_lower.contains("lazyload")) {
-                style.opacity = 1.0;
-                style
-                    .properties
-                    .insert("opacity".to_owned(), "1".to_owned());
-            } else if is_overlay_or_menu
-                || (has_pointer_events_none
-                    && matches!(style.position, Position::Absolute | Position::Fixed))
-            {
-                style.display = Display::None;
-                style
-                    .properties
-                    .insert("display".to_owned(), "none".to_owned());
             }
         }
 

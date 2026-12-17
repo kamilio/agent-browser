@@ -166,34 +166,36 @@ impl StyleProperties {
 
     pub(crate) fn inherit(parent: &Self) -> Self {
         let mut ordinary = BTreeMap::new();
-        for name in [
-            "text-align",
-            "text-transform",
-            "text-indent",
-            "border-spacing",
-            "caption-side",
-            "direction",
-            "font-family",
-            "font-weight",
-            "font-style",
-            "font-stretch",
-            "font-variant-caps",
-            "font-variant-ligatures",
-            "font-variant-numeric",
-            "font-variant-east-asian",
-            "font-variant-alternates",
-            "font-variant-position",
-            "font-variant-emoji",
-            "font-kerning",
-            "font-optical-sizing",
-            "font-feature-settings",
-            "font-variation-settings",
-            "font-language-override",
-            "font-size-adjust",
-            "line-height",
-        ] {
-            if let Some(value) = parent.ordinary.get(name) {
-                ordinary.insert(name.to_owned(), value.clone());
+        for (name, value) in &parent.ordinary {
+            if matches!(
+                name.as_str(),
+                "text-align"
+                    | "text-transform"
+                    | "text-indent"
+                    | "border-spacing"
+                    | "caption-side"
+                    | "direction"
+                    | "pointer-events"
+                    | "font-family"
+                    | "font-weight"
+                    | "font-style"
+                    | "font-stretch"
+                    | "font-variant-caps"
+                    | "font-variant-ligatures"
+                    | "font-variant-numeric"
+                    | "font-variant-east-asian"
+                    | "font-variant-alternates"
+                    | "font-variant-position"
+                    | "font-variant-emoji"
+                    | "font-kerning"
+                    | "font-optical-sizing"
+                    | "font-feature-settings"
+                    | "font-variation-settings"
+                    | "font-language-override"
+                    | "font-size-adjust"
+                    | "line-height"
+            ) {
+                ordinary.insert(name.clone(), value.clone());
             }
         }
         Self {

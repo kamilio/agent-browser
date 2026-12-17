@@ -3622,6 +3622,9 @@ fn cssom_stylesheets_balanced_media_rules_and_ssr_recovery() {
                 const hit = document.elementFromPoint(20, 20);
                 const hitId = hit ? (hit.id || hit.tagName) : null;
 
+                // Revealing content is the page's responsibility; the renderer
+                // must not rewrite author opacity to recover server markup.
+                document.body.style.opacity = '1';
                 globalThis.__captureSsrState();
                 document.title = '';
                 document.getElementById('__next').innerHTML = '';
@@ -3644,7 +3647,7 @@ fn cssom_stylesheets_balanced_media_rules_and_ssr_recovery() {
 
     assert_eq!(
         out,
-        r#"{"initialRuleCount":3,"afterInsertCount":4,"bodyOpacity":"1","navWidth":"140px","hitId":"first-nav","restoredTitle":"MLB News & Headlines","restoredTextLen":true}"#
+        r#"{"initialRuleCount":3,"afterInsertCount":4,"bodyOpacity":"0","navWidth":"140px","hitId":"first-nav","restoredTitle":"MLB News & Headlines","restoredTextLen":true}"#
     );
 }
 

@@ -114,8 +114,10 @@ prototype results do not establish support in the deployed browser.
   hit tests, and 48 matching full-page box-sizing images. Finish inline-block
   line gaps and button content vertical alignment in the four remaining images.
   Keep content/border-box min/max constraints, flex bases and control defaults.
-  Finish layout for transparent/zero-scaled content; suppressed boxes currently
-  retain declared dimensions instead of resolving their constrained sizes.
+  Finish layout for zero-scaled content; suppressed boxes currently retain
+  declared dimensions instead of resolving their constrained sizes. Finish
+  document-root hit fallback on empty viewport space: `elementFromPoint`
+  currently returns null where the reference returns the HTML element.
   Finish border corner color joins and non-solid styles: a 40×30px box with a
   3px red top and 5px blue right border differs from Chromium at 10 corner
   pixels; dotted/dashed/double styles still paint solid rectangles.
@@ -165,18 +167,23 @@ prototype results do not establish support in the deployed browser.
 ## Performance and prototype promotion
 
 - [ ] Resolve remaining used-size read costs against `80804769` before promotion.
-  Eighteen paired release runs without concurrent builds measured 100 width
-  edits with computed reads at 1.176 → 1.237 ms (+0.069 ms paired), and
-  100 height edits at 1.155 → 1.243 ms (+0.086 ms). Layout must continue
+  Nine paired release runs without concurrent builds measured 100 width
+  edits with computed reads at 1.154 → 1.244 ms (+0.079 ms paired), and
+  100 height edits at 1.153 → 1.243 ms (+0.067 ms). Layout must continue
   supplying constrained used sizes without duplicate style computation.
-  Recheck ten table screenshots: 12.749 → 12.660 ms, but +0.084 ms paired;
-  individual paired differences ranged from -1.264 to +5.138 ms. Separate
-  timing variation from reproducible cost. Plain screenshots, unchanged/reused
-  width reads, ordinary style edits, layout, fonts, spacing and tables improved
-  in the combined paired medians. Preserve live computed-style views, intrinsic
-  sizing after formatting-context changes and paint/hit order after adding or
-  removing stacking contexts. Retain the independent box-sizing results,
-  sampled WPT assertions, all three viewer checks and fresh Okta login with
+  Against `bc40f3ba`, recheck 1,000 rotating font writes and ten table screenshots.
+  Eighteen paired release runs measured 4.034 → 4.055 ms (+0.045 ms paired)
+  and 12.421 → 12.395 ms (+0.099 ms paired), respectively. Paired ranges were
+  -0.157 to +0.540 ms and -0.812 to +0.400 ms; both bootstrap 95% intervals for
+  the median included zero. These measurements do not establish reproducible increases.
+  Unchanged/reused width reads remain faster than `80804769`; ordinary style
+  edits, layout, spacing and tables also improved against that baseline.
+  Preserve live computed-style views, intrinsic sizing after formatting-context
+  changes and paint/hit order after adding or
+  removing stacking contexts. Preserve zero-opacity layout, constrained sizes,
+  descendant paint suppression and inherited/overridden pointer targeting;
+  the independent check matches all 36 opacity images. Retain the box-sizing
+  results, sampled WPT assertions, all three viewer checks and fresh Okta login with
   separate-process Hub renewal. The expanded reference check matches all
   60 target geometry/computed-size/hit cases and 56 full-page images; its four
   inline-block line-gap differences remain open.
@@ -359,7 +366,7 @@ prototype results do not establish support in the deployed browser.
   logins, each followed by a separate-process Hub renewal with matching
   identity and future expiry. These passes do not retrospectively classify
   the original generic failure.
-  The layout/read-cost candidate passed three fresh logins and independent
+  The zero-opacity candidate passed three fresh logins and independent
   native Hub renewals, each matching identity and future expiry.
   Continue bounded fresh-login and separate-process Hub renewal checks,
   recording only fixed worker codes and output-shape, identity and expiry
@@ -375,7 +382,7 @@ prototype results do not establish support in the deployed browser.
   added seven passes in the 92-page sample, with no missing fixture responses.
   The 15 incomplete pages remain unresolved.
   An expanded 105-page variables/nesting/border sample retained all 422
-  individually matched passing assertions against `5409c91c`, with no missing
+  individually matched passing assertions against `bc40f3ba`, with no missing
   fixture responses. Its 16 incomplete pages include the additional
   `border-image-width-interpolation-math-functions.html`; the broader count
   does not close the original incomplete pages or full-suite coverage.

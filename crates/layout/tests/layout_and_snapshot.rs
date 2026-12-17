@@ -2698,7 +2698,8 @@ fn svg_defs_and_zero_opacity_menus_do_not_intercept_hit_testing_or_inner_text() 
 
     assert_eq!(layout.rect_of(def_img).width, 0.0);
     assert_eq!(layout.rect_of(def_img).height, 0.0);
-    assert_eq!(layout.rect_of(menu_link).width, 0.0);
+    assert!(layout.rect_of(menu_link).width > 0.0);
+    assert!(!layout.is_visible(menu_link));
     assert_eq!(
         extract_visible_text_from_node(&tree, &layout, menu_link),
         ""

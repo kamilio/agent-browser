@@ -40,5 +40,14 @@ fn box_sizing_edits_update_used_sizes_and_border_hits() {
         if(getComputedStyle(c).width!=='40px' || getComputedStyle(c).height!=='20px')throw Error('zero-scale computed size');
         c.style.transform='none';p.style.opacity='0';
         if(getComputedStyle(c).width!=='40px' || getComputedStyle(c).height!=='20px')throw Error('transparent ancestor computed size');
+        c.style.cssText='opacity:0;width:100px;height:60px;max-width:40px;max-height:20px;padding:4px;border:3px solid red';
+        const transparent=getComputedStyle(c);
+        if(transparent.opacity!=='0' || transparent.width!=='40px' || transparent.height!=='20px')throw Error('transparent constrained used size');
+        const rect=c.getBoundingClientRect();
+        if(rect.width!==54 || rect.height!==34)throw Error('transparent border box');
+        c.style.maxWidth='30px';p.style.opacity='1';
+        if(transparent.width!=='30px' || transparent.height!=='20px')throw Error('live transparent used size');
+        c.style.opacity='1';
+        if(transparent.opacity!=='1' || transparent.width!=='30px')throw Error('visible used size after opacity edit');
     "#, "box-sizing.js", Duration::from_secs(5)).unwrap();
 }

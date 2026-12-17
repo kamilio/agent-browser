@@ -537,8 +537,7 @@ impl DomState {
             if matches!(
                 style.display,
                 agent_browser_layout::Display::None | agent_browser_layout::Display::Inline
-            ) || style.opacity <= 0.0
-                || style.has_zero_scale_transform()
+            ) || style.has_zero_scale_transform()
             {
                 // These cases have no usable layout box in the current renderer.
                 // Preserve their computed declaration instead of exposing zero.

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use agent_browser_dom::{DocumentTree, NodeId, NodeKind};
 
@@ -43,6 +43,8 @@ pub struct LayoutTree {
     pub styles: BTreeMap<NodeId, ComputedStyle>,
     pub boxes: BTreeMap<NodeId, Rect>,
     paint_order: Vec<NodeId>,
+    // Transparent subtrees retain geometry and hit targets but produce no paint.
+    pub(crate) transparent: BTreeSet<NodeId>,
     untranslated_boxes: BTreeMap<NodeId, Rect>,
     // Caption margin-box heights outside each table grid, relative to its wrapper.
     table_captions: BTreeMap<NodeId, (f32, f32)>,
@@ -206,7 +208,8 @@ impl LayoutTree {
             viewport_width,
             viewport_height,
         );
-        let paint_order = stacking_paint_order(tree, &styles);
+        let mut transparent = BTreeSet::new();
+        let paint_order = stacking_paint_order(tree, &styles, &mut transparent);
 
         Self {
             viewport_width,
@@ -214,6 +217,7 @@ impl LayoutTree {
             styles,
             boxes,
             paint_order,
+            transparent,
             table_captions,
             untranslated_boxes,
         }
@@ -298,7 +302,7 @@ impl LayoutTree {
         let Some(style) = self.styles.get(&node_id) else {
             return false;
         };
-        if !style.is_visible() {
+        if !style.is_visible() || self.transparent.contains(&node_id) {
             return false;
         }
         let rect = self.rect_of(node_id);
@@ -311,13 +315,18 @@ impl LayoutTree {
 
     pub fn element_from_point(&self, x: f32, y: f32) -> Option<NodeId> {
         self.paint_order.iter().rev().copied().find(|&node_id| {
-            self.is_visible(node_id)
-                && !self.styles.get(&node_id).is_some_and(|style| {
-                    style.properties.get("pointer-events").is_some_and(|value| {
-                        crate::parse_pointer_events(value) == Some(crate::PointerEventsStyle::None)
-                    })
+            let Some(style) = self.styles.get(&node_id) else {
+                return false;
+            };
+            if style.display == Display::None
+                || style.visibility != crate::Visibility::Visible
+                || style.properties.get("pointer-events").is_some_and(|value| {
+                    crate::parse_pointer_events(value) == Some(crate::PointerEventsStyle::None)
                 })
-                && self.paint_rect_of(node_id).contains(x, y)
+            {
+                return false;
+            }
+            self.paint_rect_of(node_id).contains(x, y)
         })
     }
 }
@@ -328,6 +337,7 @@ impl LayoutTree {
 fn stacking_paint_order(
     tree: &DocumentTree,
     styles: &BTreeMap<NodeId, ComputedStyle>,
+    transparent: &mut BTreeSet<NodeId>,
 ) -> Vec<NodeId> {
     // Without non-root stacking contexts, paint order is simply DOM order.
     // Avoid allocating and sorting a context key for every node on such pages.
@@ -362,10 +372,10 @@ fn stacking_paint_order(
         }
         return order;
     }
-    let mut pending = vec![(tree.root(), Vec::<(i32, usize)>::new())];
+    let mut pending = vec![(tree.root(), Vec::<(i32, usize)>::new(), false)];
     let mut entries = Vec::new();
     let mut tree_order = 0usize;
-    while let Some((id, mut context)) = pending.pop() {
+    while let Some((id, mut context, mut hidden)) = pending.pop() {
         let Ok(node) = tree.get(id) else { continue };
         let index = tree_order;
         tree_order += 1;
@@ -373,9 +383,10 @@ fn stacking_paint_order(
             let Some(style) = styles.get(&id) else {
                 continue;
             };
-            if !style.is_visible() {
+            if style.display == Display::None || style.visibility != crate::Visibility::Visible {
                 continue;
             }
+            hidden |= style.opacity <= 0.0;
             let z = style
                 .properties
                 .get("z-index")
@@ -413,11 +424,14 @@ fn stacking_paint_order(
             key.push((0, index));
             entries.push((key, id));
         }
+        if hidden {
+            transparent.insert(id);
+        }
         if node.tag_name == "canvas" {
             continue;
         }
         for &child in node.children.iter().rev() {
-            pending.push((child, context.clone()));
+            pending.push((child, context.clone(), hidden));
         }
     }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
@@ -936,10 +950,7 @@ fn layout_node(
                     &default_style
                 }
             };
-            if style.display == Display::None
-                || style.opacity <= 0.0
-                || style.has_zero_scale_transform()
-            {
+            if style.display == Display::None || style.has_zero_scale_transform() {
                 let r = Rect::default();
                 boxes.insert(node_id, r);
                 return r;
@@ -1346,7 +1357,6 @@ fn layout_node(
                             .is_some_and(|n| n.kind == NodeKind::Element)
                             && styles.get(&child).is_none_or(|s| {
                                 s.display != Display::None
-                                    && s.opacity > 0.0
                                     && !matches!(s.position, Position::Absolute | Position::Fixed)
                             })
                     })
@@ -1374,7 +1384,7 @@ fn layout_node(
                         continue;
                     }
                     let cs_opt = styles.get(&child);
-                    if cs_opt.is_some_and(|s| s.display == Display::None || s.opacity <= 0.0) {
+                    if cs_opt.is_some_and(|s| s.display == Display::None) {
                         boxes.insert(child, Rect::default());
                         continue;
                     }
