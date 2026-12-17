@@ -5042,9 +5042,18 @@ pub fn install_dom_bindings<'js>(
             (now_ms.floor()) + (s * 0.001)
         })?,
     )?;
+    // Keep only the most recent bundled font selection, scoped to this runtime.
+    let mut canvas_font = None;
     host.set(
         "canvasText",
-        Function::new(ctx.clone(), crate::canvas_text::text)?,
+        Function::new(
+            ctx.clone(),
+            rquickjs::function::MutFn::new(
+                move |ctx: Ctx<'js>, text: String, css: String, paint: bool| {
+                    crate::canvas_text::text(ctx, text, css, paint, &mut canvas_font)
+                },
+            ),
+        )?,
     )?;
     host.set(
         "canvasGlyph",

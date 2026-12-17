@@ -42,6 +42,7 @@ pub(crate) fn text<'js>(
     text: String,
     css: String,
     paint: bool,
+    selection: &mut Option<(String, usize, f64)>,
 ) -> Result<Object<'js>> {
     static FONTS: OnceLock<[CanvasFont; 15]> = OnceLock::new();
     let fonts = FONTS.get_or_init(|| {
@@ -51,20 +52,30 @@ pub(crate) fn text<'js>(
             bounds: Mutex::new(HashMap::new()),
         })
     });
-    let css = agent_browser_layout::parse_css_font_shorthand(&css).unwrap_or_else(|| {
-        agent_browser_layout::parse_css_font_shorthand("10px sans-serif").unwrap()
-    });
-    let size = css
-        .font_size
-        .strip_suffix("px")
-        .and_then(|s| s.parse::<f64>().ok())
-        .filter(|s| s.is_finite() && *s > 0.)
-        .unwrap_or(10.);
-    let bold =
-        css.font_weight.parse::<u16>().is_ok_and(|w| w >= 600) || css.font_weight == "bolder";
-    let primary = pdf_ast_rust::builtin_font(&css.font_family, bold, css.font_style != "normal")
-        .unwrap_or(usize::from(bold) + 2 * usize::from(css.font_style != "normal"));
-    let glyphs = Array::new(ctx.clone())?;
+    let (primary, size) = if let Some((_, primary, size)) = selection
+        .as_ref()
+        .filter(|(previous, _, _)| *previous == css)
+    {
+        (*primary, *size)
+    } else {
+        let parsed = agent_browser_layout::parse_css_font_shorthand(&css).unwrap_or_else(|| {
+            agent_browser_layout::parse_css_font_shorthand("10px sans-serif").unwrap()
+        });
+        let size = parsed
+            .font_size
+            .strip_suffix("px")
+            .and_then(|s| s.parse::<f64>().ok())
+            .filter(|s| s.is_finite() && *s > 0.)
+            .unwrap_or(10.);
+        let bold = parsed.font_weight.parse::<u16>().is_ok_and(|w| w >= 600)
+            || parsed.font_weight == "bolder";
+        let primary =
+            pdf_ast_rust::builtin_font(&parsed.font_family, bold, parsed.font_style != "normal")
+                .unwrap_or(usize::from(bold) + 2 * usize::from(parsed.font_style != "normal"));
+        *selection = Some((css, primary, size));
+        (primary, size)
+    };
+    let glyphs = paint.then(|| Array::new(ctx.clone())).transpose()?;
     let mut bitmaps = HashMap::<(usize, u16), Object<'js>>::new();
     let mut advance = 0.;
     let mut bounds = [
@@ -138,7 +149,9 @@ pub(crate) fn text<'js>(
                         bounds[2] = bounds[2].max(glyph_x + right * scale);
                         bounds[3] = bounds[3].max(glyph_y - bottom * scale);
                     }
-                    if paint && glyph_bounds.is_some() {
+                    if let Some(glyphs) = &glyphs
+                        && glyph_bounds.is_some()
+                    {
                         let bitmap = if let Some(bitmap) = bitmaps.get(&(face, glyph)) {
                             bitmap.clone()
                         } else {
@@ -170,6 +183,20 @@ pub(crate) fn text<'js>(
     }
     let font = &fonts[primary].font;
     let scale = size / f64::from(font.units_per_em());
+    let face = fonts[primary].shaping.get_or_init(|| {
+        rustybuzz::Face::from_slice(pdf_ast_rust::FONT_DATA[primary], 0)
+            .expect("bundled shaping font")
+    });
+    let (ascent, descent) = face
+        .typographic_ascender()
+        .zip(face.typographic_descender())
+        .map(|(a, d)| (f64::from(a), -f64::from(d)))
+        .filter(|&(a, d)| a > 0. && d >= 0.)
+        .unwrap_or((f64::from(font.ascent()), -f64::from(font.descent())));
+    // The em box is exactly one font size, preserving the typographic ratio.
+    // Quantize em metrics to 1/64px without rounding glyph or ink metrics.
+    let em_ascent = (size * ascent / (ascent + descent) * 64.).round() / 64.;
+    let em_descent = (size * 64.).round() / 64. - em_ascent;
     let result = Object::new(ctx)?;
     result.set("width", advance)?;
     result.set("left", bounds[0])?;
@@ -178,7 +205,9 @@ pub(crate) fn text<'js>(
     result.set("bottom", bounds[3])?;
     result.set("ascent", f64::from(font.ascent()) * scale)?;
     result.set("descent", -f64::from(font.descent()) * scale)?;
-    if paint {
+    result.set("emAscent", em_ascent)?;
+    result.set("emDescent", em_descent)?;
+    if let Some(glyphs) = glyphs {
         result.set("glyphs", glyphs)?;
     }
     Ok(result)

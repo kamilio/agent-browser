@@ -33,8 +33,7 @@ prototype results do not establish support in the deployed browser.
   layout and paint independently.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, canvas font units and validation, text direction, script
-  segmentation and fallback coverage. Align top/middle/bottom baselines with
-  the font's em box instead of using its ascent and descent directly.
+  segmentation, fallback coverage and font-provided baseline tables.
   Verify dynamic font/style changes in both document and worker contexts, and
   compare shaped text metrics and rendered pixels with upstream references.
   Reduce the remaining canvas measurement and state overhead before expanding

@@ -41,7 +41,7 @@ fn text_metrics_are_readonly_snapshots_with_the_browser_interface() {
         r#"
         ctx.font='20px Arial';const m=ctx.measureText('Oégy');
         const keys=['width','actualBoundingBoxLeft','actualBoundingBoxRight','fontBoundingBoxAscent','fontBoundingBoxDescent',
-            'actualBoundingBoxAscent','actualBoundingBoxDescent','hangingBaseline','alphabeticBaseline','ideographicBaseline'];
+            'actualBoundingBoxAscent','actualBoundingBoxDescent','hangingBaseline','alphabeticBaseline','ideographicBaseline','emHeightAscent','emHeightDescent'];
         check(m instanceof TextMetrics && Object.prototype.toString.call(m)==='[object TextMetrics]','metric type');
         check(TextMetrics.length===0 && Object.keys(m).length===0 && JSON.stringify(m)==='{}','metric object shape');
         try{new TextMetrics();throw Error('constructed metrics')}catch(e){check(e instanceof TypeError,'illegal constructor')}
@@ -76,6 +76,108 @@ fn cached_font_bounds_scale_across_faces_and_combining_glyphs() {
             check(keys.every(k=>Math.abs(large[k]-small[k]*2)<0.00001),'scaled metrics '+style+face);
         }
     "#,
+    );
+}
+
+#[test]
+fn font_selection_tracks_interleaved_canvas_styles() {
+    check(
+        r#"
+        const other=new OffscreenCanvas(320,100).getContext('2d');
+        const keys=['width','fontBoundingBoxAscent','fontBoundingBoxDescent','emHeightAscent','emHeightDescent'];
+        for(const font of ['20px Arial','italic 20px Arial','bold 32px monospace','37.3px serif','9.75px DejaVu Sans']) {
+            ctx.font=font;ctx.textBaseline='middle';const reference=ctx.measureText('Oégy');
+            ctx.clearRect(0,0,320,100);ctx.fillText('Oégy',20,50);
+            const pixels=Array.from(ctx.getImageData(0,0,320,100).data);
+            ctx.measureText('invalidate the cached run');
+            other.font='bold italic 12px serif';other.measureText('intervening canvas');
+            const actual=ctx.measureText('Oégy');
+            check(keys.every(k=>actual[k]===reference[k]),'font selection after other canvas '+font);
+            ctx.clearRect(0,0,320,100);ctx.fillText('Oégy',20,50);
+            check(ctx.getImageData(0,0,320,100).data.every((v,i)=>v===pixels[i]),'font selection paint '+font);
+        }
+    "#,
+    );
+}
+
+// Offsets captured from Chromium with these same bundled font files loaded as
+// FontFaces. In particular, italic Arial has different typographic descenders.
+const EM_BASELINE_CHECKS: &str = r#"
+    for(const [font,top,height] of [
+        ['20px Arial',15.515625,20],['bold 20px Arial',15.515625,20],
+        ['italic 20px Arial',15.5625,20],['bold italic 20px Arial',15.515625,20],
+        ['20px monospace',15.453125,20],['bold 20px monospace',15.453125,20],
+        ['italic 20px monospace',15.453125,20],['bold italic 20px monospace',15.453125,20],
+        ['20px serif',15.203125,20],['bold 20px serif',15.203125,20],
+        ['italic 20px serif',15.203125,20],['bold italic 20px serif',15.203125,20],
+        ['20px DejaVu Sans',15.203125,20],
+        ['0.5px Arial',0.390625,0.5],['1px Arial',0.78125,1],
+        ['9.75px Arial',7.5625,9.75],['37.3px Arial',28.9375,37.296875]
+    ]) {
+        ctx.font=font;ctx.textBaseline='alphabetic';
+        const reference=ctx.measureText('Oégy'),bottom=height-top;
+        check(reference.emHeightAscent===top && reference.emHeightDescent===bottom,'font em box '+font);
+        ctx.clearRect(0,0,320,100);ctx.fillText('Oégy',20,50);
+        const pixels=Array.from(ctx.getImageData(0,0,320,100).data);
+        for(const [baseline,offset] of [['top',top],['middle',(top-bottom)/2],['bottom',-bottom]]) {
+            ctx.textBaseline=baseline;
+            for(const text of ['Oégy','']) {
+                const m=ctx.measureText(text);
+                check(m.alphabeticBaseline===-offset,'alphabetic offset '+font+'/'+baseline);
+                check(m.emHeightAscent===top-offset && m.emHeightDescent===bottom+offset,'relative em box');
+                check(m.fontBoundingBoxAscent===reference.fontBoundingBoxAscent-offset,'font ascent offset');
+                check(m.fontBoundingBoxDescent===reference.fontBoundingBoxDescent+offset,'font descent offset');
+                if(text) {
+                    check(m.width===reference.width,'baseline preserves advance');
+                    check(m.actualBoundingBoxAscent===reference.actualBoundingBoxAscent-offset,'ink ascent offset');
+                    check(m.actualBoundingBoxDescent===reference.actualBoundingBoxDescent+offset,'ink descent offset');
+                }
+            }
+            ctx.clearRect(0,0,320,100);ctx.fillText('Oégy',20,50-offset);
+            check(ctx.getImageData(0,0,320,100).data.every((v,i)=>v===pixels[i]),'paint follows measured baseline '+font+'/'+baseline);
+        }
+    }
+"#;
+
+#[test]
+fn canvas_em_baselines_match_bundled_font_references_and_paint() {
+    check(EM_BASELINE_CHECKS);
+}
+
+#[test]
+fn worker_em_baselines_match_bundled_font_references_and_paint() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body>",
+        "https://fonts.test/",
+        None,
+    )
+    .unwrap();
+    let timeout = Duration::from_secs(3);
+    let script = format!(
+        "const ctx=new OffscreenCanvas(320,100).getContext('2d');
+        function check(v,m){{if(!v)throw Error(m)}};
+        try{{{EM_BASELINE_CHECKS};postMessage('ok')}}catch(e){{postMessage(e.message)}}"
+    );
+    page.evaluate(
+        &format!(
+            "let result;const url=URL.createObjectURL(new Blob([`{script}`],{{type:'text/javascript'}}));
+            const worker=new Worker(url);worker.onmessage=e=>{{result=e.data;worker.terminate();URL.revokeObjectURL(url)}};"
+        ),
+        "worker-baselines.js",
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(50), timeout)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("result", "check.js", timeout)
+            .unwrap(),
+        "ok"
     );
 }
 

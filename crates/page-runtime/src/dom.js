@@ -1769,6 +1769,8 @@
         get fontBoundingBoxDescent() { return this.#run.descent+this.#y; }
         get actualBoundingBoxAscent() { return -this.#run.top-this.#y; }
         get actualBoundingBoxDescent() { return this.#run.bottom+this.#y; }
+        get emHeightAscent() { return this.#run.emAscent-this.#y; }
+        get emHeightDescent() { return this.#run.emDescent+this.#y; }
         get hangingBaseline() { return this.#run.ascent*0.8-this.#y; }
         get alphabeticBaseline() { return 0-this.#y; }
         get ideographicBaseline() { return -this.#run.descent-this.#y; }
@@ -3759,10 +3761,11 @@
                     const {textAlign,textBaseline}=state;
                     if(textAlign==='center') x-=width/2;
                     else if(textAlign==='right' || textAlign==='end') x-=width;
-                    if(textBaseline==='top') y+=run.ascent;
+                    if(textBaseline==='top') y+=run.emAscent;
                     else if(textBaseline==='hanging') y+=run.ascent*0.8;
-                    else if(textBaseline==='middle') y+=(run.ascent-run.descent)/2;
-                    else if(textBaseline==='bottom' || textBaseline==='ideographic') y-=run.descent;
+                    else if(textBaseline==='middle') y+=(run.emAscent-run.emDescent)/2;
+                    else if(textBaseline==='bottom') y-=run.emDescent;
+                    else if(textBaseline==='ideographic') y-=run.descent;
                     const buf=ensurePixels(),bytes=new Uint8Array(buf.buffer),cw=canvas.width,ch=canvas.height;
                     const color=state.fill[1],opacity=(color>>>24)*state.alpha/255;
                     for(const [advance,offsetY,glyph] of run.glyphs) {
@@ -3775,9 +3778,9 @@
                     const run=textRun(String(text),String(this.font),false);
                     const {textAlign,textBaseline}=state;
                     const x=textAlign==='center' ? run.width/2 : textAlign==='right' || textAlign==='end' ? run.width : 0;
-                    const y=textBaseline==='top' ? run.ascent : textBaseline==='hanging' ? run.ascent*0.8 :
-                        textBaseline==='middle' ? (run.ascent-run.descent)/2 :
-                        textBaseline==='bottom' || textBaseline==='ideographic' ? -run.descent : 0;
+                    const y=textBaseline==='top' ? run.emAscent : textBaseline==='hanging' ? run.ascent*0.8 :
+                        textBaseline==='middle' ? (run.emAscent-run.emDescent)/2 :
+                        textBaseline==='bottom' ? -run.emDescent : textBaseline==='ideographic' ? -run.descent : 0;
                     return new PageTextMetrics(host,run,x,y);
                 },
                 beginPath() { this._pathShapes = []; },
