@@ -576,3 +576,34 @@ fn canvas_font_uses_cascaded_shorthand_and_relative_weight() {
     "#,
     );
 }
+
+#[test]
+fn native_font_accessors_keep_shared_descriptors_and_reentrant_conversion() {
+    check(
+        r#"
+        const p=CanvasRenderingContext2D.prototype,d=Object.getOwnPropertyDescriptor(p,'font');
+        check(Object.getPrototypeOf(ctx)===p && !Object.hasOwn(ctx,'font'),'shared font accessor');
+        check(d.enumerable && d.configurable && !d.writable && d.get.name==='get font' && d.set.name==='set font','font descriptor');
+        check(d.get.length===0 && d.set.length===1,'accessor arity');
+        check(ctx.save===p.save && ctx.restore===p.restore && p.save.length===0 && p.restore.length===0,'shared state methods');
+        for(const receiver of [null,undefined,{},p,Object.create(ctx),new Proxy(ctx,{})]) {
+            for(const call of [()=>d.get.call(receiver),()=>d.set.call(receiver,'20px Arial'),()=>p.save.call(receiver),()=>p.restore.call(receiver)]) {
+                let error;try{call()}catch(e){error=e}check(error instanceof TypeError,'receiver conversion');
+            }
+        }
+        for(const x of [ctx,new OffscreenCanvas(10,10).getContext('2d')]) {
+            x.font='20px Arial';x.save();x.font='24px Arial';
+            x.font={toString(){x.restore();return '20px Arial'}};
+            check(x.font==='20px Arial','restore during conversion');
+            x.save();x.font='24px Arial';
+            x.font={toString(){x.reset();return '24px Arial'}};
+            x.restore();check(x.font==='24px Arial','reset during conversion');
+            try{x.font={toString(){x.font='16px Arial';throw Error('conversion')}}}catch(e){}
+            check(x.font==='16px Arial','failed conversion preserves its side effects');
+            for(let i=0;i<40;i++){x.save();x.font=(16+i)+'px Arial'}
+            for(let i=39;i>=0;i--){x.restore();check(x.font===(i?15+i:16)+'px Arial','deep saved fonts '+i)}
+            x.restore();check(x.font==='16px Arial','extra restore');
+        }
+    "#,
+    );
+}

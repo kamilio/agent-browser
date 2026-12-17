@@ -5,6 +5,7 @@ mod async_fetch;
 mod canvas_font;
 mod canvas_metrics;
 mod canvas_pixels;
+mod canvas_state;
 mod canvas_text;
 pub mod dom_bridge;
 mod form_data;

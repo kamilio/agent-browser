@@ -5133,6 +5133,7 @@ pub fn install_dom_bindings<'js>(
             crate::canvas_font::resolve(ctx, source, id, offscreen, &mut st.borrow_mut())
         })?)?;
     }
+    crate::canvas_state::install(ctx, &host)?;
     {
         let st = state.clone();
         let mut previous = None;

@@ -1818,28 +1818,30 @@
     const canvasBlack = ['#000000',0xff000000,0xff000000];
     const canvasTextAligns = {__proto__:null,start:true,end:true,left:true,right:true,center:true};
     const canvasTextBaselines = {__proto__:null,top:true,hanging:true,middle:true,alphabetic:true,ideographic:true,bottom:true};
+    const canvasText=host.canvasText, canvasRtl=host.canvasRtl;
     const canvasDefaultFont = ['10px sans-serif',0,10,false,'10px sans-serif'];
+    const canvasContexts = new WeakMap();
+    function parseCanvasStyle(context,value,previous) {
+        if (canvasPaints.has(value)) return [value,canvasBlack[1],canvasBlack[2]];
+        if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
+            value = `rgb(${value.r*100}% ${value.g*100}% ${value.b*100}% / ${value.a ?? 1})`;
+        else if(typeof value!=='string') value = `${value}`;
+        if (value.toLowerCase() === 'currentcolor') value = canvasContexts.get(context)[7] ? 'black' : getComputedStyle(canvasContexts.get(context)[9]).color || 'black';
+        if (value === previous[0]) return previous;
+        return host.canvasStyle(value,canvasContexts.get(context)[8]==='display-p3') ?? previous;
+    }
+
     let resetCanvas;
     const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
-        #space;
-        #state;
-        #canvas;
-        #saved = [];
-        #fonts;
-        constructor(token,space,state,canvas) {
-            if (token !== host) throw new TypeError('Illegal constructor');
-            this.#space = space;
-            this.#state = state;
-            this.#canvas = canvas;
-        }
+        constructor() { throw new TypeError('Illegal constructor'); }
         static {
             resetCanvas = (canvas,context=canvas._ctx2d) => {
                 if(canvasPlaceholders.has(canvas)) return;
                 if (context) {
-                    const state=context.#state;
-                    state.fill=state.stroke=canvasBlack;state.alpha=1;
-                    state.textAlign='start';state.textBaseline='alphabetic';state.direction='inherit';
-                    state.font=canvasDefaultFont;context.#saved.length=0;
+                    const state=canvasContexts.get(context);
+                    state[1]=state[2]=canvasBlack;state[3]=1;
+                    state[4]='start';state[5]='alphabetic';state[6]='inherit';
+                    state[0]=canvasDefaultFont;host.clearCanvasState(context);
                     context._pathShapes=undefined;
                 }
                 const hadPixels=Boolean(canvas._pixels);
@@ -1853,69 +1855,31 @@
                 else offscreenHosts.get(canvas)?.present?.();
             };
         }
-        get canvas() { return this.#state.owner ?? this.#canvas; }
-        #parseStyle(value,previous) {
-            if (canvasPaints.has(value)) return [value,canvasBlack[1],canvasBlack[2]];
-            if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
-                value = `rgb(${value.r*100}% ${value.g*100}% ${value.b*100}% / ${value.a ?? 1})`;
-            else if(typeof value!=='string') value = `${value}`;
-            if (value.toLowerCase() === 'currentcolor') value = this.#state.owner ? 'black' : getComputedStyle(this.#canvas).color || 'black';
-            if (value === previous[0]) return previous;
-            return host.canvasStyle(value,this.#space==='display-p3') ?? previous;
-        }
-        get fillStyle() { return this.#state.fill[0]; }
-        set fillStyle(value) { const s=this.#state;s.fill=this.#parseStyle(value,s.fill); }
-        get strokeStyle() { return this.#state.stroke[0]; }
-        set strokeStyle(value) { const s=this.#state;s.stroke=this.#parseStyle(value,s.stroke); }
-        get globalAlpha() { return this.#state.alpha; }
-        set globalAlpha(value) { value=+value;if (value>=0 && value<=1) this.#state.alpha=value; }
-        get font() { return this.#state.font[0]; }
-        set font(value) {
-            const state=this.#state;
-            if(typeof value!=='string') value=`${value}`;
-            const previous=state.font;
-            if(value===previous[4]) return;
-            const cached=this.#fonts?.get(value);
-            if(cached) {state.font=cached;return;}
-            const font=host.canvasFont(value,this.#canvas[ID],!!state.owner);
-            if(!font)return;
-            if(font[4]!==undefined) {
-                const fonts=this.#fonts??=new Map();
-                if(fonts.size===16)fonts.delete(fonts.keys().next().value);
-                fonts.set(value,font);
-            }
-            if(font[0]!==previous[0] || font[1]!==previous[1] || font[2]!==previous[2] || font[3]!==previous[3]) state.font=font;
-        }
-        get textAlign() { return this.#state.textAlign; }
+        get canvas() { return canvasContexts.get(this)[7] ?? canvasContexts.get(this)[9]; }
+        get fillStyle() { return canvasContexts.get(this)[1][0]; }
+        set fillStyle(value) { const s=canvasContexts.get(this);s[1]=parseCanvasStyle(this,value,s[1]); }
+        get strokeStyle() { return canvasContexts.get(this)[2][0]; }
+        set strokeStyle(value) { const s=canvasContexts.get(this);s[2]=parseCanvasStyle(this,value,s[2]); }
+        get globalAlpha() { return canvasContexts.get(this)[3]; }
+        set globalAlpha(value) { value=+value;if (value>=0 && value<=1) canvasContexts.get(this)[3]=value; }
+        get textAlign() { return canvasContexts.get(this)[4]; }
         set textAlign(value) {
             if(typeof value!=='string') value=`${value}`;
-            if (canvasTextAligns[value]) this.#state.textAlign=value;
+            if (canvasTextAligns[value]) canvasContexts.get(this)[4]=value;
         }
-        get textBaseline() { return this.#state.textBaseline; }
+        get textBaseline() { return canvasContexts.get(this)[5]; }
         set textBaseline(value) {
             if(typeof value!=='string') value=`${value}`;
-            if (canvasTextBaselines[value]) this.#state.textBaseline=value;
+            if (canvasTextBaselines[value]) canvasContexts.get(this)[5]=value;
         }
-        get direction() { return this.#state.direction; }
+        get direction() { return canvasContexts.get(this)[6]; }
         set direction(value) {
             if(typeof value!=='string') value=`${value}`;
-            if(value==='inherit' || value==='ltr' || value==='rtl') this.#state.direction=value;
+            if(value==='inherit' || value==='ltr' || value==='rtl') canvasContexts.get(this)[6]=value;
         }
-        save() {
-            const s=this.#state;
-            this.#saved.push(s.fill,s.stroke,s.alpha,s.font,s.textAlign,s.textBaseline,s.direction);
-        }
-        restore() {
-            const saved=this.#saved, end=saved.length;
-            if (!end) return;
-            const s=this.#state;
-            s.fill=saved[end-7];s.stroke=saved[end-6];s.alpha=saved[end-5];
-            s.font=saved[end-4];s.textAlign=saved[end-3];s.textBaseline=saved[end-2];s.direction=saved[end-1];
-            saved.length=end-7;
-        }
-        reset() { resetCanvas(this.#canvas,this); }
+        reset() { resetCanvas(canvasContexts.get(this)[9],this); }
         createImageData(w,h,settings) {
-            const space = this.#space;
+            const space = canvasContexts.get(this)[8];
             if (arguments.length === 1 && host.imageDataView(w)) {
                 return new PageImageData(w.width,w.height,{colorSpace:w.colorSpace,pixelFormat:w.pixelFormat});
             }
@@ -1923,7 +1887,11 @@
                 {colorSpace:settings?.colorSpace ?? space,pixelFormat:settings?.pixelFormat});
         }
     };
-    Object.defineProperty(PageContext2D.prototype,'font',{enumerable:true});
+    Object.defineProperties(PageContext2D.prototype,{
+        font:{get:host.canvasFontGet,set:host.canvasFontSet,enumerable:true,configurable:true},
+        save:{value:host.canvasSave,writable:true,configurable:true},
+        restore:{value:host.canvasRestore,writable:true,configurable:true},
+    });
     let nextDetachedAttrOrder = 0;
     const attrData = new WeakMap(), mapForElement = new WeakMap(), mapData = new WeakMap();
     const attributeNameInvalid = /[\0\t\n\f\r />=]/;
@@ -3742,7 +3710,8 @@
             const space = attrs?.colorSpace ?? 'srgb';
             if (space !== 'srgb' && space !== 'display-p3') throw new TypeError('Invalid canvas color space');
             canvas._pixelColorSpace = space;
-            const state = {fill:canvasBlack,stroke:canvasBlack,alpha:1,font:canvasDefaultFont,textAlign:'start',textBaseline:'alphabetic',direction:'inherit',owner:offscreen?.owner};
+            // Font, fill, stroke, alpha, alignment, baseline, direction, owner, space, canvas.
+            const state = [canvasDefaultFont,canvasBlack,canvasBlack,1,'start','alphabetic','inherit',offscreen?.owner,space,canvas];
             const opaqueFrames = new WeakSet();
             const ensurePixels = (w = canvas.width, h = canvas.height) => {
                 if (!canvas._pixels || canvas._pixels.length !== w * h * 4) {
@@ -3757,7 +3726,7 @@
                 const left=Math.max(0,Math.floor(Math.min(x,x+w))), top=Math.max(0,Math.floor(Math.min(y,y+h)));
                 const right=Math.min(cw,Math.ceil(Math.max(x,x+w))), bottom=Math.min(ch,Math.ceil(Math.max(y,y+h)));
                 if (right<=left || bottom<=top) return;
-                const buf=ensurePixels(cw,ch), packed=state.fill[1], a=Math.round((packed>>>24)*state.alpha);
+                const buf=ensurePixels(cw,ch), packed=state[1][1], a=Math.round((packed>>>24)*state[3]);
                 if (!clear && !a) return;
                 if (clear || a===255) {
                     const words=new Uint32Array(buf.buffer,buf.byteOffset,buf.byteLength/4), pixel=clear ? 0 : packed;
@@ -3767,36 +3736,39 @@
                     [left,top,right,bottom],((packed&0xffffff)|(a<<24))>>>0);
                 host.canvasChanged(canvas);
             };
+            // Native text runs: width, ink left/top/right/bottom, font ascent/descent, em ascent/descent, glyphs.
             let cachedText,cachedFont,cachedRtl,cachedRun;
             let metricsAlign,metricsBaseline,metricsValues,metricsByOrigin;
-            this._ctx2d = Object.assign(new PageContext2D(host,space,state,canvas),{
+            const context=host.createCanvasContext(PageContext2D.prototype,state,canvas[ID],!!state[7]);
+            canvasContexts.set(context,state);
+            this._ctx2d = Object.assign(context,{
                 fillRect(x,y,w,h) { paintRect(x,y,w,h,false); },
                 clearRect(x,y,w,h) { paintRect(x,y,w,h,true); },
                 strokeRect() {},
                 fillText(text, x, y, maxWidth) {
                     x=Number(x); y=Number(y); if(typeof text!=='string') text=String(text);
                     if (!text || !Number.isFinite(x) || !Number.isFinite(y) || (maxWidth!==undefined && !(Number(maxWidth)>0))) return;
-                    const font=state.font;
-                    const rtl=state.direction==='inherit'?(offscreen?offscreen.rtl:host.canvasRtl(canvas[ID])):state.direction==='rtl';
+                    const font=state[0];
+                    const rtl=state[6]==='inherit'?(offscreen?offscreen.rtl:canvasRtl(canvas[ID])):state[6]==='rtl';
                     let run=cachedRun;
-                    if(cachedText!==text || cachedFont!==font || cachedRtl!==rtl || !run.glyphs) {
-                        run=host.canvasText(text,font[1],font[2],font[3],true,rtl);
+                    if(cachedText!==text || cachedFont!==font || cachedRtl!==rtl || !run[9]) {
+                        run=canvasText(text,font[1],font[2],font[3],true,rtl);
                         cachedText=text;cachedFont=font;cachedRtl=rtl;cachedRun=run;metricsAlign=metricsByOrigin=undefined;
                     }
                     if(font[2]===0)return;
-                    const scale=maxWidth===undefined || run.width===0 ? 1 : Math.min(1,Number(maxWidth)/run.width);
-                    const width=run.width*scale;
-                    const {textAlign,textBaseline}=state;
+                    const scale=maxWidth===undefined || run[0]===0 ? 1 : Math.min(1,Number(maxWidth)/run[0]);
+                    const width=run[0]*scale;
+                    const textAlign=state[4],textBaseline=state[5];
                     if(textAlign==='center') x-=width/2;
                     else if(textAlign==='right' || textAlign===(rtl?'start':'end')) x-=width;
-                    if(textBaseline==='top') y+=run.emAscent;
-                    else if(textBaseline==='hanging') y+=run.ascent*0.8;
-                    else if(textBaseline==='middle') y+=(run.emAscent-run.emDescent)/2;
-                    else if(textBaseline==='bottom') y-=run.emDescent;
-                    else if(textBaseline==='ideographic') y-=run.descent;
+                    if(textBaseline==='top') y+=run[7];
+                    else if(textBaseline==='hanging') y+=run[5]*0.8;
+                    else if(textBaseline==='middle') y+=(run[7]-run[8])/2;
+                    else if(textBaseline==='bottom') y-=run[8];
+                    else if(textBaseline==='ideographic') y-=run[6];
                     const buf=ensurePixels(),bytes=new Uint8Array(buf.buffer),cw=canvas.width,ch=canvas.height;
-                    const color=state.fill[1],opacity=(color>>>24)*state.alpha/255;
-                    for(const [advance,offsetY,glyph] of run.glyphs) {
+                    const color=state[1][1],opacity=(color>>>24)*state[3]/255;
+                    for(const [advance,offsetY,glyph] of run[9]) {
                         const left=x+(advance+glyph.left)*scale,top=y+offsetY+glyph.top;
                         host.canvasGlyph(glyph.mask,bytes,[glyph.width,glyph.height,cw,ch],[left,top,scale],color>>>0,opacity);
                     }
@@ -3805,14 +3777,14 @@
                 strokeText() {},
                 measureText(text) {
                     if(typeof text!=='string') text=String(text);
-                    const font=state.font;
-                    const rtl=state.direction==='inherit'?(offscreen?offscreen.rtl:host.canvasRtl(canvas[ID])):state.direction==='rtl';
+                    const font=state[0];
+                    const rtl=state[6]==='inherit'?(offscreen?offscreen.rtl:canvasRtl(canvas[ID])):state[6]==='rtl';
                     let run=cachedRun;
                     if(cachedText!==text || cachedFont!==font || cachedRtl!==rtl) {
-                        run=host.canvasText(text,font[1],font[2],font[3],false,rtl);
+                        run=canvasText(text,font[1],font[2],font[3],false,rtl);
                         cachedText=text;cachedFont=font;cachedRtl=rtl;cachedRun=run;metricsAlign=metricsByOrigin=undefined;
                     }
-                    const {textAlign,textBaseline}=state;
+                    const textAlign=state[4],textBaseline=state[5];
                     if(metricsAlign!==textAlign || metricsBaseline!==textBaseline) {
                         let values;
                         if(metricsAlign!==undefined) {
@@ -3822,13 +3794,13 @@
                             values=metricsByOrigin[textAlign]?.[textBaseline];
                         }
                         if(!values) {
-                            const x=textAlign==='center' ? run.width/2 : textAlign==='right' || textAlign===(rtl?'start':'end') ? run.width : 0;
-                            const y=textBaseline==='top' ? run.emAscent : textBaseline==='hanging' ? run.ascent*0.8 :
-                                textBaseline==='middle' ? (run.emAscent-run.emDescent)/2 :
-                                textBaseline==='bottom' ? -run.emDescent : textBaseline==='ideographic' ? -run.descent : 0;
+                            const x=textAlign==='center' ? run[0]/2 : textAlign==='right' || textAlign===(rtl?'start':'end') ? run[0] : 0;
+                            const y=textBaseline==='top' ? run[7] : textBaseline==='hanging' ? run[5]*0.8 :
+                                textBaseline==='middle' ? (run[7]-run[8])/2 :
+                                textBaseline==='bottom' ? -run[8] : textBaseline==='ideographic' ? -run[6] : 0;
                             // Never mutate a published array: earlier TextMetrics keep this snapshot.
-                            values=[run.width,x-run.left,run.right-x,run.ascent-y,run.descent+y,
-                                -run.top-y,run.bottom+y,run.emAscent-y,run.emDescent+y,run.ascent*0.8-y,0-y,-run.descent-y];
+                            values=[run[0],x-run[1],run[3]-x,run[5]-y,run[6]+y,
+                                -run[2]-y,run[4]+y,run[7]-y,run[8]+y,run[5]*0.8-y,0-y,-run[6]-y];
                             if(metricsByOrigin) (metricsByOrigin[textAlign]??={})[textBaseline]=values;
                         }
                         metricsValues=values;metricsAlign=textAlign;metricsBaseline=textBaseline;
@@ -3941,13 +3913,13 @@
                     const buf = ensurePixels(cw,ch);
                     let bytes = new Uint8Array(srcPixels.buffer,srcPixels.byteOffset,srcPixels.byteLength);
                     const dest = new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength);
-                    if (state.alpha===1 && frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
+                    if (state[3]===1 && frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
                         bufW === cw && bufH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
                         dest.set(bytes);
                     } else {
                         if (bytes.buffer === dest.buffer) bytes = bytes.slice();
                         const opaque = host.canvasDrawPixels(bytes,dest,[bufW,bufH,cw,ch],
-                            [sx*bufW/srcW,sy*bufH/srcH,sw*bufW/srcW,sh*bufH/srcH],[dx,dy,dw,dh],state.alpha);
+                            [sx*bufW/srcW,sy*bufH/srcH,sw*bufW/srcW,sh*bufH/srcH],[dx,dy,dw,dh],state[3]);
                         if (frame && opaque) opaqueFrames.add(imgSource);
                     }
                     host.canvasChanged(canvas);

@@ -45,7 +45,7 @@ pub(crate) fn text<'js>(
     small_caps: bool,
     paint: bool,
     rtl: bool,
-) -> Result<Object<'js>> {
+) -> Result<Array<'js>> {
     static FONTS: OnceLock<[CanvasFont; 15]> = OnceLock::new();
     let fonts = FONTS.get_or_init(|| {
         std::array::from_fn(|i| CanvasFont {
@@ -198,18 +198,20 @@ pub(crate) fn text<'js>(
     // Quantize em metrics to 1/64px without rounding glyph or ink metrics.
     let em_ascent = (size * ascent / (ascent + descent) * 64.).round() / 64.;
     let em_descent = (size * 64.).round() / 64. - em_ascent;
-    let result = Object::new(ctx)?;
-    result.set("width", advance)?;
-    result.set("left", bounds[0])?;
-    result.set("top", bounds[1])?;
-    result.set("right", bounds[2])?;
-    result.set("bottom", bounds[3])?;
-    result.set("ascent", f64::from(font.ascent()) * scale)?;
-    result.set("descent", -f64::from(font.descent()) * scale)?;
-    result.set("emAscent", em_ascent)?;
-    result.set("emDescent", em_descent)?;
+    // Width, ink bounds (left/top/right/bottom), font ascent/descent, em ascent/descent, glyphs.
+    // Keep this layout in sync with the canvas text paths in dom.js.
+    let result = Array::new(ctx)?;
+    result.set(0, advance)?;
+    result.set(1, bounds[0])?;
+    result.set(2, bounds[1])?;
+    result.set(3, bounds[2])?;
+    result.set(4, bounds[3])?;
+    result.set(5, f64::from(font.ascent()) * scale)?;
+    result.set(6, -f64::from(font.descent()) * scale)?;
+    result.set(7, em_ascent)?;
+    result.set(8, em_descent)?;
     if let Some(glyphs) = glyphs {
-        result.set("glyphs", glyphs)?;
+        result.set(9, glyphs)?;
     }
     Ok(result)
 }
