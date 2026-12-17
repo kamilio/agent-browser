@@ -1061,10 +1061,9 @@ fn zoom_speakers_virtual_camera_and_speech_capture_peer_conformance() {
         "/home/kjopek/automations/packages/zoom-notetaker/src/speech-capture-peer.js",
     )
     .expect("read speech-capture-peer.js");
-    let virtual_cam_js = std::fs::read_to_string(
-        "/home/kjopek/automations/packages/zoom-notetaker/src/virtual-camera-page.js",
-    )
-    .expect("read virtual-camera-page.js");
+    // Preserve the canvas-camera regression coverage after Automations replaced
+    // this script. Fixture: Automations 54f839cb1, packages/zoom-notetaker/src.
+    let virtual_cam_js = include_str!("fixtures/virtual-camera-page.js");
 
     page.evaluate(
         &speakers_js,
