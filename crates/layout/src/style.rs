@@ -273,6 +273,46 @@ impl ComputedStyle {
                     Display::None => "none".to_owned(),
                 };
             }
+            "border" => {
+                let value = self.get_property_value("border-top");
+                return if ["border-right", "border-bottom", "border-left"]
+                    .into_iter()
+                    .all(|side| self.get_property_value(side) == value)
+                {
+                    value
+                } else {
+                    String::new()
+                };
+            }
+            "border-top" | "border-right" | "border-bottom" | "border-left" => {
+                return format!(
+                    "{} {} {}",
+                    self.get_property_value(&format!("{key}-width")),
+                    self.get_property_value(&format!("{key}-style")),
+                    self.get_property_value(&format!("{key}-color"))
+                );
+            }
+            "border-width" | "border-style" | "border-color" => {
+                let suffix = key.strip_prefix("border-").unwrap();
+                let mut values: Vec<_> = ["top", "right", "bottom", "left"]
+                    .into_iter()
+                    .map(|side| self.get_property_value(&format!("border-{side}-{suffix}")))
+                    .collect();
+                if values[3] == values[1] {
+                    values.pop();
+                    if values[2] == values[0] {
+                        values.pop();
+                        if values[1] == values[0] {
+                            values.pop();
+                        }
+                    }
+                }
+                return values.join(" ");
+            }
+            "border-top-width" => return format!("{}px", self.border.top),
+            "border-right-width" => return format!("{}px", self.border.right),
+            "border-bottom-width" => return format!("{}px", self.border.bottom),
+            "border-left-width" => return format!("{}px", self.border.left),
             "font-size" => return format!("{}px", self.font_size),
             "color" => return self.color.clone(),
             "background-color" => return self.background_color.clone(),
@@ -364,8 +404,18 @@ impl ComputedStyle {
             "overflow" => "visible".to_owned(),
             "direction" => "ltr".to_owned(),
             "outline-width" | "outline-offset" | "border-width" => "0px".to_owned(),
-            "outline-style" | "border-style" | "animation-name" | "transform" | "max-width"
-            | "max-height" | "float" | "clear" => "none".to_owned(),
+            "border-top-style"
+            | "border-right-style"
+            | "border-bottom-style"
+            | "border-left-style"
+            | "outline-style"
+            | "border-style"
+            | "animation-name"
+            | "transform"
+            | "max-width"
+            | "max-height"
+            | "float"
+            | "clear" => "none".to_owned(),
             _ => String::new(),
         }
     }
@@ -1661,23 +1711,66 @@ fn compute_single_element_style(
                 style.opacity = 1.0;
             }
         }
-        if rolled_back.is_some() {
-            for (side, width) in [
-                ("top", &mut style.border.top),
-                ("right", &mut style.border.right),
-                ("bottom", &mut style.border.bottom),
-                ("left", &mut style.border.left),
+        // Border geometry and computed readback use the same final widths. A
+        // width declaration does not make the initial `none` style visible.
+        if style
+            .properties
+            .ordinary()
+            .range::<str, _>((
+                std::ops::Bound::Included("border-"),
+                std::ops::Bound::Excluded("border."),
+            ))
+            .next()
+            .is_some()
+        {
+            let mut previous = None;
+            let mut px: f32 = 0.;
+            for (width_name, style_name, width) in [
+                (
+                    "border-top-width",
+                    "border-top-style",
+                    &mut style.border.top,
+                ),
+                (
+                    "border-right-width",
+                    "border-right-style",
+                    &mut style.border.right,
+                ),
+                (
+                    "border-bottom-width",
+                    "border-bottom-style",
+                    &mut style.border.bottom,
+                ),
+                (
+                    "border-left-width",
+                    "border-left-style",
+                    &mut style.border.left,
+                ),
             ] {
-                if style
+                *width = if style
                     .properties
-                    .get(&format!("border-{side}-style"))
-                    .is_some_and(|v| matches!(v.as_str(), "none" | "hidden"))
+                    .get(style_name)
+                    .is_some_and(|v| !matches!(v.as_str(), "none" | "hidden"))
                 {
-                    *width = 0.;
-                    style
+                    let raw = style
                         .properties
-                        .insert(format!("border-{side}-width"), "0px".into());
-                }
+                        .get(width_name)
+                        .map_or("3px", String::as_str);
+                    if previous != Some(raw) {
+                        let resolved =
+                            computed_border_width(raw, style.font_size, viewport_w, viewport_h)
+                                .unwrap_or(3.);
+                        px = if resolved > 0. {
+                            resolved.floor().max(1.)
+                        } else {
+                            0.
+                        };
+                        previous = Some(raw);
+                    }
+                    px
+                } else {
+                    0.
+                };
             }
         }
         if style.opacity == 0.0 {
@@ -1973,7 +2066,7 @@ pub fn unicode_titlecase_mapping(ch: char) -> Option<&'static str> {
     }
 }
 
-// Expand font after variable substitution, but before longhand importance checks.
+// Expand shorthands after variable substitution, before longhand importance checks.
 fn apply_cascaded_declaration(
     style: &mut ComputedStyle,
     parent: Option<&ComputedStyle>,
@@ -2035,7 +2128,72 @@ fn apply_cascaded_declaration(
                 viewport,
             );
         }
+    } else if prop.starts_with("border") && crate::is_border_shorthand(prop) {
+        let resolved = resolve_css_variables_with_custom(value, style.properties.custom());
+        let declarations = crate::parse_border_shorthand(prop, resolved.trim()).or_else(|| {
+            (resolved.trim() != value.trim())
+                .then(|| crate::parse_border_shorthand(prop, "unset"))
+                .flatten()
+        });
+        if let Some(declarations) = declarations {
+            let mut last_color: Option<(String, String)> = None;
+            for (name, value) in declarations {
+                if !important && important_props.contains(&name) {
+                    continue;
+                }
+                if important {
+                    important_props.insert(name.clone());
+                }
+                if matches!(
+                    value.as_str(),
+                    "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+                ) {
+                    apply_declaration_with_viewport(
+                        style, parent, &name, &value, viewport.0, viewport.1,
+                    );
+                } else if name.ends_with("-color") && value != "currentcolor" {
+                    if last_color.as_ref().is_none_or(|(raw, _)| raw != &value) {
+                        let computed = normalize_css_color(&value);
+                        last_color = Some((value, computed));
+                    }
+                    style
+                        .properties
+                        .insert(name, last_color.as_ref().unwrap().1.clone());
+                } else {
+                    // The shorthand parser already validated and normalized these
+                    // components. Relative widths are resolved with the final font.
+                    style.properties.insert(name, value);
+                }
+            }
+        }
     } else if important || !important_props.contains(prop) {
+        if important
+            && matches!(
+                prop,
+                "border-top-width"
+                    | "border-right-width"
+                    | "border-bottom-width"
+                    | "border-left-width"
+                    | "border-top-style"
+                    | "border-right-style"
+                    | "border-bottom-style"
+                    | "border-left-style"
+            )
+        {
+            let valid = if prop.ends_with("-width") {
+                crate::normalize_border_width(value).is_some()
+                    || computed_border_width(value, style.font_size, viewport.0, viewport.1)
+                        .is_some()
+            } else {
+                crate::normalize_border_style(value).is_some()
+            };
+            if !valid
+                && resolve_css_variables_with_custom(value, style.properties.custom()).trim()
+                    == value.trim()
+            {
+                return;
+            }
+        }
         if important {
             important_props.insert(prop.to_owned());
         }
@@ -2157,6 +2315,41 @@ fn apply_declaration_with_viewport(
     };
     if matches!(
         prop,
+        "border-top-width"
+            | "border-right-width"
+            | "border-bottom-width"
+            | "border-left-width"
+            | "border-top-style"
+            | "border-right-style"
+            | "border-bottom-style"
+            | "border-left-style"
+    ) {
+        let is_width = prop.ends_with("-width");
+        let initial = if is_width { "3px" } else { "none" };
+        let value = if val.eq_ignore_ascii_case("inherit") {
+            parent_style.map_or_else(|| initial.to_owned(), |p| p.get_property_value(prop))
+        } else if matches!(
+            val.to_ascii_lowercase().as_str(),
+            "initial" | "unset" | "revert" | "revert-layer"
+        ) {
+            initial.to_owned()
+        } else if is_width
+            && computed_border_width(val, style.font_size, viewport_w, viewport_h).is_some()
+        {
+            // Keep relative lengths until all font declarations have been applied.
+            crate::normalize_border_width(val).unwrap_or_else(|| val.to_owned())
+        } else if !is_width && let Some(value) = crate::normalize_border_style(val) {
+            value
+        } else if raw_val.trim() != val {
+            initial.to_owned()
+        } else {
+            return;
+        };
+        style.properties.insert(prop.to_owned(), value);
+        return;
+    }
+    if matches!(
+        prop,
         "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color"
     ) {
         let color = if matches!(val, "currentcolor" | "initial" | "unset") {
@@ -2168,6 +2361,8 @@ fn apply_declaration_with_viewport(
                 .unwrap_or_else(|| "currentcolor".to_owned())
         } else if let Some(color) = agent_browser_dom::computed_css_color(val) {
             color
+        } else if raw_val.trim() != val {
+            "currentcolor".to_owned()
         } else {
             return;
         };
@@ -2540,56 +2735,6 @@ fn apply_declaration_with_viewport(
                 style.margin.right = nums.get(1).copied().unwrap_or(first);
             }
         }
-        "border-width" => {
-            if let Some(edges) = parse_box_shorthand(val, style.font_size) {
-                style.border = edges;
-            }
-        }
-        "border" => {
-            if let Some((w, col)) = parse_border_shorthand(val, style.font_size) {
-                style.border = EdgeSizes {
-                    top: w,
-                    right: w,
-                    bottom: w,
-                    left: w,
-                };
-                if let Some(c) = col {
-                    style.properties.insert("border-color".to_owned(), c);
-                }
-            }
-        }
-        "border-top" | "border-top-width" => {
-            if let Some((w, col)) = parse_border_shorthand(val, style.font_size) {
-                style.border.top = w;
-                if let Some(c) = col {
-                    style.properties.insert("border-color".to_owned(), c);
-                }
-            }
-        }
-        "border-right" | "border-right-width" => {
-            if let Some((w, col)) = parse_border_shorthand(val, style.font_size) {
-                style.border.right = w;
-                if let Some(c) = col {
-                    style.properties.insert("border-color".to_owned(), c);
-                }
-            }
-        }
-        "border-bottom" | "border-bottom-width" => {
-            if let Some((w, col)) = parse_border_shorthand(val, style.font_size) {
-                style.border.bottom = w;
-                if let Some(c) = col {
-                    style.properties.insert("border-color".to_owned(), c);
-                }
-            }
-        }
-        "border-left" | "border-left-width" => {
-            if let Some((w, col)) = parse_border_shorthand(val, style.font_size) {
-                style.border.left = w;
-                if let Some(c) = col {
-                    style.properties.insert("border-color".to_owned(), c);
-                }
-            }
-        }
         _ => {}
     }
 }
@@ -2626,6 +2771,45 @@ fn parse_box_shorthand(val: &str, font_size: f32) -> Option<EdgeSizes> {
         }),
         [] => None,
     }
+}
+
+fn computed_border_width(
+    source: &str,
+    font_size: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> Option<f32> {
+    let source = source.to_ascii_lowercase();
+    match source.as_str() {
+        "thin" => return Some(1.),
+        "medium" => return Some(3.),
+        "thick" => return Some(5.),
+        _ => {}
+    }
+    crate::font::resolve_css_quantity(
+        &source,
+        |unit| match unit {
+            "px" => Some(1.),
+            "em" => Some(f64::from(font_size)),
+            "rem" => Some(16.),
+            "ex" | "ch" => Some(f64::from(font_size) / 2.),
+            "pt" => Some(96. / 72.),
+            "pc" => Some(16.),
+            "in" => Some(96.),
+            "cm" => Some(96. / 2.54),
+            "mm" => Some(96. / 25.4),
+            "q" => Some(96. / 101.6),
+            "vw" => Some(f64::from(viewport_w) / 100.),
+            "vh" => Some(f64::from(viewport_h) / 100.),
+            "vmin" => Some(f64::from(viewport_w.min(viewport_h)) / 100.),
+            "vmax" => Some(f64::from(viewport_w.max(viewport_h)) / 100.),
+            _ => None,
+        },
+        false,
+        false,
+    )
+    .map(|v| v as f32)
+    .filter(|v| v.is_finite())
 }
 
 fn computed_spacing(

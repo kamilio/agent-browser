@@ -54,15 +54,13 @@ prototype results do not establish support in the deployed browser.
   trailing comment removal, escaped CSS-wide keyword serialization and
   rejection of malformed `url()` values. Resolve root-relative spacing and
   mixed percentage/length math: with a 40px root font, `border-spacing:2rem`
-  computes to 32px instead of 80px; `text-indent:calc(10% + 2em)` retains `em`
+  and a visible `border-width:2rem` compute to 32px instead of 80px;
+  `text-indent:calc(10% + 2em)` retains `em`
   instead of computing it to pixels. Verify these properties in layout and
   paint independently: a 30px text indent still positions its inline child at
   0px, and a table with 10px border spacing still has a 0px cell gap.
-  Complete default side-border width readback: on
-  `css/css-variables/long-variable-reference-crash.html`,
-  `getComputedStyle(document.documentElement).borderTopWidth` returns an empty
-  string instead of Chromium's `0px`. Preserve oversized-value fallbacks,
-  valid large values, cycle membership, inherited styles and subsequent edits.
+  Preserve oversized-value fallbacks, valid large values, cycle membership,
+  inherited styles, computed border widths and subsequent edits.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, upstream font grammar/unit coverage, synthetic small caps, stretch,
   oblique angles, script segmentation, fallback coverage and font-provided
@@ -118,6 +116,12 @@ prototype results do not establish support in the deployed browser.
   body/paragraph spacing: the XHTML green-square reference positions its box at
   (0, 16), while Chromium positions it at (8, 50). Both paint a 100×100 green
   square; native reftest matches do not establish cross-browser document parity.
+  Resolve explicit content-box dimensions: a 40×20px element with a 3px border
+  has a native 40×20px outer box instead of Chromium's 46×26px. Preserve the
+  matching border-box dimensions, child offsets and computed edge widths.
+  Finish border corner color joins and non-solid styles: a 40×30px box with a
+  3px red top and 5px blue right border differs from Chromium at 10 corner
+  pixels; dotted/dashed/double styles still paint solid rectangles.
   Verify shadow-slot geometry and paint with upstream reference images;
   direction-value comparisons alone do not establish pixel parity.
 - [ ] Close remaining canvas transforms, line styles and compositing state,
@@ -140,6 +144,17 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
+- [ ] Resolve the remaining border-computation costs against `3a3862ba` before
+  promotion. Nine paired release CDP runs at 400×300 measured 100 bordered
+  layout nodes at 2.234 → 2.610 ms (+0.306 ms paired), and 100 border edits
+  with computed reads at 1.802 → 2.031 ms (+0.221 ms paired), after reusing
+  validated shorthand components and equal side widths. Ordinary 100-node
+  styled layout took 2.271 → 2.323 ms (+0.034 ms paired), 100 color edits
+  took 1.418 → 1.425 ms (+0.013 ms paired), 1,000 rotating font writes took
+  5.715 → 5.801 ms (+0.099 ms paired), and ten PNG screenshots took
+  12.071 → 12.188 ms (+0.221 ms paired). Preserve default/hidden widths,
+  shorthand priority, invalid-substitution resets, final-font resolution,
+  computed shorthand readback, border-box geometry, child offsets and pixels.
 - [ ] Resolve remaining costs from XHTML navigation against `f2d2eb1d`.
   Nine paired release CDP runs at a 400×300 viewport measured 1,000 new
   elements with text at 4.987 → 4.992 ms (+0.022 ms paired), and 100 HTML
@@ -228,11 +243,16 @@ prototype results do not establish support in the deployed browser.
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
   timeouts and pages producing no assertions remain coverage gaps. In the
   90-page CSS variables/nesting sample, close the 15 pages without successful
-  harness completion and retain all 335 passing assertions. Preload the static
+  harness completion and retain all 357 passing assertions. Preload the static
   fixture dependencies before comparing results; fetching them on first request
   previously left helper functions undefined and one stylesheet unloaded.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
-  assertions because nested `cssRules` are missing. Variant `?include=0` of
+  assertions because nested `cssRules` are missing. In
+  `css/css-borders/parsing/border-width-computed.html` and
+  `border-style-computed.html`, 18 of 19 assertions fail at property membership
+  (`property in getComputedStyle(target)`); Chromium passes all 19. Complete
+  computed-style property membership before counting these value checks.
+  Variant `?include=0` of
   `all-prop-revert-layer-noop.html` produces 15 failures because computed styles
   are not iterable. Complete these harness prerequisites and run every variant.
 - [ ] Complete a 24-hour run through the Automations viewer on

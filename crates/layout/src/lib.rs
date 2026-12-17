@@ -3006,12 +3006,44 @@ pub fn normalize_border_width(value: &str) -> Option<String> {
         "vmin", "vmax", "rem", "px", "em", "ex", "cm", "mm", "in", "pt", "pc", "vw", "vh", "q",
     ] {
         if let Some(num_str) = v.strip_suffix(unit) {
-            let n: f32 = num_str.trim().parse().ok()?;
+            let n: f32 = num_str.parse().ok()?;
             if n.is_finite() && n >= 0.0 {
                 return Some(format!("{n}{unit}"));
             }
             return None;
         }
+    }
+    if v.starts_with("calc(")
+        || v.starts_with("min(")
+        || v.starts_with("max(")
+        || v.starts_with("clamp(")
+    {
+        font::resolve_css_quantity(
+            &v,
+            |unit| {
+                matches!(
+                    unit,
+                    "px" | "em"
+                        | "rem"
+                        | "ex"
+                        | "ch"
+                        | "pt"
+                        | "pc"
+                        | "in"
+                        | "cm"
+                        | "mm"
+                        | "q"
+                        | "vw"
+                        | "vh"
+                        | "vmin"
+                        | "vmax"
+                )
+                .then_some(1.)
+            },
+            false,
+            false,
+        )?;
+        return Some(v);
     }
     None
 }
@@ -3029,7 +3061,12 @@ pub fn normalize_border_style(value: &str) -> Option<String> {
             | "hidden"
             | "solid"
             | "dashed"
+            | "dotted"
+            | "double"
             | "groove"
+            | "ridge"
+            | "inset"
+            | "outset"
     ) {
         Some(v)
     } else {
@@ -3059,12 +3096,39 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
     }
     let prop = property.trim().to_ascii_lowercase();
     let sides = ["top", "right", "bottom", "left"];
-    let parts: Option<Vec<_>> = font::tokens(value)?.into_iter().map(|token| match token {
-        font::Token::Word(value, _) => Some(value),
-        _ => None,
-    }).collect();
+    let parts: Option<Vec<_>> = font::tokens(value)?
+        .into_iter()
+        .map(|token| match token {
+            font::Token::Word(value, _) => Some(value),
+            _ => None,
+        })
+        .collect();
     let parts = parts?;
     if parts.is_empty() {
+        return None;
+    }
+    let wide = |word: &str| {
+        matches!(
+            word,
+            "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+        )
+    };
+    if parts.len() == 1 && wide(&parts[0].to_ascii_lowercase()) {
+        let word = parts[0].to_ascii_lowercase();
+        let initial = match prop.as_str() {
+            "border-width" => "3px",
+            "border-style" => "none",
+            "border-color" => "currentcolor",
+            _ => "3px none currentcolor",
+        };
+        return Some(
+            parse_border_shorthand(&prop, initial)?
+                .into_iter()
+                .map(|(name, _)| (name, word.clone()))
+                .collect(),
+        );
+    }
+    if parts.iter().any(|word| wide(&word.to_ascii_lowercase())) {
         return None;
     }
     if let Some(suffix) = prop.strip_prefix("border-")
@@ -3080,7 +3144,9 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
                 "style" => normalize_border_style(part)?,
                 "color" => {
                     let low = part.to_ascii_lowercase();
-                    if low == "currentcolor" || agent_browser_dom::computed_css_color(&low).is_some() {
+                    if low == "currentcolor"
+                        || agent_browser_dom::computed_css_color(&low).is_some()
+                    {
                         low
                     } else {
                         return None;
@@ -3129,7 +3195,9 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
             && let Some(s) = normalize_border_style(&low)
         {
             style = Some(s);
-        } else if color.is_none() && (low == "currentcolor" || agent_browser_dom::computed_css_color(&low).is_some()) {
+        } else if color.is_none()
+            && (low == "currentcolor" || agent_browser_dom::computed_css_color(&low).is_some())
+        {
             color = Some(low);
         } else {
             return None;

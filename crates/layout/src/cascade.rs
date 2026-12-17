@@ -446,6 +446,16 @@ fn expand(name: &str, value: &str) -> Option<Vec<(String, String)>> {
             }
             return Some(vec![(name.into(), value.into())]);
         }
+        "border-top-width" | "border-right-width" | "border-bottom-width" | "border-left-width"
+            if crate::normalize_border_width(value).is_none() =>
+        {
+            return None;
+        }
+        "border-top-style" | "border-right-style" | "border-bottom-style" | "border-left-style"
+            if crate::normalize_border_style(value).is_none() =>
+        {
+            return None;
+        }
         "display" if crate::style::Display::parse(value).is_none() => return None,
         "margin-top" | "margin-right" | "margin-bottom" | "margin-left" | "top" | "right"
         | "bottom" | "left" => {

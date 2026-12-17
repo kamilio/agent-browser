@@ -138,7 +138,7 @@ fn ordinary_layer_rollback_preserves_box_geometry_and_side_colors() {
         "@layer base {#target {width:40px;height:20px;padding:2px;background:green;border:3px solid blue}} @layer theme {#target {width:80px;padding:8px;background:red;border:6px solid red;width:revert-layer;background:revert-layer;padding-left:revert-layer;border-top:revert-layer}}",
     );
     let reference = document(
-        "#target {width:40px;height:20px;padding:8px;padding-left:2px;background:green;border-top-width:3px;border-top-color:blue;border-right-width:6px;border-right-color:red;border-bottom-width:6px;border-bottom-color:red;border-left-width:6px;border-left-color:red}",
+        "#target {width:40px;height:20px;padding:8px;padding-left:2px;background:green;border-style:solid;border-top-width:3px;border-top-color:blue;border-right-width:6px;border-right-color:red;border-bottom-width:6px;border-bottom-color:red;border-left-width:6px;border-left-color:red}",
     );
     let layout = LayoutTree::compute(&candidate, 100., 80.);
     let id = DocumentQueries::query_selector(&candidate, candidate.root(), "#target")
