@@ -2022,12 +2022,17 @@ pub fn resolve_css_variables(input: &str, props: &BTreeMap<String, String>) -> S
         .unwrap_or_else(|| "unset".to_owned())
 }
 
-pub(crate) fn resolve_css_variables_with_custom(
-    input: &str,
+pub(crate) fn resolve_css_variables_with_custom<'a>(
+    input: &'a str,
     props: &crate::properties::CustomProperties,
-) -> String {
-    crate::css_variables::substitute(input.trim(), &mut |n| props.get(n).cloned(), 0)
-        .unwrap_or_else(|| "unset".to_owned())
+) -> std::borrow::Cow<'a, str> {
+    let input = input.trim();
+    if !input.contains('(') {
+        return std::borrow::Cow::Borrowed(input);
+    }
+    crate::css_variables::substitute(input, &mut |n| props.get(n).cloned(), 0)
+        .map(std::borrow::Cow::Owned)
+        .unwrap_or(std::borrow::Cow::Borrowed("unset"))
 }
 
 pub fn canonical_css_property(name: &str) -> &str {
@@ -2352,9 +2357,12 @@ fn apply_declaration_with_viewport(
         prop,
         "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color"
     ) {
-        let color = if matches!(val, "currentcolor" | "initial" | "unset") {
+        let color = if ["currentcolor", "initial", "unset"]
+            .iter()
+            .any(|keyword| val.eq_ignore_ascii_case(keyword))
+        {
             "currentcolor".to_owned()
-        } else if val == "inherit" {
+        } else if val.eq_ignore_ascii_case("inherit") {
             parent_style
                 .and_then(|p| p.properties.get(prop))
                 .cloned()

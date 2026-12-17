@@ -42,5 +42,16 @@ fn border_computed_values_follow_stylesheet_inline_and_variable_edits() {
         check(css().borderTopWidth==='7px','invalid literal width');
         c.style.cssText='border:7px solid;border-top:unset';
         check(css().borderTopWidth==='0px' && css().borderRightWidth==='7px','wide keyword shorthand');
+        document.body.style.color='green';
+        c.style.cssText='border:3px solid red;color:blue;border-left-color:InHeRiT';
+        check(css().borderLeftColor==='rgb(0, 0, 255)','inherited currentColor resolves on child');
+        document.body.style.borderLeftColor='green';
+        check(css().borderLeftColor==='rgb(0, 128, 0)','explicit parent border color inherits');
+        c.style.borderLeftColor='currentColor';
+        c.style.color='purple';
+        check(css().borderLeftColor==='rgb(128, 0, 128)','currentColor edit follows final element color');
+        c.style.cssText='border:3px solid green;color:blue';
+        Object.defineProperty(c.style,'getPropertyValue',{value(){throw Error('computed style must not call an overridden inline getter')}});
+        check(css().borderTopWidth==='3px' && css().borderTopColor==='rgb(0, 128, 0)' && css().color==='rgb(0, 0, 255)','computed reads use native styles');
     "#, "border-computation.js", Duration::from_secs(5)).unwrap();
 }

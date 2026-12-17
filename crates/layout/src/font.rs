@@ -418,8 +418,56 @@ pub(crate) fn escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Op
 }
 
 pub(crate) fn tokens(source: &str) -> Option<Vec<Token>> {
-    let mut chars = source.chars().peekable();
+    // Scan ordinary words directly. Continue with the full tokenizer at the
+    // first escape, string, function or non-ASCII word; no preliminary scan.
+    let bytes = source.as_bytes();
     let mut out = Vec::new();
+    let mut i = 0;
+    'plain: while i < bytes.len() {
+        match bytes[i] {
+            b if b.is_ascii_whitespace() => i += 1,
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                i = source[i + 2..]
+                    .find("*/")
+                    .map_or(bytes.len(), |end| i + end + 4);
+            }
+            b'/' => {
+                out.push(Token::Slash);
+                i += 1;
+            }
+            b',' => {
+                out.push(Token::Comma);
+                i += 1;
+            }
+            _ => {
+                let start = i;
+                while i < bytes.len()
+                    && !bytes[i].is_ascii_whitespace()
+                    && !matches!(bytes[i], b'/' | b',')
+                {
+                    if !bytes[i].is_ascii() || matches!(bytes[i], b'\\' | b'(' | b'\'' | b'"') {
+                        i = start;
+                        break 'plain;
+                    }
+                    i += 1;
+                }
+                let word = &source[start..i];
+                let first = bytes[start];
+                let ident = (first.is_ascii_alphabetic()
+                    || first == b'_'
+                    || first == b'-'
+                        && bytes
+                            .get(start + 1)
+                            .is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'_' | b'-')))
+                    && word
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+                out.push(Token::Word(word.to_owned(), ident));
+            }
+        }
+    }
+    let source = &source[i..];
+    let mut chars = source.chars().peekable();
     while let Some(c) = chars.next() {
         match c {
             c if c.is_ascii_whitespace() => {}
@@ -1134,6 +1182,40 @@ pub(crate) fn resolve_css_quantity(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ordinary_font_tokens_preserve_identifier_and_separator_rules() {
+        let plain = parse_css_font_shorthand("italic bold 12px/1.2 _Family, sans-serif").unwrap();
+        let commented =
+            parse_css_font_shorthand("italic/**/ bold 12px/1.2 _Family, sans-serif").unwrap();
+        assert_eq!(plain, commented);
+        assert_eq!(
+            plain,
+            parse_css_font_shorthand("/**/italic bold 12px/1.2 _Family, sans-serif/*open").unwrap()
+        );
+        assert_eq!(plain.font_style, "italic");
+        assert_eq!(plain.font_weight, "bold");
+        assert_eq!(plain.font_size, "12px");
+        assert_eq!(plain.line_height, "1.2");
+        assert_eq!(plain.font_family, "_Family, sans-serif");
+        assert_eq!(
+            font_family_names("-x, _x, --x, x2").unwrap(),
+            vec![
+                ("-x".into(), false),
+                ("_x".into(), false),
+                ("--x".into(), false),
+                ("x2".into(), false)
+            ]
+        );
+        for source in [
+            "12px -1family",
+            "12px foo.bar",
+            "12px Arial/serif",
+            "12px foo;bar",
+        ] {
+            assert!(parse_css_font_shorthand(source).is_none(), "{source}");
+        }
+    }
 
     #[test]
     fn shorthand_handles_css_tokens_and_rejects_invalid_grammar() {

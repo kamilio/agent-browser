@@ -140,3 +140,55 @@ fn border_shorthands_accept_style_keywords_and_reject_mixed_wide_keywords() {
         assert!(parse_border_shorthand(property, "initial solid").is_none());
     }
 }
+
+#[test]
+fn computed_border_colors_paint_current_inherited_functional_and_alpha_values() {
+    let tree = parse_html_document("<!doctype html><style>body{margin:0;background:white}#p{border-left-color:rgb(0 128 0)}#c{color:blue;border:4px solid currentColor;border-left-color:inherit;border-top-color:hsl(0 100% 50%);border-bottom-color:rgba(255,0,0,.5);box-sizing:border-box;width:40px;height:30px;background:white}</style><div id='p'><div id='c'></div></div>", "https://border.test/", None).unwrap();
+    let pixels = render_page_to_framebuffer(&tree, &LayoutTree::compute(&tree, 80., 60.));
+    for (x, y, color) in [
+        (20, 1, [255, 0, 0, 255]),
+        (38, 15, [0, 0, 255, 255]),
+        (1, 15, [0, 128, 0, 255]),
+        (20, 28, [255, 127, 127, 255]),
+    ] {
+        assert_eq!(pixels.get_pixel(x, y), Some(color), "pixel {x},{y}");
+    }
+}
+
+#[test]
+fn border_color_keywords_preserve_inherited_currentcolor_and_explicit_colors() {
+    for (parent_border, computed, left_pixel) in [
+        ("", "rgb(0, 0, 255)", [0, 0, 255, 255]),
+        (
+            "border-left-color:currentColor",
+            "rgb(0, 0, 255)",
+            [0, 0, 255, 255],
+        ),
+        (
+            "border-left-color:green",
+            "rgb(0, 128, 0)",
+            [0, 128, 0, 255],
+        ),
+    ] {
+        let tree = parse_html_document(&format!("<!doctype html><style>body{{margin:0;background:white}}#p{{color:green;{parent_border}}}#c{{color:blue;border:4px solid red;border-left-color:InHeRiT;border-top-color:currentColor;border-right-color:INITIAL;border-bottom-color:UnSeT;box-sizing:border-box;width:40px;height:30px;background:white}}</style><div id='p'><div id='c'></div></div>"), "https://border.test/", None).unwrap();
+        let layout = LayoutTree::compute(&tree, 80., 60.);
+        let id = DocumentQueries::query_selector(&tree, tree.root(), "#c")
+            .unwrap()
+            .unwrap();
+        let style = layout.style_of(id).unwrap();
+        assert_eq!(style.get_property_value("border-left-color"), computed);
+        let pixels = render_page_to_framebuffer(&tree, &layout);
+        for (x, y, color) in [
+            (20, 1, [0, 0, 255, 255]),
+            (38, 15, [0, 0, 255, 255]),
+            (1, 15, left_pixel),
+            (20, 28, [0, 0, 255, 255]),
+        ] {
+            assert_eq!(
+                pixels.get_pixel(x, y),
+                Some(color),
+                "{parent_border}: pixel {x},{y}"
+            );
+        }
+    }
+}

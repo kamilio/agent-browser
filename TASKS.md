@@ -146,15 +146,16 @@ prototype results do not establish support in the deployed browser.
 
 - [ ] Resolve the remaining border-computation costs against `3a3862ba` before
   promotion. Nine paired release CDP runs at 400×300 measured 100 bordered
-  layout nodes at 2.234 → 2.610 ms (+0.306 ms paired), and 100 border edits
-  with computed reads at 1.802 → 2.031 ms (+0.221 ms paired), after reusing
-  validated shorthand components and equal side widths. Ordinary 100-node
-  styled layout took 2.271 → 2.323 ms (+0.034 ms paired), 100 color edits
-  took 1.418 → 1.425 ms (+0.013 ms paired), 1,000 rotating font writes took
-  5.715 → 5.801 ms (+0.099 ms paired), and ten PNG screenshots took
-  12.071 → 12.188 ms (+0.221 ms paired). Preserve default/hidden widths,
+  layout nodes at 2.236 → 2.508 ms (+0.266 ms paired), 100 unique functional-color
+  borders at 2.322 → 2.561 ms (+0.238 ms paired), and 20 stylesheet replacements
+  affecting 100 bordered nodes at 5.493 → 10.882 ms (+5.356 ms paired).
+  Preserve default/hidden widths,
   shorthand priority, invalid-substitution resets, final-font resolution,
   computed shorthand readback, border-box geometry, child offsets and pixels.
+  Keep case-insensitive border-color keywords, inherited currentColor semantics,
+  and final-color changes consistent in computed values and paint. Recheck
+  ordinary style edits/layout, rotating and complex fonts, and screenshots
+  alongside the remaining bordered-layout costs.
 - [ ] Resolve remaining costs from XHTML navigation against `f2d2eb1d`.
   Nine paired release CDP runs at a 400×300 viewport measured 1,000 new
   elements with text at 4.987 → 4.992 ms (+0.022 ms paired), and 100 HTML

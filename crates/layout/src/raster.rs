@@ -619,16 +619,13 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 let color = style
                     .properties
                     .get(property)
-                    .or_else(|| style.properties.get("border-color"))
                     .map(String::as_str)
+                    .filter(|color| *color != "currentcolor")
                     .unwrap_or(&style.color);
                 if last_border_color != Some(color) {
-                    let resolved = crate::style::normalize_css_color(color);
-                    border_rgba = parse_rgba(if resolved.eq_ignore_ascii_case("currentcolor") {
-                        &style.color
-                    } else {
-                        &resolved
-                    });
+                    // Side colors are already computed; currentColor uses the
+                    // element's final computed text color.
+                    border_rgba = parse_rgba(color);
                     last_border_color = Some(color);
                 }
                 if border_rgba[3] > 0 {
