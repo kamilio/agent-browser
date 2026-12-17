@@ -29,12 +29,20 @@ prototype results do not establish support in the deployed browser.
 - [ ] Finish `javascript:` frame/popup execution and string-result document
   replacement, Trusted Types default policies/reporting, and report-only CSP.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
-  color-function and container-query failures. Verify parsing, computed values,
-  layout and paint independently.
-- [ ] Finish CSS variable computed-value validation and serialization. The
-  `revert-layer` assertion in
-  `css/css-variables/variable-css-wide-keywords-after-substitution.html` still
-  fails. Preserve the passing basic substitution, cycle, dependency-chain,
+  color-function and container-query failures. In
+  `css/css-nesting/nested-declarations-matching.html`, finish nested grouping
+  declarations on pseudo-elements and parent `selectorText` changes through
+  nested `cssRules`; the other nine assertions pass. Preserve nested layer/media
+  parsing, declaration order and selector specificity. Verify parsing, computed
+  values, layout and paint independently.
+- [ ] Finish ordinary-property `revert-layer` handling, including shorthand and
+  longhand interactions, inline styles and important declarations. With green
+  in layer a and `color:revert-layer` in layer b, native inherits the parent's
+  orange instead of rolling back to green. Preserve custom-property rollback
+  before and after substitution, important layer boundaries, inline priority,
+  dependency cycles, computed inheritance and painted values.
+- [ ] Finish CSS variable computed-value validation and serialization. Preserve
+  the passing basic substitution, cycle, dependency-chain, layer rollback,
   computed-inheritance and invalid-value assertions. Finish custom-property
   trailing comment removal, escaped CSS-wide keyword serialization and
   rejection of malformed `url()` values. Resolve root-relative spacing and
@@ -117,6 +125,17 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
+- [ ] Resolve the measured layer-rollback/nesting costs against `2ac1e2a9`.
+  Nine paired release CDP runs measured 1,000 unique CSS font writes at
+  5.314 → 5.426 ms (+0.129 ms paired), 1,000 rotating complex font writes at
+  6.006 → 6.167 ms (+0.124 ms paired), and 10,000 changing-text measurements
+  at 50.087 → 50.791 ms (+0.392 ms paired). One hundred color-variable
+  updates with computed reads took 1.302 → 1.331 ms (+0.024 ms paired);
+  100 styled layout nodes took 0.933 → 0.934 ms (+0.007 ms paired), and
+  50 stylesheet replacements with computed reads took 2.088 → 2.116 ms
+  (+0.031 ms paired). Preserve custom-property layer rollback, inline priority,
+  nested-rule ordering/specificity, layout and pixel results while closing
+  these costs.
 - [ ] Resolve the measured computed-value costs against `dc9c81e7`. Nine paired
   release CDP runs measured 1,000 unique font writes at 5.045 → 5.101 ms
   (+0.055 ms paired), 1,000 rotating complex fonts at 6.042 → 6.105 ms

@@ -99,3 +99,29 @@ fn layer_order_spans_stylesheets_and_conditional_blocks() {
         "flex"
     );
 }
+
+#[test]
+fn rolled_back_custom_properties_control_native_layout_and_paint() {
+    let document = |rules: &str| {
+        parse_html_document(
+            &format!("<!doctype html><style>body{{margin:0}} #target{{width:var(--width);height:20px;background:var(--color)}} {rules}</style><div id='target'></div>"),
+            "https://layers.example/", None,
+        ).unwrap()
+    };
+    let candidate = document(
+        "#target{@layer base {--width:40px;--color:green} @layer theme {--empty:;--width:var(--empty) revert-layer;--color:revert-layer}}",
+    );
+    let reference = document("#target{--width:40px;--color:green}");
+    let layout = LayoutTree::compute(&candidate, 100., 60.);
+    let id = DocumentQueries::query_selector(&candidate, candidate.root(), "#target")
+        .unwrap()
+        .unwrap();
+    assert_eq!(layout.style_of(id).unwrap().width, Some(40.));
+    let actual = agent_browser_layout::render_page_to_framebuffer(&candidate, &layout);
+    let expected = agent_browser_layout::render_page_to_framebuffer(
+        &reference,
+        &LayoutTree::compute(&reference, 100., 60.),
+    );
+    assert_eq!(actual, expected);
+    assert!(actual.pixels.contains(&[0, 128, 0, 255]));
+}

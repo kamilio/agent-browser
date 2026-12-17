@@ -678,10 +678,10 @@ fn cached_stylesheet_index(
             css_text,
             &mut order,
             &mut rules,
-            viewport_w,
-            viewport_h,
+            (viewport_w, viewport_h),
             coarse_pointer,
             &[],
+            None,
         );
     }
     let built = std::rc::Rc::new(StylesheetIndex::build(rules));
@@ -830,13 +830,14 @@ fn parse_stylesheet_with_pointer(
     css: &str,
     order: &mut StylesheetOrder,
     out: &mut Vec<CssRule>,
-    viewport_w: f32,
-    viewport_h: f32,
+    viewport: (f32, f32),
     coarse_pointer: bool,
     layer: &[String],
+    parent: Option<&str>,
 ) {
     let stripped = strip_css_comments(css);
     let mut pos = 0usize;
+    let mut pending = 0usize;
     let bytes = stripped.as_bytes();
     while pos < bytes.len() {
         while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
@@ -845,17 +846,25 @@ fn parse_stylesheet_with_pointer(
         if pos >= bytes.len() {
             break;
         }
+        let start = pos;
         let Some((open_idx, delimiter)) = css_rule_boundary(&stripped, pos) else {
             break;
         };
         let header = stripped[pos..open_idx].trim();
         if delimiter == b';' {
+            pos = open_idx + 1;
             if let Some(names) = layer_prelude(header) {
-                for name in names.split(',').filter(|name| !name.trim().is_empty()) {
-                    order.register_layer(layer, name);
+                if let Some(parent) = parent {
+                    append_style_rule(parent, &stripped[pending..start], order, out, layer);
+                }
+                pending = pos;
+                // Layer statements are not valid inside a style rule.
+                if parent.is_none() {
+                    for name in names.split(',').filter(|name| !name.trim().is_empty()) {
+                        order.register_layer(layer, name);
+                    }
                 }
             }
-            pos = open_idx + 1;
             continue;
         }
         let mut depth = 1usize;
@@ -882,18 +891,30 @@ fn parse_stylesheet_with_pointer(
         let body_end = if depth == 0 { idx - 1 } else { idx };
         let body = &stripped[open_idx + 1..body_end];
         pos = idx;
+        // Braces in a custom property's value are a component block, not a rule.
+        if parent.is_some()
+            && header.split_once(':').is_some_and(|(name, _)| {
+                crate::css_variables::identifier(name).is_some_and(|n| n.starts_with("--"))
+            })
+        {
+            continue;
+        }
+        if let Some(parent) = parent {
+            append_style_rule(parent, &stripped[pending..start], order, out, layer);
+        }
+        pending = pos;
 
         if let Some(media_cond) = header.strip_prefix("@media") {
-            if evaluate_media_query_with_pointer(media_cond, viewport_w, viewport_h, coarse_pointer)
+            if evaluate_media_query_with_pointer(media_cond, viewport.0, viewport.1, coarse_pointer)
             {
                 parse_stylesheet_with_pointer(
                     body,
                     order,
                     out,
-                    viewport_w,
-                    viewport_h,
+                    viewport,
                     coarse_pointer,
                     layer,
+                    parent,
                 );
             }
             continue;
@@ -907,43 +928,106 @@ fn parse_stylesheet_with_pointer(
                 body,
                 order,
                 out,
-                viewport_w,
-                viewport_h,
+                viewport,
                 coarse_pointer,
                 &path,
+                parent,
             );
             continue;
         }
         if header.is_empty() || header.starts_with('@') {
             continue;
         }
-        let declarations = parse_declarations(body);
-        if declarations.is_empty() {
-            continue;
-        }
-        for single_selector in split_top_level_commas(header) {
-            let trimmed = single_selector.trim();
-            if !trimmed.is_empty() {
-                let Ok(parsed) = agent_browser_dom::parse_selector_list(trimmed) else {
-                    continue;
-                };
-                let specificity = parsed
-                    .iter()
-                    .map(|c| c.specificity())
-                    .max()
-                    .unwrap_or_default();
-                out.push(CssRule {
-                    selector: trimmed.to_owned(),
-                    parsed,
-                    declarations: declarations.clone(),
-                    order: order.rule,
-                    layer_order: order.layer_rank(layer),
-                    specificity,
-                });
-                order.rule += 1;
-            }
+        let selector = parent.map(|parent| nested_selector(header, parent));
+        let selector = selector.as_deref().unwrap_or(header);
+        if body.contains(['{', '@']) {
+            parse_stylesheet_with_pointer(
+                body,
+                order,
+                out,
+                viewport,
+                coarse_pointer,
+                layer,
+                Some(selector),
+            );
+        } else {
+            append_style_rule(selector, body, order, out, layer);
         }
     }
+    if let Some(parent) = parent {
+        append_style_rule(parent, &stripped[pending..], order, out, layer);
+    }
+}
+
+fn append_style_rule(
+    selector: &str,
+    body: &str,
+    order: &mut StylesheetOrder,
+    out: &mut Vec<CssRule>,
+    layer: &[String],
+) {
+    let declarations = parse_declarations(body);
+    if declarations.is_empty() {
+        return;
+    }
+    for single_selector in split_top_level_commas(selector) {
+        let trimmed = single_selector.trim();
+        if !trimmed.is_empty() {
+            let Ok(parsed) = agent_browser_dom::parse_selector_list(trimmed) else {
+                continue;
+            };
+            let specificity = parsed
+                .iter()
+                .map(|c| c.specificity())
+                .max()
+                .unwrap_or_default();
+            out.push(CssRule {
+                selector: trimmed.to_owned(),
+                parsed,
+                declarations: declarations.clone(),
+                order: order.rule,
+                layer_order: order.layer_rank(layer),
+                specificity,
+            });
+            order.rule += 1;
+        }
+    }
+}
+
+fn nested_selector(selector: &str, parent: &str) -> String {
+    split_top_level_commas(selector)
+        .into_iter()
+        .map(|selector| {
+            let mut result = String::new();
+            let mut quote = None;
+            let mut escaped = false;
+            let mut replaced = false;
+            for c in selector.chars() {
+                if escaped {
+                    escaped = false;
+                } else if c == '\\' {
+                    escaped = true;
+                } else if let Some(q) = quote {
+                    if c == q {
+                        quote = None;
+                    }
+                } else if matches!(c, '\'' | '"') {
+                    quote = Some(c);
+                } else if c == '&' {
+                    result.push_str(&format!(":is({parent})"));
+                    replaced = true;
+                    continue;
+                }
+                result.push(c);
+            }
+            if replaced {
+                result
+            } else {
+                format!(":is({parent}) {result}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 fn layer_prelude(header: &str) -> Option<&str> {
@@ -1377,24 +1461,40 @@ fn compute_single_element_style(
 
         // Pass 1: cascade custom properties (--*) across stylesheet rules and inline styles
         // so higher-specificity or inline variable overrides are finalized before var() consumers run.
-        let mut final_custom_props: BTreeMap<&str, &str> = BTreeMap::new();
-        for (_, _, (prop, val, important), _) in &matched {
+        let mut final_custom_props: BTreeMap<&str, (&str, &[usize])> = BTreeMap::new();
+        for (_, _, (prop, val, important), layer) in &matched {
             if prop.starts_with("--") {
                 if *important {
                     important_props.insert(prop.clone());
                 }
-                final_custom_props.insert(prop.as_str(), val.trim());
+                final_custom_props.insert(prop.as_str(), (val.trim(), layer));
             }
         }
         for (prop, val, important, _) in inline_decls() {
             if prop.starts_with("--") && (important || !important_props.contains(prop)) {
-                final_custom_props.insert(prop, val.trim());
+                if important {
+                    important_props.insert(prop.to_owned());
+                }
+                final_custom_props.insert(prop, (val.trim(), &[usize::MAX, usize::MAX]));
             }
         }
         if !final_custom_props.is_empty() {
-            let mut resolver = crate::css_variables::Resolver::new(&final_custom_props, |name| {
-                parent_style.and_then(|p| p.properties.get(name)).cloned()
-            });
+            let mut resolver = crate::css_variables::Resolver::new(
+                |name: &str, below: Option<&[usize]>| {
+                    if let Some(below) = below {
+                        matched
+                            .iter()
+                            .rev()
+                            .find_map(|(_, _, (prop, value, _), layer)| {
+                                (prop == name && layer.as_slice() < below)
+                                    .then_some((value.trim(), layer.as_slice()))
+                            })
+                    } else {
+                        final_custom_props.get(name).copied()
+                    }
+                },
+                |name| parent_style.and_then(|p| p.properties.get(name)).cloned(),
+            );
             for prop in final_custom_props.keys() {
                 style
                     .properties

@@ -220,16 +220,20 @@ pub(crate) fn substitute(
     valid.then_some(out)
 }
 
-pub(crate) struct Resolver<'a, F> {
-    specified: &'a BTreeMap<&'a str, &'a str>,
+pub(crate) struct Resolver<S, F> {
+    specified: S,
     parent: F,
     memo: BTreeMap<String, Option<String>>,
     visiting: Vec<String>,
     cyclic: BTreeSet<String>,
 }
 
-impl<'a, F: Fn(&str) -> Option<String>> Resolver<'a, F> {
-    pub(crate) fn new(specified: &'a BTreeMap<&'a str, &'a str>, parent: F) -> Self {
+impl<'a, S, F> Resolver<S, F>
+where
+    S: Fn(&str, Option<&[usize]>) -> Option<(&'a str, &'a [usize])>,
+    F: Fn(&str) -> Option<String>,
+{
+    pub(crate) fn new(specified: S, parent: F) -> Self {
         Self {
             specified,
             parent,
@@ -247,47 +251,48 @@ impl<'a, F: Fn(&str) -> Option<String>> Resolver<'a, F> {
             self.cyclic.extend(self.visiting[start..].iter().cloned());
             return None;
         }
-        let Some(&raw) = self.specified.get(name) else {
-            return (self.parent)(name);
-        };
-        if !raw.contains('(') {
-            let keyword = identifier(raw);
-            return match keyword.as_deref() {
-                Some(k) if k.eq_ignore_ascii_case("initial") => None,
-                Some(k)
-                    if ["inherit", "unset", "revert", "revert-layer"]
-                        .iter()
-                        .any(|v| k.eq_ignore_ascii_case(v)) =>
-                {
-                    (self.parent)(name)
-                }
-                _ => Some(raw.to_owned()),
+        let mut candidate = (self.specified)(name, None);
+        let mut substituted = false;
+        let value = loop {
+            let Some((raw, layer)) = candidate else {
+                break (self.parent)(name);
             };
-        }
-        if self.visiting.len() >= 256 {
-            return None;
-        }
-        self.visiting.push(name.to_owned());
-        let value = substitute(raw, &mut |n| self.get(n), 0).and_then(|value| {
+            let value = if raw.contains('(') {
+                if self.visiting.len() >= 256 {
+                    return None;
+                }
+                substituted = true;
+                self.visiting.push(name.to_owned());
+                let value = substitute(raw, &mut |n| self.get(n), 0);
+                self.visiting.pop();
+                if self.cyclic.contains(name) {
+                    break None;
+                }
+                let Some(value) = value else { break None };
+                Cow::Owned(value)
+            } else {
+                Cow::Borrowed(raw)
+            };
             match identifier(&value).as_deref() {
-                Some(k) if k.eq_ignore_ascii_case("initial") => None,
+                Some(k) if k.eq_ignore_ascii_case("revert-layer") => {
+                    // Roll back by layer order, even for important declarations.
+                    // This also excludes normal declarations in the reverted layer.
+                    candidate = (self.specified)(name, Some(layer));
+                }
+                Some(k) if k.eq_ignore_ascii_case("initial") => break None,
                 Some(k)
-                    if ["inherit", "unset", "revert", "revert-layer"]
+                    if ["inherit", "unset", "revert"]
                         .iter()
                         .any(|v| k.eq_ignore_ascii_case(v)) =>
                 {
-                    (self.parent)(name)
+                    break (self.parent)(name);
                 }
-                _ => Some(value),
+                _ => break Some(value.into_owned()),
             }
-        });
-        self.visiting.pop();
-        let value = if self.cyclic.contains(name) {
-            None
-        } else {
-            value
         };
-        self.memo.insert(name.to_owned(), value.clone());
+        if substituted {
+            self.memo.insert(name.to_owned(), value.clone());
+        }
         value
     }
 }
@@ -301,7 +306,14 @@ pub fn resolve_custom_properties_with_cycle_detection(
         .filter(|(k, _)| k.starts_with("--"))
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
-    let mut resolver = Resolver::new(&specified, |n| parent.get(n).cloned());
+    let mut resolver = Resolver::new(
+        |name: &str, below: Option<&[usize]>| {
+            below
+                .is_none()
+                .then(|| specified.get(name).map(|&v| (v, &[][..])))?
+        },
+        |n| parent.get(n).cloned(),
+    );
     let mut resolved: BTreeMap<_, _> = parent
         .iter()
         .map(|(k, v)| (k.clone(), Some(v.clone())))
