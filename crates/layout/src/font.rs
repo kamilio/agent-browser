@@ -113,19 +113,50 @@ fn tokens(source: &str) -> Option<Vec<Token>> {
                         ident = false;
                         value.push(next);
                         let mut depth = 1;
-                        for c in chars.by_ref() {
-                            if c == '(' {
-                                depth += 1;
-                                if depth > 32 {
-                                    return None;
+                        if !source.contains("/*") {
+                            for c in chars.by_ref() {
+                                if c == '(' {
+                                    depth += 1;
+                                    if depth > 32 {
+                                        return None;
+                                    }
+                                }
+                                if c == ')' {
+                                    depth -= 1;
+                                }
+                                value.push(c);
+                                if depth == 0 {
+                                    break;
                                 }
                             }
-                            if c == ')' {
-                                depth -= 1;
-                            }
-                            value.push(c);
-                            if depth == 0 {
-                                break;
+                        } else {
+                            while let Some(c) = chars.next() {
+                                if c == '/' && chars.peek() == Some(&'*') {
+                                    value.push(c);
+                                    value.push(chars.next()?);
+                                    let mut star = false;
+                                    for c in chars.by_ref() {
+                                        value.push(c);
+                                        if star && c == '/' {
+                                            break;
+                                        }
+                                        star = c == '*';
+                                    }
+                                    continue;
+                                }
+                                if c == '(' {
+                                    depth += 1;
+                                    if depth > 32 {
+                                        return None;
+                                    }
+                                }
+                                if c == ')' {
+                                    depth -= 1;
+                                }
+                                value.push(c);
+                                if depth == 0 {
+                                    break;
+                                }
                             }
                         }
                         if depth != 0 {
@@ -329,7 +360,7 @@ pub fn parse_css_font_shorthand(source: &str) -> Option<CssFontShorthand> {
             {
                 return None;
             }
-            resolve_font_size(&line_height, |_| Some(16.))?;
+            resolve_font_quantity(&line_height, |_| Some(16.), true)?;
         }
         index += 1;
     }
@@ -413,7 +444,15 @@ fn unit(unit: &str) -> bool {
 
 /// Resolve a font size using the caller's CSS unit and keyword scales.
 /// Arithmetic tracks dimensions so a squared length cannot become a font size.
-pub fn resolve_font_size(source: &str, mut scale: impl FnMut(&str) -> Option<f64>) -> Option<f64> {
+pub fn resolve_font_size(source: &str, scale: impl FnMut(&str) -> Option<f64>) -> Option<f64> {
+    resolve_font_quantity(source, scale, false)
+}
+
+fn resolve_font_quantity(
+    source: &str,
+    mut scale: impl FnMut(&str) -> Option<f64>,
+    number_allowed: bool,
+) -> Option<f64> {
     if matches!(
         source,
         "xx-small"
@@ -436,16 +475,43 @@ pub fn resolve_font_size(source: &str, mut scale: impl FnMut(&str) -> Option<f64
     }
     impl<F: FnMut(&str) -> Option<f64>> Math<'_, F> {
         fn ws(&mut self) -> bool {
-            let p = self.p;
+            let start = self.p;
             while self
                 .s
                 .as_bytes()
                 .get(self.p)
                 .is_some_and(u8::is_ascii_whitespace)
             {
-                self.p += 1
+                self.p += 1;
             }
-            self.p != p
+            let whitespace = self.p != start;
+            if self.s.as_bytes().get(self.p) == Some(&b'/')
+                && self.s.as_bytes().get(self.p + 1) == Some(&b'*')
+            {
+                return self.comments() || whitespace;
+            }
+            whitespace
+        }
+        #[cold]
+        fn comments(&mut self) -> bool {
+            let mut whitespace = false;
+            while self.s[self.p..].starts_with("/*") {
+                self.p += 2;
+                self.p = self.s[self.p..]
+                    .find("*/")
+                    .map_or(self.s.len(), |end| self.p + end + 2);
+                while self
+                    .s
+                    .as_bytes()
+                    .get(self.p)
+                    .is_some_and(u8::is_ascii_whitespace)
+                {
+                    whitespace = true;
+                    self.p += 1;
+                }
+            }
+            // Comments separate tokens but do not supply the whitespace required by + and -.
+            whitespace
         }
         fn number(&mut self) -> Option<(f64, i32)> {
             let start = self.p;
@@ -552,13 +618,34 @@ pub fn resolve_font_size(source: &str, mut scale: impl FnMut(&str) -> Option<f64
             for name in ["calc(", "min(", "max(", "clamp("] {
                 if self.s[self.p..].starts_with(name) {
                     self.p += name.len();
-                    let mut values = vec![self.sum(depth + 1)?];
+                    let first = self.sum(depth + 1)?;
+                    if name == "calc(" {
+                        self.ws();
+                        if self.s.as_bytes().get(self.p) != Some(&b')') {
+                            return None;
+                        }
+                        self.p += 1;
+                        return Some(first);
+                    }
+                    let (mut value, dimension) = first;
+                    let mut count = 1;
                     loop {
                         self.ws();
                         match self.s.as_bytes().get(self.p) {
                             Some(b',') => {
                                 self.p += 1;
-                                values.push(self.sum(depth + 1)?);
+                                let next = self.sum(depth + 1)?;
+                                if next.1 != dimension {
+                                    return None;
+                                }
+                                count += 1;
+                                value = match name {
+                                    "min(" => value.min(next.0),
+                                    "max(" => value.max(next.0),
+                                    "clamp(" if count == 2 => next.0,
+                                    "clamp(" if count == 3 => first.0.max(value.min(next.0)),
+                                    _ => return None,
+                                };
                             }
                             Some(b')') => {
                                 self.p += 1;
@@ -567,19 +654,9 @@ pub fn resolve_font_size(source: &str, mut scale: impl FnMut(&str) -> Option<f64
                             _ => return None,
                         }
                     }
-                    let dimension = values[0].1;
-                    if values.iter().any(|v| v.1 != dimension) {
+                    if name == "clamp(" && count != 3 {
                         return None;
                     }
-                    let value = match name {
-                        "calc(" if values.len() == 1 => values[0].0,
-                        "min(" => values.iter().map(|v| v.0).reduce(f64::min)?,
-                        "max(" => values.iter().map(|v| v.0).reduce(f64::max)?,
-                        "clamp(" if values.len() == 3 => {
-                            values[0].0.max(values[1].0.min(values[2].0))
-                        }
-                        _ => return None,
-                    };
                     return Some((value, dimension));
                 }
             }
@@ -643,7 +720,7 @@ pub fn resolve_font_size(source: &str, mut scale: impl FnMut(&str) -> Option<f64
     };
     if parser.p != source.len()
         || !value.is_finite()
-        || dimension != 1 && !(value == 0. && !math && dimension == 0)
+        || dimension != 1 && !(dimension == 0 && (number_allowed || value == 0. && !math))
     {
         return None;
     }
@@ -751,6 +828,17 @@ mod tests {
             ("clamp(10px,50%,40px)", 10.),
             ("calc(2 * (3px + 1px))", 8.),
             ("calc(-1px)", 0.),
+            ("calc(10px /*a*/ + 2px)", 12.),
+            ("calc(10px/*)*/ + 2px)", 12.),
+            ("calc(10px/*(*/ + 2px)", 12.),
+            ("calc(10px /*x*/+ 2px)", 12.),
+            ("calc(10px +/*x*/ 2px)", 12.),
+            ("min(10px/**/,20px)", 10.),
+            ("clamp(1px,/*x*/2px,3px)", 2.),
+            ("calc(10px / /*x*/2)", 5.),
+            ("min(4px, 3px, 2px, 1px)", 1.),
+            ("max(1px, 2px, 4px, 3px)", 4.),
+            ("clamp(20px, 12px, 10px)", 20.),
         ] {
             assert_eq!(resolve(source), Some(value), "{source}");
         }
@@ -767,10 +855,38 @@ mod tests {
             "calc(1px / 0)",
             "calc(1px,2px)",
             "clamp(1px,2px)",
+            "clamp(1px,2px,3px,4px)",
             "max(1px,2)",
             "var(--size)",
+            "calc(10px/**/+/**/2px)",
+            "calc(10px/**/+ 2px)",
+            "calc(10px +/**/2px)",
+            "calc(2/*x*/px)",
+            "calc(1px /*unterminated",
         ] {
             assert_eq!(resolve(source), None, "{source}");
+        }
+    }
+
+    #[test]
+    fn shorthand_math_comments_preserve_tokens_and_unitless_line_height() {
+        for source in [
+            "calc(10px/*)*/ + 2px) Arial",
+            "calc(10px/*(*/ + 2px) Arial",
+            "calc(10px + /* ) ( */2px) Arial",
+            "10px/calc(1 /*x*/ + 1) Arial",
+            "10px/min(1, 2) Arial",
+            "10px/clamp(.5, 1, 2) Arial",
+        ] {
+            assert!(parse_css_font_shorthand(source).is_some(), "{source}");
+        }
+        for source in [
+            "calc(2/*x*/px) Arial",
+            "10px/calc(1px + 1) Arial",
+            "10px/calc(1/**/+/**/1) Arial",
+            "10px/calc(1 / 0) Arial",
+        ] {
+            assert!(parse_css_font_shorthand(source).is_none(), "{source}");
         }
     }
 }

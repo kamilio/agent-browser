@@ -607,3 +607,60 @@ fn native_font_accessors_keep_shared_descriptors_and_reentrant_conversion() {
     "#,
     );
 }
+
+const FONT_MATH_CHECKS: &str = r#"
+        const cases=[
+            ['calc(10px /*a*/ + 2px) Arial','12px Arial'],
+            ['calc(10px/**/ + /**/2px) Arial','12px Arial'],
+            ['calc(10px/*)*/ + 2px) Arial','12px Arial'],
+            ['calc(10px/*(*/ + 2px) Arial','12px Arial'],
+            ['calc(10px + /* ) ( */2px) Arial','12px Arial'],
+            ['calc(2/**/ * 6px) Arial','12px Arial'],
+            ['calc(1px + 2px)/*comment*/Arial','3px Arial'],
+            ['min(10px/**/,20px) Arial','10px Arial'],
+            ['clamp(1px,/*x*/2px,3px) Arial','2px Arial'],
+            ['calc(10px / /*x*/2) Arial','5px Arial'],
+            ['calc(10px /*x*/+ 2px) Arial','12px Arial'],
+            ['calc(10px +/*x*/ 2px) Arial','12px Arial'],
+            ['calc(/*x*/10px) Arial','10px Arial'],
+            ['CALC(10PX /*x*/ + 2PX) Arial','12px Arial'],
+            ['10px/calc(1 /*x*/ + 1) Arial','10px Arial'],
+            ['calc(10px/**/+/**/2px) Arial','17px Arial'],
+            ['calc(10px/**/+ 2px) Arial','17px Arial'],
+            ['calc(10px +/**/2px) Arial','17px Arial'],
+            ['calc(2/*x*/px) Arial','17px Arial'],
+            ['calc(1px /*unterminated','17px Arial'],
+        ];
+        for(const x of [ctx,new OffscreenCanvas(100,40).getContext('2d')]) {
+            for(const [font,expected] of cases) {
+                x.font='17px Arial';x.font=font;
+                check(x.font===expected,font+': '+x.font);
+                const width=x.measureText('Oégy').width;
+                x.clearRect(0,0,100,40);x.fillText('Oégy',2,20);
+                const pixels=Array.from(x.getImageData(0,0,100,40).data);
+                x.font=expected;
+                check(x.measureText('Oégy').width===width,'equivalent metrics '+font);
+                x.clearRect(0,0,100,40);x.fillText('Oégy',2,20);
+                check(x.getImageData(0,0,100,40).data.every((v,i)=>v===pixels[i]),'equivalent paint '+font);
+            }
+        }
+    "#;
+
+#[test]
+fn canvas_font_math_comments_match_css_token_and_whitespace_rules() {
+    check(FONT_MATH_CHECKS);
+}
+
+#[test]
+fn worker_font_math_comments_match_css_token_and_whitespace_rules() {
+    let mut page = PageRuntime::from_html(
+        Limits { memory_bytes: 32 << 20, stack_bytes: 512 << 10, source_bytes: 1 << 20 },
+        "<body>", "https://fonts.test/", None,
+    ).unwrap();
+    let script = format!(
+        "try{{const ctx=new OffscreenCanvas(100,100).getContext('2d');function check(v,m){{if(!v)throw Error(m)}};{FONT_MATH_CHECKS};postMessage('ok')}}catch(e){{postMessage(String(e))}}"
+    );
+    page.evaluate(&format!("let result;const url=URL.createObjectURL(new Blob([String.raw`{script}`],{{type:'text/javascript'}}));const w=new Worker(url);w.onmessage=e=>{{result=e.data;w.terminate();URL.revokeObjectURL(url)}}"),"worker.js",Duration::from_secs(5)).unwrap();
+    page.advance_timers(Duration::from_millis(50), Duration::from_secs(5)).unwrap();
+    assert_eq!(page.evaluate_to_string("result", "result.js", Duration::from_secs(5)).unwrap(), "ok");
+}

@@ -34,10 +34,12 @@ prototype results do not establish support in the deployed browser.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, upstream font grammar/unit coverage, synthetic small caps, stretch,
   oblique angles, script segmentation, fallback coverage and font-provided
-  baseline tables. Resolve CSSOM ordering when `style.font` replaces existing
-  font longhands, remaining computed font-size/line-height units, comments in
-  font math, and fractional-size metric differences. Missing families and the
-  default serif still differ from the reference browser's font selection.
+  baseline tables. Resolve font replacement/removal and longhand readback in
+  CSSOM: assigning `style.font` must replace existing font longhands, including
+  important declarations, and removing it must remove its longhands as well.
+  Finish computed font-size/line-height units and math, and fractional-size
+  metric differences. Missing families and the default serif still differ from
+  the reference browser's font selection.
   Reconcile inherited canvas direction with HTML directionality when CSS
   overrides it; inherited direction currently follows computed CSS, matching
   Chromium's rendering behavior.
@@ -49,6 +51,11 @@ prototype results do not establish support in the deployed browser.
   Preserve assignment-time resolution, invalid-value handling and saved font
   snapshots; continue checking nested/rotating state, cache eviction, changing
   text, context creation and ordinary layout alongside further font changes.
+  Before promoting the font-math changes, resolve two measured increases
+  against `d0656b48`: nine paired release runs measured 10,000
+  save/font-change/restore cycles at 1.901 → 1.993 ms (+0.078 ms paired), and
+  10,000 changing-string measurements at 45.541 → 45.840 ms (+0.237 ms paired).
+  Preserve comment-aware parsing and unitless line-height calculations.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit
