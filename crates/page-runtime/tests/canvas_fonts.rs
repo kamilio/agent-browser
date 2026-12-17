@@ -65,6 +65,62 @@ fn text_metrics_are_readonly_snapshots_with_the_browser_interface() {
 }
 
 #[test]
+fn text_metrics_keep_each_alignment_snapshot_when_the_same_run_is_reused() {
+    check(
+        r#"
+        const keys=['width','actualBoundingBoxLeft','actualBoundingBoxRight','fontBoundingBoxAscent','fontBoundingBoxDescent',
+            'actualBoundingBoxAscent','actualBoundingBoxDescent','emHeightAscent','emHeightDescent',
+            'hangingBaseline','alphabeticBaseline','ideographicBaseline'];
+        const snapshots=[];
+        for(const offscreen of [false,true]) {
+            const c=offscreen?new OffscreenCanvas(320,100):document.createElement('canvas');
+            c.width=320;c.height=100;const x=c.getContext('2d');x.font='20px Arial';
+            const origins=[];
+            for(const align of ['start','center','end','left','right']) {
+                x.textAlign=align;
+                for(const baseline of ['alphabetic','top','middle','bottom','hanging','ideographic']) {
+                    x.textBaseline=baseline;
+                    const first=x.measureText('Oégy'),second=x.measureText('Oégy');
+                    check(first!==second && keys.every(k=>Object.is(first[k],second[k])),'distinct equal measurements');
+                    snapshots.push([Object.freeze(first),keys.map(k=>first[k])]);
+                    origins.push([align,baseline,first]);
+                    Object.defineProperty(second,'width',{value:12345});
+                    check(x.measureText('Oégy').width===first.width,'instance shadowing does not change cached geometry');
+                    x.fillText('Oégy',100,50);
+                    check(keys.every(k=>Object.is(first[k],x.measureText('Oégy')[k])),'painting preserves measurement');
+                }
+            }
+            for(const [align,baseline,expected] of origins.reverse()) {
+                x.textAlign=align;x.textBaseline=baseline;const actual=x.measureText('Oégy');
+                check(keys.every(k=>Object.is(actual[k],expected[k])),'returning to an earlier text origin');
+            }
+            x.font='bold 40px monospace';x.measureText('Other');c.width=c.width;
+            x.measureText('Oégy');
+        }
+        check(snapshots.every(([m,values])=>keys.every((k,i)=>Object.is(m[k],values[i]))),'retained alignment snapshots');
+    "#,
+    );
+}
+
+#[test]
+fn text_conversion_precedes_font_selection_for_measurement_and_paint() {
+    check(
+        r#"
+        ctx.font='20px Arial';const expected=ctx.measureText('Oégy');ctx.fillText('Oégy',20,50);
+        const pixels=Array.from(ctx.getImageData(0,0,320,100).data);
+        let conversions=0;
+        const text={toString(){conversions++;ctx.font='20px Arial';return 'Oégy'}};
+        ctx.font='32px monospace';const actual=ctx.measureText(text);
+        check(conversions===1 && actual.width===expected.width && actual.emHeightAscent===expected.emHeightAscent,'measure text conversion');
+        ctx.font='32px monospace';ctx.clearRect(0,0,320,100);ctx.fillText(text,20,50);
+        check(conversions===2 && ctx.getImageData(0,0,320,100).data.every((v,i)=>v===pixels[i]),'paint text conversion');
+        const numeric=ctx.measureText(1234),string=ctx.measureText('1234');
+        check(numeric.width===string.width,'numeric text conversion');
+    "#,
+    );
+}
+
+#[test]
 fn cached_font_bounds_scale_across_faces_and_combining_glyphs() {
     check(
         r#"
@@ -200,7 +256,14 @@ fn workers_expose_readonly_text_metrics() {
         const url=URL.createObjectURL(new Blob([`
             const x=new OffscreenCanvas(100,60).getContext('2d');x.font='20px monospace';
             const m=x.measureText('ABC');
-            postMessage([m instanceof TextMetrics,Object.prototype.toString.call(m),Object.keys(m).length,Reflect.set(m,'width',999),m.width]);
+            const keys=['width','actualBoundingBoxLeft','actualBoundingBoxRight','fontBoundingBoxAscent','fontBoundingBoxDescent',
+                'actualBoundingBoxAscent','actualBoundingBoxDescent','emHeightAscent','emHeightDescent',
+                'hangingBaseline','alphabeticBaseline','ideographicBaseline'];
+            const values=keys.map(k=>m[k]);
+            x.textAlign='center';x.textBaseline='top';const aligned=x.measureText('ABC');
+            x.fillText('ABC',50,10);x.font='32px serif';x.measureText('other');x.canvas.width=100;
+            postMessage([m instanceof TextMetrics,Object.prototype.toString.call(m),Object.keys(m).length,Reflect.set(m,'width',999),m.width,
+                m!==aligned,aligned.emHeightAscent===0,keys.every((k,i)=>Object.is(m[k],values[i]))]);
         `],{type:'text/javascript'}));
         const worker=new Worker(url);worker.onmessage=e=>{result=e.data;worker.terminate();URL.revokeObjectURL(url)};
     "#, "worker-metrics.js", timeout).unwrap();
@@ -209,7 +272,7 @@ fn workers_expose_readonly_text_metrics() {
     assert_eq!(
         page.evaluate_to_string("JSON.stringify(result)", "check.js", timeout)
             .unwrap(),
-        r#"[true,"[object TextMetrics]",0,false,36]"#
+        r#"[true,"[object TextMetrics]",0,false,36,true,true,true]"#
     );
 }
 

@@ -1755,25 +1755,23 @@
         }
     };
     const PageTextMetrics = globalThis.TextMetrics = class TextMetrics {
-        #run;
-        #x;
-        #y;
-        constructor(token=undefined,run,x,y) {
+        #values;
+        constructor(token=undefined,values) {
             if (token!==host) throw new TypeError('Illegal constructor');
-            this.#run=run;this.#x=x;this.#y=y;
+            this.#values=values;
         }
-        get width() { return this.#run.width; }
-        get actualBoundingBoxLeft() { return this.#x-this.#run.left; }
-        get actualBoundingBoxRight() { return this.#run.right-this.#x; }
-        get fontBoundingBoxAscent() { return this.#run.ascent-this.#y; }
-        get fontBoundingBoxDescent() { return this.#run.descent+this.#y; }
-        get actualBoundingBoxAscent() { return -this.#run.top-this.#y; }
-        get actualBoundingBoxDescent() { return this.#run.bottom+this.#y; }
-        get emHeightAscent() { return this.#run.emAscent-this.#y; }
-        get emHeightDescent() { return this.#run.emDescent+this.#y; }
-        get hangingBaseline() { return this.#run.ascent*0.8-this.#y; }
-        get alphabeticBaseline() { return 0-this.#y; }
-        get ideographicBaseline() { return -this.#run.descent-this.#y; }
+        get width() { return this.#values[0]; }
+        get actualBoundingBoxLeft() { return this.#values[1]; }
+        get actualBoundingBoxRight() { return this.#values[2]; }
+        get fontBoundingBoxAscent() { return this.#values[3]; }
+        get fontBoundingBoxDescent() { return this.#values[4]; }
+        get actualBoundingBoxAscent() { return this.#values[5]; }
+        get actualBoundingBoxDescent() { return this.#values[6]; }
+        get emHeightAscent() { return this.#values[7]; }
+        get emHeightDescent() { return this.#values[8]; }
+        get hangingBaseline() { return this.#values[9]; }
+        get alphabeticBaseline() { return this.#values[10]; }
+        get ideographicBaseline() { return this.#values[11]; }
     };
     for (const name of Object.getOwnPropertyNames(PageTextMetrics.prototype)) {
         if (name!=='constructor') Object.defineProperty(PageTextMetrics.prototype,name,{enumerable:true});
@@ -3739,23 +3737,22 @@
                     }
                 }
             };
-            let cachedTextRun;
-            const textRun = (text,font,paint) => {
-                if(cachedTextRun?.text===text && cachedTextRun.font===font &&
-                    (!paint || cachedTextRun.run.glyphs)) return cachedTextRun.run;
-                const run=host.canvasText(text,font,paint);
-                cachedTextRun={text,font,run};
-                return run;
-            };
+            let cachedText,cachedFont,cachedRun;
+            let metricsAlign,metricsBaseline,metricsValues,metricsByOrigin;
             this._ctx2d = Object.assign(new PageContext2D(host,space,state,canvas),{
                 font: '10px sans-serif',
                 fillRect(x,y,w,h) { paintRect(x,y,w,h,false); },
                 clearRect(x,y,w,h) { paintRect(x,y,w,h,true); },
                 strokeRect() {},
                 fillText(text, x, y, maxWidth) {
-                    x=Number(x); y=Number(y); text=String(text);
+                    x=Number(x); y=Number(y); if(typeof text!=='string') text=String(text);
                     if (!text || !Number.isFinite(x) || !Number.isFinite(y) || (maxWidth!==undefined && !(Number(maxWidth)>0))) return;
-                    const run=textRun(text,String(this.font),true);
+                    let font=this.font;if(typeof font!=='string') font=String(font);
+                    let run=cachedRun;
+                    if(cachedText!==text || cachedFont!==font || !run.glyphs) {
+                        run=host.canvasText(text,font,true);
+                        cachedText=text;cachedFont=font;cachedRun=run;metricsAlign=metricsByOrigin=undefined;
+                    }
                     const scale=maxWidth===undefined || run.width===0 ? 1 : Math.min(1,Number(maxWidth)/run.width);
                     const width=run.width*scale;
                     const {textAlign,textBaseline}=state;
@@ -3775,13 +3772,35 @@
                 },
                 strokeText() {},
                 measureText(text) {
-                    const run=textRun(String(text),String(this.font),false);
+                    if(typeof text!=='string') text=String(text);
+                    let font=this.font;if(typeof font!=='string') font=String(font);
+                    let run=cachedRun;
+                    if(cachedText!==text || cachedFont!==font) {
+                        run=host.canvasText(text,font,false);
+                        cachedText=text;cachedFont=font;cachedRun=run;metricsAlign=metricsByOrigin=undefined;
+                    }
                     const {textAlign,textBaseline}=state;
-                    const x=textAlign==='center' ? run.width/2 : textAlign==='right' || textAlign==='end' ? run.width : 0;
-                    const y=textBaseline==='top' ? run.emAscent : textBaseline==='hanging' ? run.ascent*0.8 :
-                        textBaseline==='middle' ? (run.emAscent-run.emDescent)/2 :
-                        textBaseline==='bottom' ? -run.emDescent : textBaseline==='ideographic' ? -run.descent : 0;
-                    return new PageTextMetrics(host,run,x,y);
+                    if(metricsAlign!==textAlign || metricsBaseline!==textBaseline) {
+                        let values;
+                        if(metricsAlign!==undefined) {
+                            // Only retain other origins when a run is measured at more than one.
+                            // The five alignments and six baselines bound this cache to 30 arrays.
+                            metricsByOrigin??={[metricsAlign]:{[metricsBaseline]:metricsValues}};
+                            values=metricsByOrigin[textAlign]?.[textBaseline];
+                        }
+                        if(!values) {
+                            const x=textAlign==='center' ? run.width/2 : textAlign==='right' || textAlign==='end' ? run.width : 0;
+                            const y=textBaseline==='top' ? run.emAscent : textBaseline==='hanging' ? run.ascent*0.8 :
+                                textBaseline==='middle' ? (run.emAscent-run.emDescent)/2 :
+                                textBaseline==='bottom' ? -run.emDescent : textBaseline==='ideographic' ? -run.descent : 0;
+                            // Never mutate a published array: earlier TextMetrics keep this snapshot.
+                            values=[run.width,x-run.left,run.right-x,run.ascent-y,run.descent+y,
+                                -run.top-y,run.bottom+y,run.emAscent-y,run.emDescent+y,run.ascent*0.8-y,0-y,-run.descent-y];
+                            if(metricsByOrigin) (metricsByOrigin[textAlign]??={})[textBaseline]=values;
+                        }
+                        metricsValues=values;metricsAlign=textAlign;metricsBaseline=textBaseline;
+                    }
+                    return new PageTextMetrics(host,metricsValues);
                 },
                 beginPath() { this._pathShapes = []; },
                 moveTo() {},

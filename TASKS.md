@@ -38,9 +38,10 @@ prototype results do not establish support in the deployed browser.
   compare shaped text metrics and rendered pixels with upstream references.
   Reduce the remaining canvas measurement and state overhead before expanding
   font rendering to documents; check repeated and changing text separately.
-  Reading all seven bounding/width metrics for 2,000 repeated measurements takes
-  1.71 → 2.37 ms with the readonly TextMetrics interface; preserve the browser
-  interface and immutable snapshots while reducing that getter cost.
+  Reading all seven bounding/width metrics for 2,000 repeated measurements still
+  takes 1.63 → 1.78 ms against the pre-readonly reference (`28ca6b60`), with a
+  median paired increase of 0.13 ms. Preserve the readonly interface, immutable
+  snapshots and gains for repeated/changing text while removing that remainder.
   Nine paired release runs measured 1,000 save/change/restore cycles at
   0.64 → 1.01 ms against the pre-text-state reference, and 0.93 → 1.01 ms against
   the preceding implementation. Retain text-state restoration, enum validation
