@@ -3692,23 +3692,11 @@
                     else if(this.textBaseline==='hanging') y+=run.ascent*0.8;
                     else if(this.textBaseline==='middle') y+=(run.ascent-run.descent)/2;
                     else if(this.textBaseline==='bottom' || this.textBaseline==='ideographic') y-=run.descent;
-                    const buf=ensurePixels(),words=new Uint32Array(buf.buffer),bytes=new Uint8Array(buf.buffer),cw=canvas.width,ch=canvas.height;
+                    const buf=ensurePixels(),bytes=new Uint8Array(buf.buffer),cw=canvas.width,ch=canvas.height;
                     const color=fill[1],opacity=(color>>>24)*alpha/255;
                     for(const [advance,offsetY,glyph] of run.glyphs) {
                         const left=x+(advance+glyph.left)*scale,top=y+offsetY+glyph.top;
-                        const right=left+glyph.width*scale,bottom=top+glyph.height;
-                        for(let py=Math.max(0,Math.floor(top));py<Math.min(ch,Math.ceil(bottom));py++) {
-                            const sourceY=Math.floor(py+0.5-top);
-                            if(sourceY<0 || sourceY>=glyph.height) continue;
-                            const row=sourceY*glyph.width;
-                            for(let px=Math.max(0,Math.floor(left));px<Math.min(cw,Math.ceil(right));px++) {
-                                const column=Math.floor((px+0.5-left)/scale);
-                                if(column<0 || column>=glyph.width) continue;
-                                const a=Math.round(glyph.mask[row+column]*opacity);
-                                if(a===255) words[py*cw+px]=color;
-                                else if(a) host.canvasBlendRect(bytes,cw,[px,py,px+1,py+1],((color&0xffffff)|(a<<24))>>>0);
-                            }
-                        }
+                        host.canvasGlyph(glyph.mask,bytes,[glyph.width,glyph.height,cw,ch],[left,top,scale],color>>>0,opacity);
                     }
                 },
                 strokeText() {},

@@ -5026,6 +5026,10 @@ pub fn install_dom_bindings<'js>(
         Function::new(ctx.clone(), crate::canvas_text::text)?,
     )?;
     host.set(
+        "canvasGlyph",
+        Function::new(ctx.clone(), crate::canvas_pixels::glyph)?,
+    )?;
+    host.set(
         "decodeDataUrlPixels",
         Function::new(ctx.clone(), decode_data_url_pixels)?,
     )?;

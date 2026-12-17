@@ -92,3 +92,75 @@ fn canvas_shapes_combining_marks_and_joined_arabic() {
     "#,
     );
 }
+
+#[test]
+fn canvas_glyph_coverage_composites_over_existing_pixels() {
+    check(
+        r#"
+        for(const offscreen of [false,true]) {
+            const canvas=offscreen?new OffscreenCanvas(100,60):document.createElement('canvas');
+            canvas.width=100;canvas.height=60;
+            const x=canvas.getContext('2d');x.font='32px Arial';
+            for(const [left,top,limit] of [[10,40,undefined],[-3.25,22.5,11],[90.75,65.25,undefined]]) {
+                x.clearRect(0,0,100,60);x.globalAlpha=1;x.fillStyle='black';
+                x.fillText('O',left,top,limit);
+                const coverage=x.getImageData(0,0,100,60).data;
+                check(coverage.some((v,i)=>i%4===3 && v>0),'visible reference glyph');
+                const bg=x.createImageData(100,60);
+                for(let i=0;i<bg.data.length;i+=4) {
+                    bg.data[i]=11;bg.data[i+1]=72;bg.data[i+2]=130;bg.data[i+3]=(i/4)%256;
+                }
+                for(const alpha of [0,0.3,1]) {
+                    x.putImageData(bg,0,0);const before=x.getImageData(0,0,100,60).data;
+                    x.fillStyle='rgba(211,31,58,0.7)';x.globalAlpha=alpha;x.fillText('O',left,top,limit);
+                    const actual=x.getImageData(0,0,100,60).data;
+                    for(let i=0;i<actual.length;i+=4) {
+                        const sa=Math.round(coverage[i+3]*179*alpha/255);
+                        const remain=before[i+3]*(255-sa),total=sa*255+remain;
+                        const expected=sa===0?Array.from(before.slice(i,i+4)):
+                            [211,31,58].map((c,k)=>Math.round((c*sa*255+before[i+k]*remain)/total))
+                            .concat(Math.round(total/255));
+                        for(let k=0;k<4;k++)check(actual[i+k]===expected[k],`glyph blend ${offscreen}/${left}/${alpha}/${i+k}`);
+                    }
+                }
+            }
+        }
+    "#,
+    );
+}
+
+#[test]
+fn worker_offscreen_text_matches_window_pixels() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 * 1024 * 1024,
+            stack_bytes: 512 * 1024,
+            source_bytes: 1024 * 1024,
+        },
+        "<body>",
+        "https://fonts.test/",
+        None,
+    )
+    .unwrap();
+    let timeout = Duration::from_secs(3);
+    page.evaluate(r#"
+        function draw() {
+            const c=new OffscreenCanvas(100,60),x=c.getContext('2d');
+            x.fillStyle='rgba(10,40,70,0.3)';x.fillRect(0,0,100,60);
+            x.fillStyle='red';x.globalAlpha=0.6;x.font='24px Arial';x.fillText('Oégy',-2.25,25.5,45);
+            x.font='bold italic 16px Arial';x.fillText('AV 123',45.75,52.25);
+            return Array.from(x.getImageData(0,0,100,60).data);
+        }
+        const expected=draw();let actual,workerError;
+        const url=URL.createObjectURL(new Blob(['postMessage(('+draw.toString()+')())'],{type:'text/javascript'}));
+        const worker=new Worker(url);
+        worker.onmessage=e=>{actual=e.data;worker.terminate();URL.revokeObjectURL(url)};
+        worker.onerror=e=>{workerError=e.message;e.preventDefault()};
+    "#, "worker-fonts.js", timeout).unwrap();
+    page.advance_timers(Duration::from_millis(50), timeout)
+        .unwrap();
+    page.evaluate(r#"
+        if(workerError || !actual)throw Error(workerError || 'worker did not send pixels');
+        if(actual.length!==expected.length || actual.some((v,i)=>v!==expected[i]))throw Error('worker glyph pixels differ');
+    "#, "check.js", timeout).unwrap();
+}

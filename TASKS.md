@@ -35,7 +35,7 @@ prototype results do not establish support in the deployed browser.
   loading, canvas font units/state, script segmentation and fallback coverage.
   Verify dynamic font/style changes in both document and worker contexts, and
   compare shaped text metrics and rendered pixels with upstream references.
-  Reduce the remaining canvas measurement and drawing overhead before expanding
+  Reduce the remaining canvas measurement overhead before expanding
   font rendering to documents; check repeated and changing text separately.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table

@@ -167,6 +167,55 @@ fn source_over(dst: &mut [u8], src: &[u8]) {
     dst[3] = ((alpha + 127) / 255) as u8;
 }
 
+pub(crate) fn glyph(
+    mask: TypedArray<'_, u8>,
+    destination: TypedArray<'_, u8>,
+    List((w, h, cw, ch)): List<(usize, usize, usize, usize)>,
+    List((left, top, scale)): List<(f64, f64, f64)>,
+    color: u32,
+    opacity: f64,
+) {
+    let (Some(src), Some(dst)) = (mask.as_raw(), destination.as_raw()) else {
+        return;
+    };
+    if [w, h, cw, ch].contains(&0)
+        || w.checked_mul(h) != Some(src.len())
+        || cw.checked_mul(ch).and_then(|n| n.checked_mul(4)) != Some(dst.len())
+        || ![left, top, scale, opacity].iter().all(|v| v.is_finite())
+        || scale <= 0.
+        || opacity <= 0.
+    {
+        return;
+    }
+    let s = src.cast::<u8>().as_ptr() as usize;
+    let d = dst.cast::<u8>().as_ptr() as usize;
+    if s < d + dst.len() && d < s + src.len() {
+        return;
+    }
+    // The views stay live and do not overlap; no JS runs during compositing.
+    let (src, dst) = unsafe { (src.as_ref(), &mut *dst.as_ptr()) };
+    let mut pixel = color.to_le_bytes();
+    let x0 = (left.floor() as usize).min(cw);
+    let x1 = ((left + w as f64 * scale).ceil() as usize).min(cw);
+    let y0 = (top.floor() as usize).min(ch);
+    let y1 = ((top + h as f64).ceil() as usize).min(ch);
+    for y in y0..y1 {
+        let sy = (y as f64 + 0.5 - top).floor();
+        if !(0.0..h as f64).contains(&sy) {
+            continue;
+        }
+        for x in x0..x1 {
+            let sx = ((x as f64 + 0.5 - left) / scale).floor();
+            if !(0.0..w as f64).contains(&sx) {
+                continue;
+            }
+            pixel[3] = (f64::from(src[sy as usize * w + sx as usize]) * opacity).round() as u8;
+            let at = (y * cw + x) * 4;
+            source_over(&mut dst[at..at + 4], &pixel);
+        }
+    }
+}
+
 pub(crate) fn draw(
     source: TypedArray<'_, u8>,
     destination: TypedArray<'_, u8>,
