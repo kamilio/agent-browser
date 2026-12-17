@@ -36,6 +36,82 @@ fn canvas_uses_font_advances_size_family_and_kerning() {
 }
 
 #[test]
+fn text_metrics_are_readonly_snapshots_with_the_browser_interface() {
+    check(
+        r#"
+        ctx.font='20px Arial';const m=ctx.measureText('Oégy');
+        const keys=['width','actualBoundingBoxLeft','actualBoundingBoxRight','fontBoundingBoxAscent','fontBoundingBoxDescent',
+            'actualBoundingBoxAscent','actualBoundingBoxDescent','hangingBaseline','alphabeticBaseline','ideographicBaseline'];
+        check(m instanceof TextMetrics && Object.prototype.toString.call(m)==='[object TextMetrics]','metric type');
+        check(TextMetrics.length===0 && Object.keys(m).length===0 && JSON.stringify(m)==='{}','metric object shape');
+        try{new TextMetrics();throw Error('constructed metrics')}catch(e){check(e instanceof TypeError,'illegal constructor')}
+        const saved=keys.map(k=>m[k]);
+        for(const key of keys) {
+            const d=Object.getOwnPropertyDescriptor(TextMetrics.prototype,key);
+            check(d.enumerable && d.configurable && typeof d.get==='function' && !d.set,'metric descriptor '+key);
+            check(!Reflect.set(m,key,100),'readonly '+key);
+            try{d.get.call({});throw Error('invalid metric receiver')}catch(e){check(e instanceof TypeError,'getter receiver')}
+        }
+        check(ctx.measureText('Oégy')!==m,'distinct measurement objects');
+        ctx.font='36px monospace';ctx.textAlign='center';ctx.textBaseline='middle';
+        ctx.measureText('different');ctx.fillText('Oégy',80,50);c.width=c.width;
+        check(keys.every((k,i)=>Object.is(m[k],saved[i])),'measurement snapshot survives font, paint and resize');
+        for(const name of ['hanging','alphabetic','ideographic']) {
+            ctx.textBaseline=name;
+            check(ctx.measureText('Hello')[name+'Baseline']===0,'chosen baseline origin '+name);
+        }
+    "#,
+    );
+}
+
+#[test]
+fn cached_font_bounds_scale_across_faces_and_combining_glyphs() {
+    check(
+        r#"
+        const keys=['width','actualBoundingBoxLeft','actualBoundingBoxRight','actualBoundingBoxAscent','actualBoundingBoxDescent'];
+        for(const face of ['Arial','monospace','serif','DejaVu Sans'])for(const style of ['','bold ','italic ']) {
+            ctx.font=style+'16px '+face;const small=ctx.measureText('jYắ שלום 中文');
+            ctx.font='12px monospace';ctx.measureText('intervening font');
+            ctx.font=style+'32px '+face;const large=ctx.measureText('jYắ שלום 中文');
+            check(keys.every(k=>Math.abs(large[k]-small[k]*2)<0.00001),'scaled metrics '+style+face);
+        }
+    "#,
+    );
+}
+
+#[test]
+fn workers_expose_readonly_text_metrics() {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body>",
+        "https://fonts.test/",
+        None,
+    )
+    .unwrap();
+    let timeout = Duration::from_secs(3);
+    page.evaluate(r#"
+        let result;
+        const url=URL.createObjectURL(new Blob([`
+            const x=new OffscreenCanvas(100,60).getContext('2d');x.font='20px monospace';
+            const m=x.measureText('ABC');
+            postMessage([m instanceof TextMetrics,Object.prototype.toString.call(m),Object.keys(m).length,Reflect.set(m,'width',999),m.width]);
+        `],{type:'text/javascript'}));
+        const worker=new Worker(url);worker.onmessage=e=>{result=e.data;worker.terminate();URL.revokeObjectURL(url)};
+    "#, "worker-metrics.js", timeout).unwrap();
+    page.advance_timers(Duration::from_millis(50), timeout)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("JSON.stringify(result)", "check.js", timeout)
+            .unwrap(),
+        r#"[true,"[object TextMetrics]",0,false,36]"#
+    );
+}
+
+#[test]
 fn canvas_paints_outlines_and_updates_font_styles() {
     check(
         r#"
@@ -138,7 +214,8 @@ fn canvas_text_defaults_and_nested_state_restore_metrics_and_pixels() {
             c.width=120;c.height=60;const x=c.getContext('2d');
             check(x.font==='10px sans-serif' && x.textAlign==='start' && x.textBaseline==='alphabetic','text defaults');
             x.font='20px Arial';x.textAlign='center';x.textBaseline='middle';x.fillStyle='red';x.globalAlpha=0.5;
-            const metrics=JSON.stringify(x.measureText('Hello'));x.fillText('Hello',60,30);
+            const values=m=>['width','actualBoundingBoxLeft','actualBoundingBoxRight','actualBoundingBoxAscent','actualBoundingBoxDescent','fontBoundingBoxAscent','fontBoundingBoxDescent'].map(k=>m[k]);
+            const metrics=JSON.stringify(values(x.measureText('Hello')));x.fillText('Hello',60,30);
             const pixels=Array.from(x.getImageData(0,0,120,60).data);
             x.save();x.font='bold 32px serif';x.textAlign='right';x.textBaseline='bottom';
             x.fillStyle='blue';x.globalAlpha=0.25;
@@ -149,7 +226,7 @@ fn canvas_text_defaults_and_nested_state_restore_metrics_and_pixels() {
             x.restore();x.restore();
             check(x.font==='20px Arial' && x.textAlign==='center' && x.textBaseline==='middle','outer text state');
             check(x.fillStyle==='#ff0000' && x.globalAlpha===0.5,'outer paint state');
-            check(JSON.stringify(x.measureText('Hello'))===metrics,'restored metrics');
+            check(JSON.stringify(values(x.measureText('Hello')))===metrics,'restored metrics');
             x.clearRect(0,0,120,60);x.fillText('Hello',60,30);
             check(x.getImageData(0,0,120,60).data.every((v,i)=>v===pixels[i]),'restored pixels');
             for(const value of ['',null,undefined,'CENTER','invalid']) {x.textAlign=value;x.textBaseline=value;}

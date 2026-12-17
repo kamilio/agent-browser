@@ -1754,6 +1754,29 @@
             };
         }
     };
+    const PageTextMetrics = globalThis.TextMetrics = class TextMetrics {
+        #run;
+        #x;
+        #y;
+        constructor(token=undefined,run,x,y) {
+            if (token!==host) throw new TypeError('Illegal constructor');
+            this.#run=run;this.#x=x;this.#y=y;
+        }
+        get width() { return this.#run.width; }
+        get actualBoundingBoxLeft() { return this.#x-this.#run.left; }
+        get actualBoundingBoxRight() { return this.#run.right-this.#x; }
+        get fontBoundingBoxAscent() { return this.#run.ascent-this.#y; }
+        get fontBoundingBoxDescent() { return this.#run.descent+this.#y; }
+        get actualBoundingBoxAscent() { return -this.#run.top-this.#y; }
+        get actualBoundingBoxDescent() { return this.#run.bottom+this.#y; }
+        get hangingBaseline() { return this.#run.ascent*0.8-this.#y; }
+        get alphabeticBaseline() { return 0-this.#y; }
+        get ideographicBaseline() { return -this.#run.descent-this.#y; }
+    };
+    for (const name of Object.getOwnPropertyNames(PageTextMetrics.prototype)) {
+        if (name!=='constructor') Object.defineProperty(PageTextMetrics.prototype,name,{enumerable:true});
+    }
+    Object.defineProperty(PageTextMetrics.prototype,Symbol.toStringTag,{value:'TextMetrics',configurable:true});
     const canvasPaints = new WeakSet();
     const canvasBlack = ['#000000',0xff000000,0xff000000];
     let resetCanvas;
@@ -3755,15 +3778,7 @@
                     const y=textBaseline==='top' ? run.ascent : textBaseline==='hanging' ? run.ascent*0.8 :
                         textBaseline==='middle' ? (run.ascent-run.descent)/2 :
                         textBaseline==='bottom' || textBaseline==='ideographic' ? -run.descent : 0;
-                    return {
-                        width: run.width,
-                        actualBoundingBoxLeft: x-run.left,
-                        actualBoundingBoxRight: run.right-x,
-                        actualBoundingBoxAscent: -run.top-y,
-                        actualBoundingBoxDescent: run.bottom+y,
-                        fontBoundingBoxAscent: run.ascent-y,
-                        fontBoundingBoxDescent: run.descent+y,
-                    };
+                    return new PageTextMetrics(host,run,x,y);
                 },
                 beginPath() { this._pathShapes = []; },
                 moveTo() {},

@@ -33,11 +33,15 @@ prototype results do not establish support in the deployed browser.
   layout and paint independently.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, canvas font units and validation, text direction, script
-  segmentation and fallback coverage.
+  segmentation and fallback coverage. Align top/middle/bottom baselines with
+  the font's em box instead of using its ascent and descent directly.
   Verify dynamic font/style changes in both document and worker contexts, and
   compare shaped text metrics and rendered pixels with upstream references.
   Reduce the remaining canvas measurement and state overhead before expanding
   font rendering to documents; check repeated and changing text separately.
+  Reading all seven bounding/width metrics for 2,000 repeated measurements takes
+  1.71 → 2.37 ms with the readonly TextMetrics interface; preserve the browser
+  interface and immutable snapshots while reducing that getter cost.
   Nine paired release runs measured 1,000 save/change/restore cycles at
   0.64 → 1.01 ms against the pre-text-state reference, and 0.93 → 1.01 ms against
   the preceding implementation. Retain text-state restoration, enum validation

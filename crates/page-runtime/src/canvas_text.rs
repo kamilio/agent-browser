@@ -1,7 +1,41 @@
 use rquickjs::{Array, Ctx, Exception, Object, Result, TypedArray};
-use std::{collections::HashMap, sync::OnceLock};
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+};
 use terminal_png_rust::{font::Font, raster::rasterize_glyph};
 use unicode_segmentation::UnicodeSegmentation;
+
+struct CanvasFont {
+    font: Font<'static>,
+    shaping: OnceLock<rustybuzz::Face<'static>>,
+    bounds: Mutex<HashMap<u16, Option<[f64; 4]>>>,
+}
+
+impl CanvasFont {
+    fn bounds(&self, glyph: u16) -> std::result::Result<Option<[f64; 4]>, &'static str> {
+        let mut cache = self.bounds.lock().expect("font bounds cache");
+        if let Some(bounds) = cache.get(&glyph) {
+            return Ok(*bounds);
+        }
+        let outline = self.font.outline(glyph)?;
+        let mut points = outline.iter().flatten();
+        let bounds = points.next().map(|first| {
+            let mut bounds = [first.x, first.y, first.x, first.y];
+            for point in points {
+                bounds[0] = bounds[0].min(point.x);
+                bounds[1] = bounds[1].min(point.y);
+                bounds[2] = bounds[2].max(point.x);
+                bounds[3] = bounds[3].max(point.y);
+            }
+            bounds
+        });
+        // Bounds use font units, so every canvas size and worker can reuse them.
+        // The cache has at most one entry per glyph in these immutable bundled faces.
+        cache.insert(glyph, bounds);
+        Ok(bounds)
+    }
+}
 
 pub(crate) fn text<'js>(
     ctx: Ctx<'js>,
@@ -9,10 +43,12 @@ pub(crate) fn text<'js>(
     css: String,
     paint: bool,
 ) -> Result<Object<'js>> {
-    static FONTS: OnceLock<[Font<'static>; 15]> = OnceLock::new();
+    static FONTS: OnceLock<[CanvasFont; 15]> = OnceLock::new();
     let fonts = FONTS.get_or_init(|| {
-        std::array::from_fn(|i| {
-            Font::new(pdf_ast_rust::FONT_DATA[i]).expect("bundled TrueType font")
+        std::array::from_fn(|i| CanvasFont {
+            font: Font::new(pdf_ast_rust::FONT_DATA[i]).expect("bundled TrueType font"),
+            shaping: OnceLock::new(),
+            bounds: Mutex::new(HashMap::new()),
         })
     });
     let css = agent_browser_layout::parse_css_font_shorthand(&css).unwrap_or_else(|| {
@@ -62,7 +98,7 @@ pub(crate) fn text<'js>(
                     .find(|&i| {
                         cluster
                             .chars()
-                            .all(|ch| fonts[i].glyph_index(ch as u32) != 0)
+                            .all(|ch| fonts[i].font.glyph_index(ch as u32) != 0)
                     })
                     .unwrap_or(primary);
                 if let Some(last) = segments.last_mut().filter(|last| last.2 == face) {
@@ -75,10 +111,13 @@ pub(crate) fn text<'js>(
                 segments.reverse();
             }
             for (start, end, face) in segments {
-                let font = &fonts[face];
+                let cached = &fonts[face];
+                let font = &cached.font;
                 let scale = size / f64::from(font.units_per_em());
-                let shaping_face = rustybuzz::Face::from_slice(pdf_ast_rust::FONT_DATA[face], 0)
-                    .expect("bundled shaping font");
+                let shaping_face = cached.shaping.get_or_init(|| {
+                    rustybuzz::Face::from_slice(pdf_ast_rust::FONT_DATA[face], 0)
+                        .expect("bundled shaping font")
+                });
                 let mut buffer = rustybuzz::UnicodeBuffer::new();
                 buffer.push_str(&text[start..end]);
                 buffer.set_direction(if rtl {
@@ -87,21 +126,19 @@ pub(crate) fn text<'js>(
                     rustybuzz::Direction::LeftToRight
                 });
                 buffer.guess_segment_properties();
-                let shaped = rustybuzz::shape(&shaping_face, &[], buffer);
+                let shaped = rustybuzz::shape(shaping_face, &[], buffer);
                 for (info, position) in shaped.glyph_infos().iter().zip(shaped.glyph_positions()) {
                     let glyph = info.glyph_id as u16;
                     let glyph_x = advance + f64::from(position.x_offset) * scale;
                     let glyph_y = -f64::from(position.y_offset) * scale;
-                    let outline = font.outline(glyph).map_err(error)?;
-                    for p in outline.iter().flatten() {
-                        let x = glyph_x + p.x * scale;
-                        let y = glyph_y - p.y * scale;
-                        bounds[0] = bounds[0].min(x);
-                        bounds[1] = bounds[1].min(y);
-                        bounds[2] = bounds[2].max(x);
-                        bounds[3] = bounds[3].max(y);
+                    let glyph_bounds = cached.bounds(glyph).map_err(error)?;
+                    if let Some([left, bottom, right, top]) = glyph_bounds {
+                        bounds[0] = bounds[0].min(glyph_x + left * scale);
+                        bounds[1] = bounds[1].min(glyph_y - top * scale);
+                        bounds[2] = bounds[2].max(glyph_x + right * scale);
+                        bounds[3] = bounds[3].max(glyph_y - bottom * scale);
                     }
-                    if paint && !outline.is_empty() {
+                    if paint && glyph_bounds.is_some() {
                         let bitmap = if let Some(bitmap) = bitmaps.get(&(face, glyph)) {
                             bitmap.clone()
                         } else {
@@ -131,7 +168,7 @@ pub(crate) fn text<'js>(
     if !bounds[0].is_finite() {
         bounds = [0.; 4];
     }
-    let font = &fonts[primary];
+    let font = &fonts[primary].font;
     let scale = size / f64::from(font.units_per_em());
     let result = Object::new(ctx)?;
     result.set("width", advance)?;
