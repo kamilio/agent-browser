@@ -15130,11 +15130,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             };
         }
         constructor(width = 300, height = 150) {
-            this.#el = document.createElement('canvas');
-            this.#el.width = width;
-            this.#el.height = height;
             this.#info={owner:this,rtl:false};
-            host.offscreenHost(this.#el,this.#info);
+            this.#el=host.offscreenHost(width,height,this.#info);
         }
         get width() { return this.#el?.width ?? 0; }
         set width(v) { this.#el.width = v; }

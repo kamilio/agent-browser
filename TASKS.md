@@ -51,9 +51,6 @@ prototype results do not establish support in the deployed browser.
   Explicit direction also adds 0.07/0.08 ms paired for those workloads. Remove
   these costs while retaining dynamic style/dir changes and direction-aware
   shaping, alignment, cache invalidation and saved-state behavior.
-  Remove offscreen context creation overhead while retaining ownership and
-  captured direction: nine paired release runs against `20533af5` measured
-  100 offscreen 2D contexts at 2.06 → 2.33 ms (+0.17 ms paired).
   At `07acbcb2`, nine paired release runs measured 1,000 save/change/restore
   cycles at 0.61 → 0.95 ms against the pre-text-state reference (`2efacea6`,
   which does not restore text state), and 0.90 → 0.94 ms against `7c4bc405`;

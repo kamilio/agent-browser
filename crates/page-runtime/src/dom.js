@@ -1780,7 +1780,15 @@
     const canvasPaints = new WeakSet();
     const offscreenHosts = new WeakMap(), canvasPlaceholders = new WeakMap();
     host.canvasImageSize = canvas => canvasPlaceholders.get(canvas);
-    host.offscreenHost = (canvas, info) => offscreenHosts.set(canvas, info);
+    host.offscreenHost = (width, height, info) => {
+        const id=host.createElement('canvas');
+        // This new backing canvas has no context, pixels or observers to reset.
+        host.setAttr(id,'width',String(width>>>0));
+        host.setAttr(id,'height',String(height>>>0));
+        const canvas=wrapNode(id,'canvas');
+        offscreenHosts.set(canvas,info);
+        return canvas;
+    };
     host.canvasChanged = canvas => offscreenHosts.get(canvas)?.present?.();
     host.canvasPlaceholder = canvas => {
         canvasPlaceholders.set(canvas,[canvas.width,canvas.height]);
