@@ -1,3 +1,4 @@
+mod cascade;
 pub mod box_model;
 mod flex_layout;
 mod font;
@@ -3058,7 +3059,11 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
     }
     let prop = property.trim().to_ascii_lowercase();
     let sides = ["top", "right", "bottom", "left"];
-    let parts: Vec<&str> = value.split_whitespace().collect();
+    let parts: Option<Vec<_>> = font::tokens(value)?.into_iter().map(|token| match token {
+        font::Token::Word(value, _) => Some(value),
+        _ => None,
+    }).collect();
+    let parts = parts?;
     if parts.is_empty() {
         return None;
     }
@@ -3075,7 +3080,7 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
                 "style" => normalize_border_style(part)?,
                 "color" => {
                     let low = part.to_ascii_lowercase();
-                    if low == "currentcolor" || is_valid_css_color(&low) {
+                    if low == "currentcolor" || agent_browser_dom::computed_css_color(&low).is_some() {
                         low
                     } else {
                         return None;
@@ -3124,7 +3129,7 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
             && let Some(s) = normalize_border_style(&low)
         {
             style = Some(s);
-        } else if color.is_none() && (low == "currentcolor" || is_valid_css_color(&low)) {
+        } else if color.is_none() && (low == "currentcolor" || agent_browser_dom::computed_css_color(&low).is_some()) {
             color = Some(low);
         } else {
             return None;
@@ -3428,7 +3433,9 @@ pub fn parse_outline_declarations(
     let mut style = None;
     let mut color = None;
     let mut auto_count = 0usize;
-    for part in val.split_whitespace() {
+    for token in font::tokens(&val)? {
+        let font::Token::Word(part, _) = token else { return None };
+        let part = part.as_str();
         if matches!(part, "initial" | "inherit" | "unset" | "revert") {
             return None;
         }
@@ -3444,7 +3451,7 @@ pub fn parse_outline_declarations(
             && matches!(part, "none" | "solid" | "dashed" | "dotted" | "double")
         {
             style = Some(part.to_owned());
-        } else if color.is_none() && (part == "currentcolor" || is_valid_css_color(part)) {
+        } else if color.is_none() && (part == "currentcolor" || agent_browser_dom::computed_css_color(part).is_some()) {
             color = Some(part.to_owned());
         } else {
             return None;

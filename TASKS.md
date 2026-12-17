@@ -35,12 +35,23 @@ prototype results do not establish support in the deployed browser.
   nested `cssRules`; the other nine assertions pass. Preserve nested layer/media
   parsing, declaration order and selector specificity. Verify parsing, computed
   values, layout and paint independently.
-- [ ] Finish ordinary-property `revert-layer` handling, including shorthand and
-  longhand interactions, inline styles and important declarations. With green
-  in layer a and `color:revert-layer` in layer b, native inherits the parent's
-  orange instead of rolling back to green. Preserve custom-property rollback
-  before and after substitution, important layer boundaries, inline priority,
-  dependency cycles, computed inheritance and painted values.
+- [ ] Finish layer rollback across remaining shorthand grammar, including complex
+  backgrounds, transition/animation origins and shadow host/slotted/pseudo styles.
+  In `css/css-cascade/`, `revert-layer-008.html` now computes 20px but needs the
+  transition's 15px; `010` and `011` retain 150px animation widths instead of
+  100px. The `004`, `013` and `014` targets remain transparent instead of green;
+  `015` still needs placeholder styling. In `006`, block display is corrected
+  but text paints beyond the 100px overflow clip (the green region is 111px tall).
+  Preserve ordinary/custom rollback,
+  shorthand/longhand selection, `all` exceptions, inline/important priority,
+  logical side mapping, invalid-substitution handling and native box/border pixels.
+- [ ] Use the XML parser for XHTML navigation and preserve CDATA stylesheet text.
+  `css/css-cascade/reference/ref-filled-green-100px-square.xht` currently renders
+  a transparent, zero-height div instead of the green 100px square. A blank
+  target matching that broken reference is not a passing reftest. Qualify
+  reference rendering before comparing full-page images; the seven corrected
+  ordinary rollback scenes match Chromium's green-region pixels and dimensions,
+  but this does not establish complete document pixel parity.
 - [ ] Finish CSS variable computed-value validation and serialization. Preserve
   the passing basic substitution, cycle, dependency-chain, layer rollback,
   computed-inheritance and invalid-value assertions. Finish custom-property
@@ -125,6 +136,16 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
+- [ ] Resolve ordinary-property rollback costs against `047746a8`. Nine paired
+  release CDP runs at a 400×300 viewport measured 1,000 rotating complex font
+  writes at 6.027 → 6.072 ms (+0.026 ms paired), 100 color-variable updates
+  with computed reads at 1.298 → 1.324 ms (+0.023 ms paired), and 100 styled
+  layout nodes at 0.933 → 0.941 ms (+0.004 ms paired). Fifty stylesheet
+  replacements with computed reads took 2.093 → 2.133 ms (+0.031 ms paired);
+  ten PNG screenshots of bordered nodes took 12.907 → 13.018 ms
+  (+0.154 ms paired), including reuse of parsed border colors. Preserve
+  shorthand/longhand rollback, important/inline ordering, logical sides,
+  border-color inheritance and the independent box/pixel fixtures.
 - [ ] Resolve the measured layer-rollback/nesting costs against `2ac1e2a9`.
   Nine paired release CDP runs measured 1,000 unique CSS font writes at
   5.314 → 5.426 ms (+0.129 ms paired), 1,000 rotating complex font writes at
@@ -194,6 +215,10 @@ prototype results do not establish support in the deployed browser.
 - [ ] Run the full upstream WPT suite with its required HTTP/HTTPS, worker,
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
   timeouts and pages producing no assertions remain coverage gaps.
+  `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
+  assertions because nested `cssRules` are missing. Variant `?include=0` of
+  `all-prop-revert-layer-noop.html` produces 15 failures because computed styles
+  are not iterable. Complete these harness prerequisites and run every variant.
 - [ ] Complete a 24-hour run through the Automations viewer on
   at least 1,000 distinct complex pages, with no failures or native process
   restarts. Keep failing native pages in the corpus.

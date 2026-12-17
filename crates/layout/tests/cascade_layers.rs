@@ -125,3 +125,36 @@ fn rolled_back_custom_properties_control_native_layout_and_paint() {
     assert_eq!(actual, expected);
     assert!(actual.pixels.contains(&[0, 128, 0, 255]));
 }
+
+#[test]
+fn ordinary_layer_rollback_preserves_box_geometry_and_side_colors() {
+    let document = |rules: &str| {
+        parse_html_document(
+            &format!("<!doctype html><style>body{{margin:0;background:white}} {rules}</style><div id='target'></div>"),
+            "https://layers.example/", None,
+        ).unwrap()
+    };
+    let candidate = document(
+        "@layer base {#target {width:40px;height:20px;padding:2px;background:green;border:3px solid blue}} @layer theme {#target {width:80px;padding:8px;background:red;border:6px solid red;width:revert-layer;background:revert-layer;padding-left:revert-layer;border-top:revert-layer}}",
+    );
+    let reference = document(
+        "#target {width:40px;height:20px;padding:8px;padding-left:2px;background:green;border-top-width:3px;border-top-color:blue;border-right-width:6px;border-right-color:red;border-bottom-width:6px;border-bottom-color:red;border-left-width:6px;border-left-color:red}",
+    );
+    let layout = LayoutTree::compute(&candidate, 100., 80.);
+    let id = DocumentQueries::query_selector(&candidate, candidate.root(), "#target")
+        .unwrap()
+        .unwrap();
+    let style = layout.style_of(id).unwrap();
+    assert_eq!(style.width, Some(40.));
+    assert_eq!(style.padding.left, 2.);
+    assert_eq!(style.border.top, 3.);
+    let actual = agent_browser_layout::render_page_to_framebuffer(&candidate, &layout);
+    let expected = agent_browser_layout::render_page_to_framebuffer(
+        &reference,
+        &LayoutTree::compute(&reference, 100., 80.),
+    );
+    assert_eq!(actual, expected);
+    for color in [[0, 128, 0, 255], [0, 0, 255, 255], [255, 0, 0, 255]] {
+        assert!(actual.pixels.contains(&color));
+    }
+}

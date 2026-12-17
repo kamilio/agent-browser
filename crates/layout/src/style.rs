@@ -279,6 +279,12 @@ impl ComputedStyle {
             _ => {}
         }
         if let Some(val) = self.properties.get(&key) {
+            if key.starts_with("border-")
+                && key.ends_with("-color")
+                && val.eq_ignore_ascii_case("currentcolor")
+            {
+                return self.color.clone();
+            }
             return val.clone();
         }
         match key.as_str() {
@@ -321,6 +327,10 @@ impl ComputedStyle {
                     values.join(" ")
                 }
             }
+            "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color" => self.color.clone(),
             "border-spacing" | "text-indent" => "0px".to_owned(),
             "font-weight" => "400".to_owned(),
             "font-kerning" | "font-optical-sizing" => "auto".to_owned(),
@@ -413,6 +423,7 @@ impl StylesheetOrder {
 
 #[derive(Default)]
 struct StylesheetIndex {
+    may_rollback: bool,
     rules: Vec<CssRule>,
     by_id: BTreeMap<String, Vec<usize>>,
     by_class: BTreeMap<String, Vec<usize>>,
@@ -493,6 +504,11 @@ fn extract_rightmost_key(selector: &str) -> (Option<String>, Option<String>, Opt
 impl StylesheetIndex {
     fn build(rules: Vec<CssRule>) -> Self {
         let mut index = Self {
+            may_rollback: rules.iter().any(|r| {
+                r.declarations
+                    .iter()
+                    .any(|(p, v, _)| !p.starts_with("--") && crate::cascade::may_rollback(v))
+            }),
             rules,
             ..Self::default()
         };
@@ -1502,20 +1518,49 @@ fn compute_single_element_style(
             }
         }
 
-        // Pass 2: cascade ordinary properties using the finalized custom-property map.
-        for (_, _, (prop, val, important), _) in matched {
-            if prop.starts_with("--") {
-                continue;
+        let rolled_back =
+            if index.may_rollback || inline_css.is_some_and(crate::cascade::may_rollback) {
+                crate::cascade::select(
+                    matched
+                        .iter()
+                        .map(|(_, _, (p, v, i), layer)| {
+                            (p.as_str(), v.as_str(), *i, layer.as_slice(), false, None)
+                        })
+                        .chain(inline_decls().map(|(p, v, i, pending)| {
+                            (p, v, i, &[usize::MAX, usize::MAX][..], true, pending)
+                        })),
+                    &style,
+                )
+            } else {
+                None
+            };
+        if let Some(declarations) = &rolled_back {
+            for d in declarations.iter().filter(|d| !d.inline) {
+                apply_declaration_with_viewport(
+                    &mut style,
+                    parent_style,
+                    &d.name,
+                    &d.value,
+                    viewport_w,
+                    viewport_h,
+                );
             }
-            apply_cascaded_declaration(
-                &mut style,
-                parent_style,
-                prop,
-                val,
-                *important,
-                &mut important_props,
-                (viewport_w, viewport_h),
-            );
+        } else {
+            // Pass 2: cascade ordinary properties using the finalized custom-property map.
+            for (_, _, (prop, val, important), _) in &matched {
+                if prop.starts_with("--") {
+                    continue;
+                }
+                apply_cascaded_declaration(
+                    &mut style,
+                    parent_style,
+                    prop,
+                    val,
+                    *important,
+                    &mut important_props,
+                    (viewport_w, viewport_h),
+                );
+            }
         }
 
         if node.get_attribute("hidden").is_some()
@@ -1532,51 +1577,64 @@ fn compute_single_element_style(
 
         // Inline style attribute (only overrides !important stylesheet rules if inline is also !important)
         if let Some(inline_css) = inline_css {
-            let mut pending_parts = BTreeMap::new();
-            for (prop, val, important, pending) in inline_decls() {
-                if prop.starts_with("--") {
-                    continue;
+            if let Some(declarations) = &rolled_back {
+                for d in declarations.iter().filter(|d| d.inline) {
+                    apply_declaration_with_viewport(
+                        &mut style,
+                        parent_style,
+                        &d.name,
+                        &d.value,
+                        viewport_w,
+                        viewport_h,
+                    );
                 }
-                let value = if let Some(shorthand) = pending {
-                    let values = pending_parts.entry((shorthand, val)).or_insert_with(|| {
-                        let resolved =
-                            resolve_css_variables_with_custom(val, style.properties.custom());
-                        if shorthand == "font" {
-                            crate::font_components(&resolved).and_then(|values| {
-                                if !values.is_empty() {
-                                    Some(values)
-                                } else if crate::system_font(&resolved).is_some() {
-                                    crate::font_components("16px Arial")
-                                } else {
-                                    None
-                                }
-                            })
+            } else {
+                let mut pending_parts = BTreeMap::new();
+                for (prop, val, important, pending) in inline_decls() {
+                    if prop.starts_with("--") {
+                        continue;
+                    }
+                    let value = if let Some(shorthand) = pending {
+                        let values = pending_parts.entry((shorthand, val)).or_insert_with(|| {
+                            let resolved =
+                                resolve_css_variables_with_custom(val, style.properties.custom());
+                            if shorthand == "font" {
+                                crate::font_components(&resolved).and_then(|values| {
+                                    if !values.is_empty() {
+                                        Some(values)
+                                    } else if crate::system_font(&resolved).is_some() {
+                                        crate::font_components("16px Arial")
+                                    } else {
+                                        None
+                                    }
+                                })
+                            } else {
+                                crate::font_variant_components(&resolved)
+                                    .map(|v| v.into_iter().map(Into::into).collect())
+                            }
+                        });
+                        let keys = if shorthand == "font" {
+                            crate::FONT_LONGHANDS.as_slice()
                         } else {
-                            crate::font_variant_components(&resolved)
-                                .map(|v| v.into_iter().map(Into::into).collect())
-                        }
-                    });
-                    let keys = if shorthand == "font" {
-                        crate::FONT_LONGHANDS.as_slice()
+                            crate::FONT_VARIANT_LONGHANDS.as_slice()
+                        };
+                        keys.iter()
+                            .position(|k| *k == prop)
+                            .and_then(|i| values.as_ref()?.get(i))
+                            .map_or("unset", |v| v.as_ref())
                     } else {
-                        crate::FONT_VARIANT_LONGHANDS.as_slice()
+                        val
                     };
-                    keys.iter()
-                        .position(|k| *k == prop)
-                        .and_then(|i| values.as_ref()?.get(i))
-                        .map_or("unset", |v| v.as_ref())
-                } else {
-                    val
-                };
-                apply_cascaded_declaration(
-                    &mut style,
-                    parent_style,
-                    prop,
-                    value,
-                    important,
-                    &mut important_props,
-                    (viewport_w, viewport_h),
-                );
+                    apply_cascaded_declaration(
+                        &mut style,
+                        parent_style,
+                        prop,
+                        value,
+                        important,
+                        &mut important_props,
+                        (viewport_w, viewport_h),
+                    );
+                }
             }
             let ic_lower = inline_css.to_ascii_lowercase();
             let cls_lower = node
@@ -1601,6 +1659,25 @@ fn compute_single_element_style(
                 && !ic_lower.contains("pointer-events: none")
             {
                 style.opacity = 1.0;
+            }
+        }
+        if rolled_back.is_some() {
+            for (side, width) in [
+                ("top", &mut style.border.top),
+                ("right", &mut style.border.right),
+                ("bottom", &mut style.border.bottom),
+                ("left", &mut style.border.left),
+            ] {
+                if style
+                    .properties
+                    .get(&format!("border-{side}-style"))
+                    .is_some_and(|v| matches!(v.as_str(), "none" | "hidden"))
+                {
+                    *width = 0.;
+                    style
+                        .properties
+                        .insert(format!("border-{side}-width"), "0px".into());
+                }
             }
         }
         if style.opacity == 0.0 {
@@ -2050,6 +2127,51 @@ fn apply_declaration_with_viewport(
             _ => return,
         };
         style.properties.insert(prop.to_owned(), direction);
+        return;
+    }
+    let spacing_reset;
+    let val = if matches!(
+        prop,
+        "margin-top"
+            | "margin-right"
+            | "margin-bottom"
+            | "margin-left"
+            | "padding-top"
+            | "padding-right"
+            | "padding-bottom"
+            | "padding-left"
+    ) {
+        if matches!(val, "initial" | "unset") {
+            "0px"
+        } else if val == "inherit" {
+            spacing_reset = parent_style
+                .map(|p| p.get_property_value(prop))
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| "0px".into());
+            &spacing_reset
+        } else {
+            val
+        }
+    } else {
+        val
+    };
+    if matches!(
+        prop,
+        "border-top-color" | "border-right-color" | "border-bottom-color" | "border-left-color"
+    ) {
+        let color = if matches!(val, "currentcolor" | "initial" | "unset") {
+            "currentcolor".to_owned()
+        } else if val == "inherit" {
+            parent_style
+                .and_then(|p| p.properties.get(prop))
+                .cloned()
+                .unwrap_or_else(|| "currentcolor".to_owned())
+        } else if let Some(color) = agent_browser_dom::computed_css_color(val) {
+            color
+        } else {
+            return;
+        };
+        style.properties.insert(prop.to_owned(), color);
         return;
     }
     style.properties.insert(prop.to_owned(), val.to_owned());

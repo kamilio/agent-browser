@@ -573,56 +573,66 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                     }
                 }
             }
-            let border_color_str = style
-                .properties
-                .get("border-color")
-                .map(|c| crate::style::normalize_css_color(c))
-                .unwrap_or_else(|| style.color.clone());
-            let border_rgba = parse_rgba(&border_color_str);
-            if border_rgba[3] > 0 {
-                if style.border.top > 0.0 {
-                    fb.fill_rect(
-                        Rect {
-                            x: rect.x,
-                            y: rect.y,
-                            width: rect.width,
-                            height: style.border.top,
-                        },
-                        border_rgba,
-                    );
+            let mut last_border_color = None;
+            let mut border_rgba = [0; 4];
+            for (property, border_rect) in [
+                (
+                    "border-top-color",
+                    Rect {
+                        x: rect.x,
+                        y: rect.y,
+                        width: rect.width,
+                        height: style.border.top,
+                    },
+                ),
+                (
+                    "border-bottom-color",
+                    Rect {
+                        x: rect.x,
+                        y: (rect.bottom() - style.border.bottom).max(rect.y),
+                        width: rect.width,
+                        height: style.border.bottom,
+                    },
+                ),
+                (
+                    "border-left-color",
+                    Rect {
+                        x: rect.x,
+                        y: rect.y,
+                        width: style.border.left,
+                        height: rect.height,
+                    },
+                ),
+                (
+                    "border-right-color",
+                    Rect {
+                        x: (rect.right() - style.border.right).max(rect.x),
+                        y: rect.y,
+                        width: style.border.right,
+                        height: rect.height,
+                    },
+                ),
+            ] {
+                if border_rect.width <= 0. || border_rect.height <= 0. {
+                    continue;
                 }
-                if style.border.bottom > 0.0 {
-                    fb.fill_rect(
-                        Rect {
-                            x: rect.x,
-                            y: (rect.bottom() - style.border.bottom).max(rect.y),
-                            width: rect.width,
-                            height: style.border.bottom,
-                        },
-                        border_rgba,
-                    );
+                let color = style
+                    .properties
+                    .get(property)
+                    .or_else(|| style.properties.get("border-color"))
+                    .map(String::as_str)
+                    .unwrap_or(&style.color);
+                if last_border_color != Some(color) {
+                    let resolved = crate::style::normalize_css_color(color);
+                    border_rgba = parse_rgba(if resolved.eq_ignore_ascii_case("currentcolor") {
+                        &style.color
+                    } else {
+                        &resolved
+                    });
+                    last_border_color = Some(color);
                 }
-                if style.border.left > 0.0 {
-                    fb.fill_rect(
-                        Rect {
-                            x: rect.x,
-                            y: rect.y,
-                            width: style.border.left,
-                            height: rect.height,
-                        },
-                        border_rgba,
-                    );
-                }
-                if style.border.right > 0.0 {
-                    fb.fill_rect(
-                        Rect {
-                            x: (rect.right() - style.border.right).max(rect.x),
-                            y: rect.y,
-                            width: style.border.right,
-                            height: rect.height,
-                        },
-                        border_rgba,
-                    );
+                if border_rgba[3] > 0 {
+                    fb.fill_rect(border_rect, border_rgba);
                 }
             }
             if node.tag_name == "svg" {
