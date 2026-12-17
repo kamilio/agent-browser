@@ -125,6 +125,8 @@ impl StyleProperties {
         for name in [
             "text-align",
             "text-transform",
+            "text-indent",
+            "border-spacing",
             "direction",
             "font-family",
             "font-weight",

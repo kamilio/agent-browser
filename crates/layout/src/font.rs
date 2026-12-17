@@ -305,7 +305,7 @@ pub fn font_longhand(name: &str, source: &str) -> Option<String> {
             {
                 return None;
             }
-            resolve_font_quantity(&value, |_| Some(16.), true)?;
+            resolve_css_quantity(&value, |_| Some(16.), true, false)?;
             Some(value)
         }
         "font-family" => Some(parse_css_font_shorthand(&format!("10px {source}"))?.font_family),
@@ -377,7 +377,7 @@ pub fn serialize_font(values: &[impl AsRef<str>]) -> Option<String> {
 }
 
 #[derive(Debug)]
-enum Token {
+pub(crate) enum Token {
     Word(String, bool),
     String(String),
     Slash,
@@ -417,7 +417,7 @@ pub(crate) fn escape(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Op
     )
 }
 
-fn tokens(source: &str) -> Option<Vec<Token>> {
+pub(crate) fn tokens(source: &str) -> Option<Vec<Token>> {
     let mut chars = source.chars().peekable();
     let mut out = Vec::new();
     while let Some(c) = chars.next() {
@@ -757,7 +757,7 @@ fn parse_font_tokens(parts: Vec<Token>) -> Option<CssFontShorthand> {
             {
                 return None;
             }
-            resolve_font_quantity(&line_height, |_| Some(16.), true)?;
+            resolve_css_quantity(&line_height, |_| Some(16.), true, false)?;
         }
         index += 1;
     }
@@ -842,13 +842,14 @@ fn unit(unit: &str) -> bool {
 /// Resolve a font size using the caller's CSS unit and keyword scales.
 /// Arithmetic tracks dimensions so a squared length cannot become a font size.
 pub fn resolve_font_size(source: &str, scale: impl FnMut(&str) -> Option<f64>) -> Option<f64> {
-    resolve_font_quantity(source, scale, false)
+    resolve_css_quantity(source, scale, false, false)
 }
 
-fn resolve_font_quantity(
+pub(crate) fn resolve_css_quantity(
     source: &str,
     mut scale: impl FnMut(&str) -> Option<f64>,
     number_allowed: bool,
+    signed: bool,
 ) -> Option<f64> {
     if matches!(
         source,
@@ -1120,6 +1121,9 @@ fn resolve_font_quantity(
         || dimension != 1 && !(dimension == 0 && (number_allowed || value == 0. && !math))
     {
         return None;
+    }
+    if signed {
+        return Some(value);
     }
     if !math && value < 0. {
         return None;

@@ -31,16 +31,18 @@ prototype results do not establish support in the deployed browser.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
-- [ ] Finish CSS variable computed-value validation and serialization. Five
-  assertions remain in `css/css-variables/variable-substitution-basic.html`:
-  invalid token combinations in border-spacing/text-indent, serialization of
-  adjacent substituted lengths, and inherited color after invalid substitution.
-  The `revert-layer` assertion in
-  `variable-css-wide-keywords-after-substitution.html` still fails. Preserve
-  the passing cycle, dependency-chain, computed-inheritance and invalid-value
-  assertions while closing these six failures. Finish custom-property trailing
-  comment removal, escaped CSS-wide keyword serialization and rejection of
-  malformed `url()` values; these still differ from Chromium readback.
+- [ ] Finish CSS variable computed-value validation and serialization. The
+  `revert-layer` assertion in
+  `css/css-variables/variable-css-wide-keywords-after-substitution.html` still
+  fails. Preserve the passing basic substitution, cycle, dependency-chain,
+  computed-inheritance and invalid-value assertions. Finish custom-property
+  trailing comment removal, escaped CSS-wide keyword serialization and
+  rejection of malformed `url()` values. Resolve root-relative spacing and
+  mixed percentage/length math: with a 40px root font, `border-spacing:2rem`
+  computes to 32px instead of 80px; `text-indent:calc(10% + 2em)` retains `em`
+  instead of computing it to pixels. Verify these properties in layout and
+  paint independently: a 30px text indent still positions its inline child at
+  0px, and a table with 10px border spacing still has a 0px cell gap.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, upstream font grammar/unit coverage, synthetic small caps, stretch,
   oblique angles, script segmentation, fallback coverage and font-provided
@@ -99,6 +101,9 @@ prototype results do not establish support in the deployed browser.
   advanced text options, shadows, filters, smoothing, float/wide-gamut storage,
   dashed-stroke hit testing and SVG-path parsing gaps. Complete context WebIDL
   descriptors, including `Symbol.toStringTag` and `save`/`restore` enumerability.
+  Reconcile canvas `currentColor` with the reference: after a missing color
+  variable inherits orange, Chromium reports the computed orange color but
+  assigns black to `fillStyle='currentColor'`; native assigns orange.
   Run worker and reference-image coverage as well as Window assertions.
 - [ ] Finish Web Audio automation-rate selection, graph/parameter changes during
   offline suspension, feedback cycles and decoding beyond PCM16 WAV. Verify
@@ -112,6 +117,16 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
+- [ ] Resolve the measured computed-value costs against `dc9c81e7`. Nine paired
+  release CDP runs measured 1,000 unique font writes at 5.045 → 5.101 ms
+  (+0.055 ms paired), 1,000 rotating complex fonts at 6.042 → 6.105 ms
+  (+0.130 ms paired), and 10,000 changing-text measurements at
+  64.050 → 64.541 ms (+0.366 ms paired). One hundred color-variable updates
+  with computed reads took 1.335 → 1.357 ms (+0.017 ms paired); layout of
+  100 nodes with explicit border spacing and text indentation took
+  2.214 → 2.324 ms (+0.101 ms paired). Preserve invalid-substitution
+  inheritance, token separation, final-font-size unit resolution, color
+  serialization and painted pixels while closing these costs.
 - [ ] Resolve the shallow scoped-clone slowdown on `wpt/deferred-frame-realms`.
   Check the column-reverse lanes reference mismatch against the final candidate.
 - [ ] Remove the remaining private frame-state creation overhead before

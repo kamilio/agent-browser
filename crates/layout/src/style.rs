@@ -321,6 +321,7 @@ impl ComputedStyle {
                     values.join(" ")
                 }
             }
+            "border-spacing" | "text-indent" => "0px".to_owned(),
             "font-weight" => "400".to_owned(),
             "font-kerning" | "font-optical-sizing" => "auto".to_owned(),
             "font-size-adjust" => "none".to_owned(),
@@ -1599,6 +1600,14 @@ fn compute_single_element_style(
                 .properties
                 .insert("display".to_owned(), "none".to_owned());
         }
+        for prop in ["border-spacing", "text-indent"] {
+            if let Some(raw) = style.properties.get(prop)
+                && let Some(value) =
+                    computed_spacing(prop, raw, style.font_size, viewport_w, viewport_h)
+            {
+                style.properties.insert(prop.to_owned(), value);
+            }
+        }
         (style, false)
     }
 }
@@ -1893,6 +1902,44 @@ fn apply_declaration_with_viewport(
     }
     let resolved = resolve_css_variables_with_custom(raw_val, style.properties.custom());
     let val = resolved.trim();
+    if prop == "color" {
+        let color = if ["inherit", "unset", "revert", "revert-layer", "currentcolor"]
+            .iter()
+            .any(|k| val.eq_ignore_ascii_case(k))
+        {
+            parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone())
+        } else if val.eq_ignore_ascii_case("initial") {
+            "rgb(0, 0, 0)".to_owned()
+        } else if let Some(color) = agent_browser_dom::computed_css_color(val) {
+            color
+        } else if raw_val.trim() != val {
+            parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone())
+        } else {
+            return;
+        };
+        style.properties.insert(prop.to_owned(), color.clone());
+        style.color = color;
+        return;
+    }
+    if matches!(prop, "border-spacing" | "text-indent") {
+        let value = if ["inherit", "unset", "revert", "revert-layer"]
+            .iter()
+            .any(|k| val.eq_ignore_ascii_case(k))
+        {
+            parent_style.map_or_else(|| "0px".to_owned(), |p| p.get_property_value(prop))
+        } else if val.eq_ignore_ascii_case("initial") {
+            "0px".to_owned()
+        } else if computed_spacing(prop, val, style.font_size, viewport_w, viewport_h).is_some() {
+            // Resolve relative units only after the element's font-size is final.
+            val.to_owned()
+        } else if raw_val.trim() != val {
+            parent_style.map_or_else(|| "0px".to_owned(), |p| p.get_property_value(prop))
+        } else {
+            return;
+        };
+        style.properties.insert(prop.to_owned(), value);
+        return;
+    }
     if prop == "direction" {
         let direction = match val.to_ascii_lowercase().as_str() {
             "ltr" | "initial" => "ltr".to_owned(),
@@ -2099,17 +2146,6 @@ fn apply_declaration_with_viewport(
         }
         "grid-template-columns" => {
             style.grid_columns = parse_grid_columns_count(val);
-        }
-        "color" => {
-            if val.eq_ignore_ascii_case("inherit") || val.eq_ignore_ascii_case("currentcolor") {
-                style.color =
-                    parent_style.map_or_else(|| "rgb(0, 0, 0)".to_owned(), |p| p.color.clone());
-            } else {
-                style.color = normalize_css_color(val);
-            }
-            style
-                .properties
-                .insert("color".to_owned(), style.color.clone());
         }
         "background" | "background-color" => {
             style.background_color = normalize_css_color(val);
@@ -2370,6 +2406,92 @@ fn parse_box_shorthand(val: &str, font_size: f32) -> Option<EdgeSizes> {
     }
 }
 
+fn computed_spacing(
+    prop: &str,
+    source: &str,
+    font_size: f32,
+    viewport_w: f32,
+    viewport_h: f32,
+) -> Option<String> {
+    let parts = crate::font::tokens(source)?;
+    let max = if prop == "border-spacing" { 2 } else { 3 };
+    if parts.is_empty() || parts.len() > max {
+        return None;
+    }
+    let mut values = Vec::new();
+    let mut hanging = false;
+    let mut each_line = false;
+    for part in parts {
+        let crate::font::Token::Word(word, _) = part else {
+            return None;
+        };
+        let word = word.to_ascii_lowercase();
+        if prop == "text-indent" && word == "hanging" {
+            if hanging {
+                return None;
+            }
+            hanging = true;
+            continue;
+        }
+        if prop == "text-indent" && word == "each-line" {
+            if each_line {
+                return None;
+            }
+            each_line = true;
+            continue;
+        }
+        if prop == "text-indent" && !values.is_empty() {
+            return None;
+        }
+        let length = crate::font::resolve_css_quantity(
+            &word,
+            |unit| match unit {
+                "px" => Some(1.),
+                "em" => Some(f64::from(font_size)),
+                "rem" => Some(16.),
+                "ex" | "ch" => Some(f64::from(font_size) / 2.),
+                "pt" => Some(96. / 72.),
+                "pc" => Some(16.),
+                "in" => Some(96.),
+                "cm" => Some(96. / 2.54),
+                "mm" => Some(96. / 25.4),
+                "q" => Some(96. / 101.6),
+                "vw" | "svw" | "lvw" | "dvw" => Some(f64::from(viewport_w) / 100.),
+                "vh" | "svh" | "lvh" | "dvh" => Some(f64::from(viewport_h) / 100.),
+                "vmin" => Some(f64::from(viewport_w.min(viewport_h)) / 100.),
+                "vmax" => Some(f64::from(viewport_w.max(viewport_h)) / 100.),
+                "%" if prop == "text-indent" => Some(1.),
+                _ => None,
+            },
+            false,
+            prop == "text-indent",
+        )?;
+        values.push(if word.contains('%') {
+            if word.contains('(') {
+                word
+            } else {
+                format!("{length}%")
+            }
+        } else {
+            format!("{length}px")
+        });
+    }
+    if values.is_empty() {
+        return None;
+    }
+    if prop == "border-spacing" && values.len() == 2 && values[0] == values[1] {
+        values.pop();
+    }
+    let mut value = values.join(" ");
+    if hanging {
+        value.push_str(" hanging");
+    }
+    if each_line {
+        value.push_str(" each-line");
+    }
+    Some(value)
+}
+
 pub fn parse_px(raw: &str, font_size: f32) -> Option<f32> {
     parse_px_with_viewport(raw, font_size, 1280.0, 720.0)
 }
@@ -2487,7 +2609,9 @@ pub fn parse_grid_columns_count(raw: &str) -> usize {
 
 pub fn normalize_css_color(raw: &str) -> String {
     let s = raw.trim().to_ascii_lowercase();
-    if let Some(hex) = s.strip_prefix('#') {
+    if let Some(hex) = s.strip_prefix('#')
+        && hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
         match hex.len() {
             3 => {
                 let r = u8::from_str_radix(&hex[0..1], 16).unwrap_or(0) * 17;
@@ -2511,7 +2635,7 @@ pub fn normalize_css_color(raw: &str) -> String {
         "green" => "rgb(0, 128, 0)".to_owned(),
         "blue" => "rgb(0, 0, 255)".to_owned(),
         "transparent" => "rgba(0, 0, 0, 0)".to_owned(),
-        _ => raw.trim().to_owned(),
+        _ => agent_browser_dom::computed_css_color(raw).unwrap_or_else(|| raw.trim().to_owned()),
     }
 }
 
