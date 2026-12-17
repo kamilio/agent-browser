@@ -1997,7 +1997,8 @@ fn exposes_computed_styles_bounding_rects_hit_testing_and_snapshot_to_page_runti
             throw Error('Unexpected backgroundColor: ' + cs.backgroundColor);
         }
         const rect = btn.getBoundingClientRect();
-        if (rect.width !== 110 || rect.height !== 36 || rect.x !== 218) {
+        // Input width is 200px of content plus 16px horizontal padding.
+        if (rect.width !== 110 || rect.height !== 36 || rect.x !== 234) {
             throw Error('Unexpected rect: ' + JSON.stringify(rect));
         }
         const hit = document.elementFromPoint(rect.x + 10, rect.y + 10);

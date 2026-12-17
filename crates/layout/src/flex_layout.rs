@@ -125,7 +125,7 @@ pub(crate) fn measure_intrinsic_widths(
                 }
                 let media_width = intrinsic_element_media_size(tree, node).0;
                 let control_width = direct_or_control_text_len(tree, id) as f32 * 8.0;
-                size.min = size.min.max(media_width).max(s.min_width);
+                size.min = size.min.max(media_width);
                 size.max = size.max.max(media_width).max(control_width).max(size.min);
                 if nowrap {
                     size.min = size.max;
@@ -133,17 +133,20 @@ pub(crate) fn measure_intrinsic_widths(
                 let edges = s.padding.horizontal() + s.border.horizontal();
                 size.min += edges;
                 size.max += edges;
-                // The existing box model stores definite widths as border-box widths.
-                // Percentage widths have an indefinite containing block here.
+                // Intrinsic contributions are border-box sizes. Percentage widths
+                // still have an indefinite containing block here.
+                let dimension_edges = if s.border_box { 0.0 } else { edges };
                 if let Some(width) = s.width {
+                    let width = (width + dimension_edges).max(edges);
                     size.min = size.min.min(width);
                     size.max = width;
                 }
                 if let Some(max) = s.max_width {
+                    let max = (max + dimension_edges).max(edges);
                     size.min = size.min.min(max);
                     size.max = size.max.min(max);
                 }
-                size.min = size.min.max(s.min_width);
+                size.min = size.min.max(s.min_width + dimension_edges).max(edges);
                 size.max = size.max.max(size.min);
             }
         }
@@ -230,16 +233,19 @@ pub(crate) fn resolve_rows(
                 };
             };
             let edges = cs.padding.horizontal() + cs.border.horizontal();
+            let dimension_edges = if cs.border_box { 0.0 } else { edges };
             let specified = cs
                 .width
-                .or_else(|| cs.width_pct.map(|pct| width * pct / 100.0));
+                .or_else(|| cs.width_pct.map(|pct| width * pct / 100.0))
+                .map(|width| width + dimension_edges);
             let basis = cs
                 .properties
                 .get("flex-basis")
                 .and_then(|value| value.strip_suffix('%'))
                 .and_then(|pct| pct.parse::<f32>().ok())
                 .map(|pct| width * pct / 100.0)
-                .or(cs.flex_basis);
+                .or(cs.flex_basis)
+                .map(|basis| basis + dimension_edges);
             let automatic_min = specified.map_or(size.min, |w| size.min.min(w));
             let scrollable = cs
                 .properties
@@ -247,15 +253,17 @@ pub(crate) fn resolve_rows(
                 .or_else(|| cs.properties.get("overflow"))
                 .is_some_and(|v| matches!(v.as_str(), "hidden" | "auto" | "scroll"));
             let min = if cs.properties.get("min-width").is_some_and(|v| v != "auto") || scrollable {
-                cs.min_width
+                cs.min_width + dimension_edges
             } else {
-                automatic_min.max(cs.min_width)
+                automatic_min.max(cs.min_width + dimension_edges)
             };
             FlexLineItemInput {
                 // Flex bases are content sizes; padding/borders never shrink away.
                 base_size: (basis.or(specified).unwrap_or(size.max) - edges).max(0.0) as f64,
                 min_size: (min - edges).max(0.0) as f64,
-                max_size: cs.max_width.map(|max| (max - edges).max(0.0) as f64),
+                max_size: cs
+                    .max_width
+                    .map(|max| (max + dimension_edges - edges).max(0.0) as f64),
                 grow: cs.flex_grow as f64,
                 shrink: cs
                     .properties

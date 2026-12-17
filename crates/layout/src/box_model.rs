@@ -470,11 +470,7 @@ fn layout_table(
             }
             let size = intrinsic.get(&id).copied().unwrap_or_default();
             let cs = &styles[&id];
-            let edges = if cs
-                .properties
-                .get("box-sizing")
-                .is_some_and(|value| value.eq_ignore_ascii_case("border-box"))
-            {
+            let edges = if cs.border_box {
                 0.
             } else {
                 cs.padding.horizontal() + cs.border.horizontal()
@@ -500,11 +496,7 @@ fn layout_table(
         .iter()
         .map(|id| {
             let cs = &styles[id];
-            let edges = if cs
-                .properties
-                .get("box-sizing")
-                .is_some_and(|value| value.eq_ignore_ascii_case("border-box"))
-            {
+            let edges = if cs.border_box {
                 0.
             } else {
                 cs.padding.horizontal() + cs.border.horizontal()
@@ -902,17 +894,10 @@ fn layout_node(
                     &default_style
                 }
             };
-            let has_zero_scale = style.properties.get("transform").is_some_and(|raw| {
-                let lower = raw.to_ascii_lowercase().replace(' ', "");
-                lower.contains("scale(0)")
-                    || lower.contains("scalex(0)")
-                    || lower.contains("scaley(0)")
-                    || lower.contains("scale(0,")
-                    || lower.contains("scale(1,0)")
-                    || lower.contains("scale3d(0,")
-                    || lower.contains("scale3d(1,0,")
-            });
-            if style.display == Display::None || style.opacity <= 0.0 || has_zero_scale {
+            if style.display == Display::None
+                || style.opacity <= 0.0
+                || style.has_zero_scale_transform()
+            {
                 let r = Rect::default();
                 boxes.insert(node_id, r);
                 return r;
@@ -945,30 +930,22 @@ fn layout_node(
                         .and_then(|s| s.trim().parse::<f32>().ok())
                 }
             });
-            let content_box_dimensions = match style.display {
-                Display::TableCaption => !style
-                    .properties
-                    .get("box-sizing")
-                    .is_some_and(|value| value.eq_ignore_ascii_case("border-box")),
-                Display::Table => style
-                    .properties
-                    .get("box-sizing")
-                    .is_some_and(|value| value.eq_ignore_ascii_case("content-box")),
-                _ => false,
-            };
+            let content_box_dimensions = !style.border_box;
             let dimension_edges = if content_box_dimensions {
                 style.padding.horizontal() + style.border.horizontal()
             } else {
                 0.
             };
-            let min_width = style.min_width + dimension_edges;
+            let min_width = (style.min_width + dimension_edges)
+                .max(style.padding.horizontal() + style.border.horizontal());
             let max_width = style.max_width.map(|width| width + dimension_edges);
             let vertical_edges = if content_box_dimensions {
                 style.padding.vertical() + style.border.vertical()
             } else {
                 0.
             };
-            let min_height = style.min_height + vertical_edges;
+            let min_height = (style.min_height + vertical_edges)
+                .max(style.padding.vertical() + style.border.vertical());
             let max_height = style.max_height.map(|height| height + vertical_edges);
             let explicit_w = resolved_width
                 .or(style.width.map(|width| width + dimension_edges))
@@ -1214,7 +1191,7 @@ fn layout_node(
                 let edges = style.padding.vertical() + style.border.vertical();
                 let cross_size = style
                     .height
-                    .map(|h| h - edges)
+                    .map(|h| h + vertical_edges - edges)
                     .unwrap_or(natural_height)
                     .max(min_height - edges)
                     .max(0.0);
@@ -1438,7 +1415,8 @@ fn layout_node(
                     && style.width_pct.is_none()
                 {
                     let avail_h =
-                        (eh - style.padding.vertical() - style.border.vertical()).max(0.0);
+                        (eh + vertical_edges - style.padding.vertical() - style.border.vertical())
+                            .max(0.0);
                     intrinsic_media_w *= avail_h / intrinsic_media_h;
                 }
             }

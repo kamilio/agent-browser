@@ -184,6 +184,7 @@ pub struct ComputedStyle {
     pub flex_direction: FlexDirection,
     pub flex_grow: f32,
     pub flex_basis: Option<f32>,
+    pub border_box: bool,
     pub width_pct: Option<f32>,
     pub height_pct: Option<f32>,
     pub grid_columns: usize,
@@ -218,6 +219,7 @@ impl Default for ComputedStyle {
             flex_direction: FlexDirection::Row,
             flex_grow: 0.0,
             flex_basis: None,
+            border_box: false,
             width_pct: None,
             height_pct: None,
             grid_columns: 1,
@@ -246,6 +248,19 @@ impl Default for ComputedStyle {
 }
 
 impl ComputedStyle {
+    pub fn has_zero_scale_transform(&self) -> bool {
+        self.properties.get("transform").is_some_and(|raw| {
+            let lower = raw.to_ascii_lowercase().replace(' ', "");
+            lower.contains("scale(0)")
+                || lower.contains("scalex(0)")
+                || lower.contains("scaley(0)")
+                || lower.contains("scale(0,")
+                || lower.contains("scale(1,0)")
+                || lower.contains("scale3d(0,")
+                || lower.contains("scale3d(1,0,")
+        })
+    }
+
     pub fn is_visible(&self) -> bool {
         self.display != Display::None
             && self.visibility == Visibility::Visible
@@ -421,6 +436,12 @@ impl ComputedStyle {
                 .cloned()
                 .unwrap_or_else(|| "visible".to_owned()),
             "overflow" => "visible".to_owned(),
+            "box-sizing" => if self.border_box {
+                "border-box"
+            } else {
+                "content-box"
+            }
+            .to_owned(),
             "direction" => "ltr".to_owned(),
             "outline-width" | "outline-offset" | "border-width" => "0px".to_owned(),
             "border-top-style"
@@ -1327,6 +1348,15 @@ fn compute_single_element_style(
         }
 
         let mut style = default_style_for_tag(&tag, parent_style);
+        if tag == "input"
+            && node.get_attribute("type").is_some_and(|kind| {
+                ["button", "submit", "reset", "checkbox", "radio", "search", "color"]
+                    .iter()
+                    .any(|value| kind.eq_ignore_ascii_case(value))
+            })
+        {
+            style.border_box = true;
+        }
         if let Some(dir) = tree.html_direction(node, false) {
             style
                 .properties
@@ -2069,6 +2099,10 @@ pub(crate) fn default_style_for_tag(
         _ => Display::Block,
     };
 
+    if matches!(tag, "table" | "button" | "select") {
+        style.border_box = true;
+    }
+
     match tag {
         "caption" => {
             style
@@ -2422,6 +2456,21 @@ fn apply_declaration_with_viewport(
         } else {
             return;
         };
+        style.properties.insert(prop.to_owned(), value);
+        return;
+    }
+    if prop == "box-sizing" {
+        let value = match val.to_ascii_lowercase().as_str() {
+            "border-box" => "border-box".to_owned(),
+            "content-box" | "initial" | "unset" => "content-box".to_owned(),
+            "inherit" => parent_style.map_or_else(
+                || "content-box".to_owned(),
+                |parent| parent.get_property_value(prop),
+            ),
+            _ if raw_val.trim() != val => "content-box".to_owned(),
+            _ => return,
+        };
+        style.border_box = value == "border-box";
         style.properties.insert(prop.to_owned(), value);
         return;
     }

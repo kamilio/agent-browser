@@ -64810,8 +64810,9 @@ fn automations_zoom_meeting_page_full_lifecycle_and_performance() {
             Some(r#"{"expression":"JSON.stringify(globalThis.__notetaker.point('name'))","returnByValue":true}"#),
         )
         .expect("point(name)");
+    // The 240x36 content box also includes the native input's 8px/4px padding.
     assert!(
-        name_pt_resp.contains("120") && name_pt_resp.contains("18"),
+        name_pt_resp.contains(r#"\"x\":128,\"y\":22"#),
         "point(name) must return valid coordinates: {name_pt_resp}"
     );
 

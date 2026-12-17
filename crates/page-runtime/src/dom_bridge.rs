@@ -527,74 +527,72 @@ impl DomState {
     }
 
     pub fn computed_property(&mut self, id: NodeId, prop: &str) -> String {
-        let resolved_size = matches!(prop, "width" | "height");
-        let property = |style: &agent_browser_layout::ComputedStyle| {
-            if resolved_size
-                && matches!(
-                    style.display,
-                    agent_browser_layout::Display::Table
-                        | agent_browser_layout::Display::TableCaption
-                )
+        if matches!(prop, "width" | "height") {
+            // Used sizes need layout. Do not compute an individual style first:
+            // layout already resolves it, including flex sizing and constraints.
+            let layout = self.layout();
+            let Some(style) = layout.style_of(id) else {
+                return String::new();
+            };
+            if matches!(
+                style.display,
+                agent_browser_layout::Display::None | agent_browser_layout::Display::Inline
+            ) || style.opacity <= 0.0
+                || style.has_zero_scale_transform()
             {
-                None
-            } else {
-                Some(style.get_property_value(prop))
+                // These cases have no usable layout box in the current renderer.
+                // Preserve their computed declaration instead of exposing zero.
+                return style.get_property_value(prop);
             }
-        };
+            let Some(rect) = layout.boxes.get(&id) else {
+                return style.get_property_value(prop);
+            };
+            let (size, edges) = if prop == "width" {
+                (
+                    rect.width,
+                    style.padding.horizontal() + style.border.horizontal(),
+                )
+            } else {
+                (
+                    rect.height,
+                    style.padding.vertical() + style.border.vertical(),
+                )
+            };
+            return format!(
+                "{}px",
+                (size - if style.border_box { 0. } else { edges }).max(0.)
+            );
+        }
         let rev = self.tree.revision();
         let vw_bits = self.viewport_width.to_bits();
         let vh_bits = self.viewport_height.to_bits();
-        let computed = if let Some((r, w, h, ref layout)) = self.cached_layout
+        if let Some((r, w, h, ref layout)) = self.cached_layout
             && r == rev
             && w == vw_bits
             && h == vh_bits
         {
             layout
                 .style_of(id)
-                .map_or_else(|| Some(String::new()), property)
+                .map_or_else(String::new, |style| style.get_property_value(prop))
         } else if let Some((r, w, h, nid, ref style)) = self.cached_node_style
             && r == rev
             && w == vw_bits
             && h == vh_bits
             && nid == id
         {
-            property(style)
+            style.get_property_value(prop)
         } else if let Some(style) = agent_browser_layout::compute_style_for_node_with_viewport(
             &self.tree,
             id,
             self.viewport_width,
             self.viewport_height,
         ) {
-            let out = property(&style);
+            let out = style.get_property_value(prop);
             self.cached_node_style = Some((rev, vw_bits, vh_bits, id, style));
             out
         } else {
-            Some(String::new())
-        };
-        if let Some(value) = computed {
-            return value;
+            String::new()
         }
-        let layout = self.layout();
-        let rect = layout.rect_of(id);
-        let Some(style) = layout.style_of(id) else {
-            return String::new();
-        };
-        let border_box = style.properties.get("box-sizing").map_or(
-            style.display == agent_browser_layout::Display::Table,
-            |value| value.eq_ignore_ascii_case("border-box"),
-        );
-        let (size, edges) = if prop == "width" {
-            (
-                rect.width,
-                style.padding.horizontal() + style.border.horizontal(),
-            )
-        } else {
-            (
-                rect.height,
-                style.padding.vertical() + style.border.vertical(),
-            )
-        };
-        format!("{}px", (size - if border_box { 0. } else { edges }).max(0.))
     }
 
     pub fn close(&mut self) {

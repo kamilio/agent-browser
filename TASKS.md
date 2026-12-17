@@ -110,9 +110,12 @@ prototype results do not establish support in the deployed browser.
   body/paragraph spacing: the XHTML green-square reference positions its box at
   (0, 16), while Chromium positions it at (8, 50). Both paint a 100×100 green
   square; native reftest matches do not establish cross-browser document parity.
-  Resolve explicit content-box dimensions: a 40×20px element with a 3px border
-  has a native 40×20px outer box instead of Chromium's 46×26px. Preserve the
-  matching border-box dimensions, child offsets and computed edge widths.
+  Preserve the 52 matching target-box dimensions, computed sizes and border
+  hit tests, and 48 matching full-page box-sizing images. Finish inline-block
+  line gaps and button content vertical alignment in the four remaining images.
+  Keep content/border-box min/max constraints, flex bases and control defaults.
+  Finish layout for transparent/zero-scaled content; suppressed boxes currently
+  retain declared dimensions instead of resolving their constrained sizes.
   Finish border corner color joins and non-solid styles: a 40×30px box with a
   3px red top and 5px blue right border differs from Chromium at 10 corner
   pixels; dotted/dashed/double styles still paint solid rectangles.
@@ -160,6 +163,19 @@ prototype results do not establish support in the deployed browser.
   upstream and WebDriver checks; preserve native input and selection handling.
 
 ## Performance and prototype promotion
+
+- [ ] Resolve used-size read costs against `80804769` before promotion. Nine
+  paired release runs measured 100 width edits with computed reads at
+  1.178 → 1.394 ms (+0.247 ms paired), 100 height edits at
+  1.164 → 1.417 ms (+0.245 ms), and 1,000 unchanged width reads at
+  2.322 → 2.436 ms (+0.071 ms). Layout now supplies constrained used sizes;
+  do not restore authored values or duplicate style computation to reduce cost.
+  Recheck screenshot costs: ten plain-box captures increased by 0.366 ms paired;
+  18 broader paired runs measured ten table captures at +0.099 ms and 20 caption
+  tables at +0.002 ms. Differences varied in both directions; other broader
+  workloads improved in the combined paired medians. Preserve the independent
+  box-sizing results, 383 passing sampled WPT assertions, all three viewer
+  checks and fresh Okta login/separate-process Hub renewal.
 
 - [ ] Recheck the small anonymous-table costs against `fcce38bc`. Eighteen paired
   release runs across two campaigns without concurrent builds measured 100 color
@@ -339,7 +355,7 @@ prototype results do not establish support in the deployed browser.
   logins, each followed by a separate-process Hub renewal with matching
   identity and future expiry. These passes do not retrospectively classify
   the original generic failure.
-  The CSS-name normalization candidate passed three fresh logins and independent
+  The box-sizing candidate passed three fresh logins and independent
   native Hub renewals, each matching identity and future expiry.
   Continue bounded fresh-login and separate-process Hub renewal checks,
   recording only fixed worker codes and output-shape, identity and expiry
@@ -348,12 +364,12 @@ prototype results do not establish support in the deployed browser.
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
   timeouts and pages producing no assertions remain coverage gaps. In the
   92-page CSS variables, nesting and border sample, close the 15 pages without
-  successful harness completion and retain all 376 passing assertions. Preload
+  successful harness completion and retain all 383 passing assertions. Preload
   the static fixture dependencies before comparing results; fetching them on first request
   previously left helper functions undefined and one stylesheet unloaded.
-  The CSS-name normalization candidate retained all 376 baseline passing assertions
-  in the 92-page sample, with no missing fixture responses. The
-  15 incomplete pages remain unresolved.
+  The box-sizing candidate retained all 376 baseline passing assertions and
+  added seven passes in the 92-page sample, with no missing fixture responses.
+  The 15 incomplete pages remain unresolved.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
   assertions because nested `cssRules` are missing. Variant `?include=0` of
   `all-prop-revert-layer-noop.html` produces 15 failures because computed styles
