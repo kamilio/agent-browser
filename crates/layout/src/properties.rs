@@ -171,6 +171,7 @@ impl StyleProperties {
             "text-transform",
             "text-indent",
             "border-spacing",
+            "caption-side",
             "direction",
             "font-family",
             "font-weight",

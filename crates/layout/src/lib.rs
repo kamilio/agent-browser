@@ -2236,6 +2236,7 @@ pub fn supports_css_property(prop: &str) -> bool {
             | "border-bottom-color"
             | "border-left-color"
             | "border-radius"
+            | "caption-side"
             | "border-collapse"
             | "border-spacing"
             | "outline"

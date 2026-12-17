@@ -74,6 +74,7 @@ pub enum Display {
     Table,
     TableRow,
     TableCell,
+    TableCaption,
     None,
 }
 
@@ -88,6 +89,7 @@ impl Display {
             "table" => Some(Self::Table),
             "table-row" => Some(Self::TableRow),
             "table-cell" => Some(Self::TableCell),
+            "table-caption" => Some(Self::TableCaption),
             "none" => Some(Self::None),
             _ => None,
         }
@@ -272,6 +274,7 @@ impl ComputedStyle {
                     Display::Table => "table".to_owned(),
                     Display::TableRow => "table-row".to_owned(),
                     Display::TableCell => "table-cell".to_owned(),
+                    Display::TableCaption => "table-caption".to_owned(),
                     Display::None => "none".to_owned(),
                 };
             }
@@ -339,6 +342,7 @@ impl ComputedStyle {
                 Display::Table => "table".to_owned(),
                 Display::TableRow => "table-row".to_owned(),
                 Display::TableCell => "table-cell".to_owned(),
+                Display::TableCaption => "table-caption".to_owned(),
                 Display::None => "none".to_owned(),
             },
             "visibility" => match self.visibility {
@@ -374,6 +378,7 @@ impl ComputedStyle {
             | "border-bottom-color"
             | "border-left-color" => self.color.clone(),
             "border-spacing" | "text-indent" => "0px".to_owned(),
+            "caption-side" => "top".to_owned(),
             "font-weight" => "400".to_owned(),
             "font-kerning" | "font-optical-sizing" => "auto".to_owned(),
             "font-size-adjust" => "none".to_owned(),
@@ -2042,10 +2047,16 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
         "table" => Display::Table,
         "tr" => Display::TableRow,
         "td" | "th" => Display::TableCell,
+        "caption" => Display::TableCaption,
         _ => Display::Block,
     };
 
     match tag {
+        "caption" => {
+            style
+                .properties
+                .insert("text-align".to_owned(), "-webkit-center".to_owned());
+        }
         "button" => {
             style.min_width = 64.0;
             style.min_height = 32.0;
@@ -2392,6 +2403,21 @@ fn apply_declaration_with_viewport(
             parent_style.map_or_else(|| "0px".to_owned(), |p| p.get_property_value(prop))
         } else {
             return;
+        };
+        style.properties.insert(prop.to_owned(), value);
+        return;
+    }
+    if prop == "caption-side" {
+        let value = match val.to_ascii_lowercase().as_str() {
+            "top" | "initial" => "top".to_owned(),
+            "bottom" => "bottom".to_owned(),
+            "inherit" | "unset" | "revert" | "revert-layer" => {
+                parent_style.map_or_else(|| "top".to_owned(), |p| p.get_property_value(prop))
+            }
+            _ if raw_val.trim() != val => {
+                parent_style.map_or_else(|| "top".to_owned(), |p| p.get_property_value(prop))
+            }
+            _ => return,
         };
         style.properties.insert(prop.to_owned(), value);
         return;

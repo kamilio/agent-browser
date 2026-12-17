@@ -527,38 +527,74 @@ impl DomState {
     }
 
     pub fn computed_property(&mut self, id: NodeId, prop: &str) -> String {
+        let resolved_size = matches!(prop, "width" | "height");
+        let property = |style: &agent_browser_layout::ComputedStyle| {
+            if resolved_size
+                && matches!(
+                    style.display,
+                    agent_browser_layout::Display::Table
+                        | agent_browser_layout::Display::TableCaption
+                )
+            {
+                None
+            } else {
+                Some(style.get_property_value(prop))
+            }
+        };
         let rev = self.tree.revision();
         let vw_bits = self.viewport_width.to_bits();
         let vh_bits = self.viewport_height.to_bits();
-        if let Some((r, w, h, ref layout)) = self.cached_layout
+        let computed = if let Some((r, w, h, ref layout)) = self.cached_layout
             && r == rev
             && w == vw_bits
             && h == vh_bits
         {
-            return layout
+            layout
                 .style_of(id)
-                .map_or_else(String::new, |s| s.get_property_value(prop));
-        }
-        if let Some((r, w, h, nid, ref style)) = self.cached_node_style
+                .map_or_else(|| Some(String::new()), property)
+        } else if let Some((r, w, h, nid, ref style)) = self.cached_node_style
             && r == rev
             && w == vw_bits
             && h == vh_bits
             && nid == id
         {
-            return style.get_property_value(prop);
-        }
-        if let Some(style) = agent_browser_layout::compute_style_for_node_with_viewport(
+            property(style)
+        } else if let Some(style) = agent_browser_layout::compute_style_for_node_with_viewport(
             &self.tree,
             id,
             self.viewport_width,
             self.viewport_height,
         ) {
-            let out = style.get_property_value(prop);
+            let out = property(&style);
             self.cached_node_style = Some((rev, vw_bits, vh_bits, id, style));
             out
         } else {
-            String::new()
+            Some(String::new())
+        };
+        if let Some(value) = computed {
+            return value;
         }
+        let layout = self.layout();
+        let rect = layout.rect_of(id);
+        let Some(style) = layout.style_of(id) else {
+            return String::new();
+        };
+        let border_box = style.properties.get("box-sizing").map_or(
+            style.display == agent_browser_layout::Display::Table,
+            |value| value.eq_ignore_ascii_case("border-box"),
+        );
+        let (size, edges) = if prop == "width" {
+            (
+                rect.width,
+                style.padding.horizontal() + style.border.horizontal(),
+            )
+        } else {
+            (
+                rect.height,
+                style.padding.vertical() + style.border.vertical(),
+            )
+        };
+        format!("{}px", (size - if border_box { 0. } else { edges }).max(0.))
     }
 
     pub fn close(&mut self) {

@@ -106,7 +106,13 @@ pub(crate) fn measure_intrinsic_widths(
                         inline_max = 0.0;
                         size.max = size.max.max(contribution.max + margin);
                     }
-                    size.min = size.min.max(contribution.min + margin);
+                    // A definite child width contributes to a block's intrinsic width.
+                    // Flex automatic minimums above still use the content-size cap.
+                    let min = cs
+                        .filter(|s| s.display != Display::Inline && s.width.is_some())
+                        .map(|_| contribution.max)
+                        .unwrap_or(contribution.min);
+                    size.min = size.min.max(min + margin);
                 }
             }
             if let Some(s) = style {

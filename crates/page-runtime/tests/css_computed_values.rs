@@ -188,3 +188,40 @@ fn spacing_changes_update_geometry_and_hit_testing() {
     "#,
     );
 }
+
+#[test]
+fn caption_side_size_and_display_changes_update_geometry_and_hits() {
+    check(
+        r#"
+        document.body.style.margin='0';
+        p.innerHTML='<table id="t" style="border-spacing:10px 7px;background:yellow"><caption id="cap" style="height:10px;margin:3px 0 6px;background:cyan"></caption><tr><td style="width:40px;height:20px;padding:0"></td><td style="width:40px;height:20px;padding:0"></td></tr></table><div id="after" style="height:5px"></div>';
+        const table=document.getElementById('t'),cap=document.getElementById('cap'),after=document.getElementById('after');
+        check(getComputedStyle(cap).display==='table-caption','caption display');
+        check(getComputedStyle(cap).captionSide==='top','initial caption side');
+        check(table.getBoundingClientRect().height===53 && after.getBoundingClientRect().y===53,'wrapper includes caption margins');
+        check(getComputedStyle(table).width==='110px' && getComputedStyle(table).height==='53px','resolved table size');
+        check(getComputedStyle(cap).width==='110px' && getComputedStyle(cap).height==='10px','resolved caption size');
+        check(document.elementFromPoint(2,4)===cap,'caption hit');
+        check(document.elementFromPoint(2,1)!==table,'caption margin does not hit table grid');
+        table.style.captionSide='bottom';
+        check(getComputedStyle(cap).captionSide==='bottom','caption side inherits');
+        check(cap.getBoundingClientRect().y===37,'bottom caption moves');
+        cap.style.captionSide='initial';
+        check(getComputedStyle(cap).captionSide==='top' && cap.getBoundingClientRect().y===3,'initial caption side');
+        cap.style.captionSide='unset';
+        check(getComputedStyle(cap).captionSide==='bottom' && cap.getBoundingClientRect().y===37,'unset caption side inherits');
+        cap.style.captionSide='var(--missing)';
+        check(getComputedStyle(cap).captionSide==='bottom','invalid substitution inherits');
+        cap.style.removeProperty('caption-side');
+        check(document.elementFromPoint(2,1)===table,'table hit after side change');
+        cap.style.width='180px';
+        check(table.getBoundingClientRect().width===180,'caption widens grid');
+        cap.style.display='none';
+        check(table.getBoundingClientRect().width===110 && table.getBoundingClientRect().height===34,'hidden caption leaves grid');
+        cap.style.display='table-caption';cap.style.height='20px';
+        check(table.getBoundingClientRect().height===63 && cap.getBoundingClientRect().height===20,'caption restored and resized');
+        table.style.captionSide='top';
+        check(cap.getBoundingClientRect().y===3 && after.getBoundingClientRect().y===63,'top caption restored');
+    "#,
+    );
+}

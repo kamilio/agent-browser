@@ -116,11 +116,15 @@ prototype results do not establish support in the deployed browser.
   Finish border corner color joins and non-solid styles: a 40×30px box with a
   3px red top and 5px blue right border differs from Chromium at 10 corner
   pixels; dotted/dashed/double styles still paint solid rectangles.
-  Finish captioned table layout and painting: a two-cell table with 10px/7px
-  spacing and a 10px caption still measures 320×30px instead of 110×44px,
-  placing cells at (0,10)/(40,10) instead of (10,17)/(60,17). Complete caption
-  wrapper sizing, table/background separation, default table spacing, baseline
-  alignment, anonymous table structures and intrinsic sizing in flex/grid.
+  Finish caption inline baselines and anonymous table boxes. A 160×6px
+  inline-block inside a 10px caption paints at y=0 instead of Chromium's y=8,
+  despite matching table/caption widths. A caption changed to `display:block`
+  still falls back to ordinary flow: its table measures 320×30px instead of
+  110×51px. Complete default table spacing, row/cell baseline alignment,
+  anonymous table structures and intrinsic sizing in flex/grid. Preserve caption
+  wrapper/grid background separation, computed dimensions, min/max constraints,
+  inherited caption-side changes, default block alignment and author overrides,
+  viewport transforms and dynamic hit testing.
   Preserve the matching separate-table spans, row groups, RTL columns, cell
   padding and dynamic spacing hit tests. Finish inline whitespace and bidi text
   layout beyond the covered adjacent boxes, indentation and wrapping fixtures.
@@ -148,6 +152,20 @@ prototype results do not establish support in the deployed browser.
   upstream and WebDriver checks; preserve native input and selection handling.
 
 ## Performance and prototype promotion
+
+- [ ] Recheck the marginal caption-layout costs against `76f82654`. Nine paired
+  release runs without concurrent builds/tests measured 100 styled nodes at
+  2.258 → 2.262 ms (median paired +0.026 ms), 100 mixed-math indent edits at
+  1.431 → 1.446 ms (+0.023 ms), 100 nodes with mixed spacing at
+  2.244 → 2.273 ms (+0.035 ms), and 20 tables without captions at
+  1.165 → 1.190 ms (+0.022 ms). Border edits measured 1.431 → 1.443 ms
+  (+0.002 ms paired); ten screenshots measured 12.438 → 12.430 ms
+  (+0.080 ms paired). Color edits, width reads and rotating fonts improved
+  in the paired comparison. Separate timing variation from reproducible cost;
+  an earlier campaign overlapped an unrelated build and is not an uncontended
+  baseline. Preserve the 32 matching independent caption images, geometry,
+  computed sizes and hit tests, including constrained children, inherited
+  caption side, block alignment, margins and viewport transforms.
 
 - [ ] Recheck the marginal spacing costs against `17433a9e`. Eighteen paired
   release runs across two campaigns without concurrent builds/tests measured
@@ -294,8 +312,9 @@ prototype results do not establish support in the deployed browser.
   logins, each followed by a separate-process Hub renewal with matching
   identity and future expiry. These passes do not retrospectively classify
   the original generic failure.
-  The spacing candidate also passed four fresh logins and independent native
-  Hub renewals with matching identity and future expiry.
+  The spacing candidate passed four fresh logins and independent native Hub
+  renewals; the caption candidate passed three more. Both campaigns matched
+  identity and future expiry.
   Continue bounded fresh-login and separate-process Hub renewal checks,
   recording only fixed worker codes and output-shape, identity and expiry
   pass/fail results; never log credential values.
@@ -306,9 +325,9 @@ prototype results do not establish support in the deployed browser.
   successful harness completion and retain all 376 passing assertions. Preload
   the static fixture dependencies before comparing results; fetching them on first request
   previously left helper functions undefined and one stylesheet unloaded.
-  The spacing candidate retained all 376 baseline passing assertions in the
-  92-page sample, with no missing fixture responses. Its 15 incomplete pages
-  remain unresolved.
+  The spacing and caption candidates retained all 376 baseline passing
+  assertions in the 92-page sample, with no missing fixture responses. The
+  15 incomplete pages remain unresolved.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
   assertions because nested `cssRules` are missing. Variant `?include=0` of
   `all-prop-revert-layer-noop.html` produces 15 failures because computed styles
@@ -323,7 +342,7 @@ prototype results do not establish support in the deployed browser.
   navigation and initialization across slow script/timer callbacks. The five
   local slow-initialization fixtures now complete, but the full live-page
   campaign remains open; shell rendering alone is insufficient.
-  Two local viewer navigation checks also fail on both `17433a9e` and the spacing
-  candidate: inspection of a response with a script policy is rejected, so the
-  navigation assertions cannot complete. The native JPEG display/interaction
+  Two local viewer navigation checks also fail on `17433a9e`, the spacing
+  candidate and the caption candidate: inspection of a response with a script
+  policy is rejected, so the navigation assertions cannot complete. The native JPEG display/interaction
   check passes; restore the separate navigation checks without weakening them.
