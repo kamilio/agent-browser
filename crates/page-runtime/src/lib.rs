@@ -480,10 +480,42 @@ impl PageRuntime {
         timeout: Duration,
         setup: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
     ) -> Result<Self, RuntimeError> {
+        Self::load_document_with_setup(limits, html, url, "text/html", dom_limits, timeout, setup)
+    }
+
+    /// Load decoded HTML or XML with the same stylesheet, script and lifecycle handling.
+    pub fn load_document_with_setup(
+        limits: Limits,
+        markup: &str,
+        url: &str,
+        content_type: &str,
+        dom_limits: Option<DocumentLimits>,
+        timeout: Duration,
+        setup: impl FnOnce(&mut Self) -> Result<(), RuntimeError>,
+    ) -> Result<Self, RuntimeError> {
         let mut ids = Vec::new();
-        let tree = agent_browser_dom::html::parse_html_document_with_policy_steps(
-            html, url, dom_limits, &mut ids,
-        )?;
+        let tree = if content_type == "text/html" {
+            agent_browser_dom::html::parse_html_document_with_policy_steps(
+                markup, url, dom_limits, &mut ids,
+            )?
+        } else {
+            let mut tree = agent_browser_dom::parse_xml_document(markup, url, dom_limits)?;
+            tree.content_type = content_type.to_owned().into();
+            let mut stack = vec![tree.root()];
+            while let Some(id) = stack.pop() {
+                let node = tree.get(id)?;
+                if node.tag_name == "script"
+                    && matches!(
+                        node.namespace_uri.as_deref(),
+                        Some(agent_browser_dom::HTML_NAMESPACE | agent_browser_dom::SVG_NAMESPACE)
+                    )
+                {
+                    ids.push(id);
+                }
+                stack.extend(node.children.iter().rev().copied());
+            }
+            tree
+        };
         let parsed_revision = tree.revision();
         let mut page = Self::with_document(limits, tree)?;
         let source_url = page.with_tree(|tree| tree.url().map(str::to_owned))??;

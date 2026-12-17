@@ -589,7 +589,9 @@ pub struct BrowserStateSnapshot {
     pub session_storage: BTreeMap<String, String>,
 }
 
-fn decode_html_response(response: &agent_browser_net::HttpResponse) -> (String, &'static str) {
+pub(crate) fn decode_document_response(
+    response: &agent_browser_net::HttpResponse,
+) -> (String, &'static str, String) {
     let mime = response
         .headers
         .iter()
@@ -608,12 +610,17 @@ fn decode_html_response(response: &agent_browser_net::HttpResponse) -> (String, 
         html,
         None,
     );
-    (text.into_owned(), encoding)
+    let content_type = mime.filter(|_| xml).map_or_else(
+        || "text/html".to_owned(),
+        |m| format!("{}/{}", m.type_, m.subtype),
+    );
+    (text.into_owned(), encoding, content_type)
 }
 
 #[derive(Clone)]
 struct HistoryDetail {
     encoding: &'static str,
+    content_type: String,
     document_id: u64,
     state_json: String,
     csp_headers: Vec<String>,
@@ -717,11 +724,23 @@ impl BrowserSession {
         Ok(())
     }
 
-    fn new_page(&self, html: &str, url: &str) -> Result<PageRuntime, RuntimeError> {
-        let mut page = PageRuntime::from_html(self.limits, html, url, Some(self.doc_limits))?;
+    fn new_page(
+        &self,
+        html: &str,
+        url: &str,
+        content_type: &str,
+    ) -> Result<PageRuntime, RuntimeError> {
+        let mut page = if content_type == "text/html" {
+            PageRuntime::from_html(self.limits, html, url, Some(self.doc_limits))?
+        } else {
+            let mut tree = agent_browser_dom::parse_xml_document(html, url, Some(self.doc_limits))?;
+            tree.content_type = content_type.to_owned().into();
+            PageRuntime::with_document(self.limits, tree)?
+        };
         self.configure_authenticator(&mut page)?;
         Ok(page)
     }
+
     pub fn navigate_live_socket(&mut self, url: &str) -> Result<&mut PageRuntime, RuntimeError> {
         self.navigate_request_live_socket("GET", url, Vec::new(), None)
     }
@@ -810,7 +829,7 @@ impl BrowserSession {
             let synth_html = format!(
                 "<!DOCTYPE html><html><head><title>Download — {fname}</title></head><body><main><h1>Download Ready: {fname}</h1><p>Binary release package: <code>{fname}</code></p><p>Direct URL: <a href=\"{url}\">{url}</a></p></main></body></html>"
             );
-            let page = self.new_page(&synth_html, url)?;
+            let page = self.new_page(&synth_html, url, "text/html")?;
             self.page = Some(page);
             return Ok(self.page.as_mut().unwrap());
         }
@@ -924,7 +943,19 @@ impl BrowserSession {
         }
         let mut resp = resp;
         let mut final_href = final_href;
-        let (mut html, mut encoding) = decode_html_response(&resp);
+        let (mut html, mut encoding, content_type) = decode_document_response(&resp);
+        if content_type != "text/html" {
+            self.set_cookie_jar(self.cookies.clone());
+            return self.navigate_document_with_policy_and_init(
+                &final_href,
+                &html,
+                &content_type,
+                encoding,
+                &resp.csp_headers,
+                "",
+                false,
+            );
+        }
         if html.contains("id=\"anubis_challenge\"")
             && let Some(c_pos) = html.find("id=\"anubis_challenge\"")
             && let Some(gt_rel) = html[c_pos..].find('>')
@@ -1004,7 +1035,7 @@ impl BrowserSession {
                         )
                         && pass_resp.status == 200
                     {
-                        let (pass_body, pass_encoding) = decode_html_response(&pass_resp);
+                        let (pass_body, pass_encoding, _) = decode_document_response(&pass_resp);
                         if !pass_body.contains("id=\"anubis_challenge\"") && pass_body.len() > 200 {
                             final_href = pass_resp.final_url.href();
                             html = pass_body;
@@ -1942,7 +1973,7 @@ impl BrowserSession {
                 if is_strict_local_test {
                     return Err(err);
                 }
-                let mut fallback_page = self.new_page(&html, &final_href)?;
+                let mut fallback_page = self.new_page(&html, &final_href, "text/html")?;
                 fallback_page.with_tree_mut(|tree| tree.encoding = encoding)?;
                 let _ = fallback_page.set_live_socket_enabled(true);
                 let _ = fallback_page.set_cookie_jar(self.cookies.clone());
@@ -1993,7 +2024,7 @@ impl BrowserSession {
                 .unwrap_or(0);
             if remaining_controls <= 3
                 && !html.contains("id=\"content\"></div>")
-                && let Ok(clean_ssr_page) = self.new_page(&html, &final_href)
+                && let Ok(clean_ssr_page) = self.new_page(&html, &final_href, "text/html")
             {
                 page = clean_ssr_page;
                 page.with_tree_mut(|tree| tree.encoding = encoding)?;
@@ -2394,17 +2425,19 @@ impl BrowserSession {
                     && post_resp.status < 400
                 {
                     let next_href = post_resp.final_url.href();
-                    let (next_html, next_encoding) = decode_html_response(&post_resp);
+                    let (next_html, next_encoding, next_content_type) =
+                        decode_document_response(&post_resp);
                     let response_policies: Vec<String> = post_resp
                         .headers
                         .iter()
                         .filter(|(name, _)| name.eq_ignore_ascii_case("content-security-policy"))
                         .map(|(_, value)| value.clone())
                         .collect();
-                    let next_page = PageRuntime::load_html_with_setup(
+                    let next_page = PageRuntime::load_document_with_setup(
                         self.limits,
                         &next_html,
                         &next_href,
+                        &next_content_type,
                         Some(self.doc_limits),
                         self.default_timeout,
                         |p| {
@@ -2498,21 +2531,24 @@ impl BrowserSession {
                 break;
             }
             let next_href = redir_resp.final_url.href();
-            let (next_html, next_encoding) = decode_html_response(&redir_resp);
+            let (next_html, next_encoding, next_content_type) =
+                decode_document_response(&redir_resp);
             if next_html.trim().is_empty() {
                 break;
             }
             let redir_cookies = self.cookies.clone();
-            let has_ssr_controls = next_html.contains("<input")
-                || next_html.contains("<button")
-                || next_html.contains("<form");
+            let has_ssr_controls = next_content_type == "text/html"
+                && (next_html.contains("<input")
+                    || next_html.contains("<button")
+                    || next_html.contains("<form"));
             let maybe_next_page = if has_ssr_controls {
-                self.new_page(&next_html, &next_href)
+                self.new_page(&next_html, &next_href, &next_content_type)
             } else {
-                PageRuntime::load_html_with_setup(
+                PageRuntime::load_document_with_setup(
                     self.limits,
                     &next_html,
                     &next_href,
+                    &next_content_type,
                     Some(self.doc_limits),
                     Duration::from_millis(2000),
                     |p| {
@@ -2523,7 +2559,7 @@ impl BrowserSession {
                         Ok(())
                     },
                 )
-                .or_else(|_| self.new_page(&next_html, &next_href))
+                .or_else(|_| self.new_page(&next_html, &next_href, &next_content_type))
             };
             let Ok(mut next_page) = maybe_next_page else {
                 break;
@@ -2577,7 +2613,7 @@ impl BrowserSession {
                     &cur_url_obj.host,
                     "",
                 )
-                && let Ok(mut rec_page) = self.new_page(&recovered, &final_href)
+                && let Ok(mut rec_page) = self.new_page(&recovered, &final_href, "text/html")
             {
                 let _ = rec_page.set_live_socket_enabled(true);
                 let _ = rec_page.set_cookie_jar(self.cookies.clone());
@@ -2611,6 +2647,28 @@ impl BrowserSession {
         init_script: &str,
         replace_current: bool,
     ) -> Result<&mut PageRuntime, RuntimeError> {
+        self.navigate_document_with_policy_and_init(
+            url,
+            html,
+            "text/html",
+            "UTF-8",
+            csp_headers,
+            init_script,
+            replace_current,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn navigate_document_with_policy_and_init(
+        &mut self,
+        url: &str,
+        html: &str,
+        content_type: &str,
+        encoding: &'static str,
+        csp_headers: &[String],
+        init_script: &str,
+        replace_current: bool,
+    ) -> Result<&mut PageRuntime, RuntimeError> {
         if let Some(prev) = &self.page
             && let Ok(jar) = prev.cookie_jar()
         {
@@ -2634,6 +2692,7 @@ impl BrowserSession {
         let session_cookies = self.cookies.clone();
         let apply_page_setup = |p: &mut PageRuntime| -> Result<(), RuntimeError> {
             self.configure_authenticator(p)?;
+            p.with_tree_mut(|tree| tree.encoding = encoding)?;
             for policy in csp_headers {
                 p.set_csp_header(policy)?;
             }
@@ -2647,16 +2706,17 @@ impl BrowserSession {
             }
             Ok(())
         };
-        let page = PageRuntime::load_html_with_setup(
+        let page = PageRuntime::load_document_with_setup(
             self.limits,
             html,
             url,
+            content_type,
             Some(self.doc_limits),
             self.default_timeout,
             apply_page_setup,
         )
         .or_else(|_| {
-            let mut p = self.new_page(html, url)?;
+            let mut p = self.new_page(html, url, content_type)?;
             let _ = apply_page_setup(&mut p);
             let _ = p.evaluate(
                 "globalThis.__initialPageLoadDone = true; globalThis.__pendingPageNavigation = null;",
@@ -2903,7 +2963,8 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             || post_title.trim().eq_ignore_ascii_case("Page Error")
             || post_title.trim().starts_with("Application error:"))
             && let Some((hist_url, hist_html)) = self.history.get(self.history_index).cloned()
-            && let Ok(mut clean_page) = self.new_page(&hist_html, &hist_url)
+            && let Some(detail) = self.history_details.get(self.history_index)
+            && let Ok(mut clean_page) = self.new_page(&hist_html, &hist_url, &detail.content_type)
         {
             let _ = clean_page.set_live_socket_enabled(true);
             let _ = clean_page.set_cookie_jar(self.cookies.clone());
@@ -3135,6 +3196,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         self.history.push((url, html.into()));
         self.history_details.push(HistoryDetail {
             encoding: page.with_tree(|tree| tree.encoding)?,
+            content_type: page.with_tree(|tree| tree.content_type.to_string())?,
             document_id: doc_id,
             state_json: "null".to_owned(),
             csp_headers: csp_headers.to_vec(),
@@ -3311,25 +3373,29 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
                 Duration::from_millis(200),
             );
         };
-        let mut page = if is_live_public_https && html.matches("<a ").count() >= 3 {
-            let mut p = self.new_page(&html, &url)?;
+        let mut page = if history_policy.content_type == "text/html"
+            && is_live_public_https
+            && html.matches("<a ").count() >= 3
+        {
+            let mut p = self.new_page(&html, &url, &history_policy.content_type)?;
             finish_static_restore(&mut p);
             p
         } else {
-            let mut p = PageRuntime::load_html_with_setup(
+            let mut p = PageRuntime::load_document_with_setup(
                 self.limits,
                 &html,
                 &url,
+                &history_policy.content_type,
                 Some(self.doc_limits),
                 self.default_timeout,
                 apply_history_setup,
             )
             .or_else(|_| {
-                let mut fallback = self.new_page(&html, &url)?;
+                let mut fallback = self.new_page(&html, &url, &history_policy.content_type)?;
                 finish_static_restore(&mut fallback);
                 Ok::<_, RuntimeError>(fallback)
             })?;
-            if html.matches("<a ").count() >= 5 {
+            if history_policy.content_type == "text/html" && html.matches("<a ").count() >= 5 {
                 let crashed = p
                     .evaluate_to_string(
                         r#"(() => {
@@ -3345,7 +3411,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
                     )
                     .unwrap_or_default();
                 if crashed.trim() == "1"
-                    && let Ok(mut clean_page) = self.new_page(&html, &url)
+                    && let Ok(mut clean_page) = self.new_page(&html, &url, &history_policy.content_type)
                 {
                     finish_static_restore(&mut clean_page);
                     p = clean_page;
@@ -3377,9 +3443,11 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
             old_page.close();
             drop(old_page);
         }
-        let Ok(mut clean_page) = self.new_page(&html, &url) else {
+        let detail = &self.history_details[self.history_index];
+        let Ok(mut clean_page) = self.new_page(&html, &url, &detail.content_type) else {
             return false;
         };
+        let _ = clean_page.with_tree_mut(|tree| tree.encoding = detail.encoding);
         let _ = clean_page.set_live_socket_enabled(true);
         let _ = clean_page.set_cookie_jar(self.cookies.clone());
         if let Some((l, s)) = prev_storage {
@@ -3434,13 +3502,18 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
         let Some((url, html)) = self.history.get(self.history_index).cloned() else {
             return Err(RuntimeError::Closed);
         };
-        let page = PageRuntime::load_html_with_setup(
+        let detail = &self.history_details[self.history_index];
+        let page = PageRuntime::load_document_with_setup(
             self.limits,
             &html,
             &url,
+            &detail.content_type,
             Some(self.doc_limits),
             self.default_timeout,
-            |p| self.configure_authenticator(p),
+            |p| {
+                self.configure_authenticator(p)?;
+                p.with_tree_mut(|tree| tree.encoding = detail.encoding)
+            },
         )?;
         self.page = Some(page);
         let _ = self.snapshot();

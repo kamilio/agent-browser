@@ -45,13 +45,9 @@ prototype results do not establish support in the deployed browser.
   Preserve ordinary/custom rollback,
   shorthand/longhand selection, `all` exceptions, inline/important priority,
   logical side mapping, invalid-substitution handling and native box/border pixels.
-- [ ] Use the XML parser for XHTML navigation and preserve CDATA stylesheet text.
-  `css/css-cascade/reference/ref-filled-green-100px-square.xht` currently renders
-  a transparent, zero-height div instead of the green 100px square. A blank
-  target matching that broken reference is not a passing reftest. Qualify
-  reference rendering before comparing full-page images; the seven corrected
-  ordinary rollback scenes match Chromium's green-region pixels and dimensions,
-  but this does not establish complete document pixel parity.
+  Preserve full-page native matches for `001`, `002`, `003`, `005`, `007`, `009`
+  and `012` against the parsed XHTML green-square reference. Do not count the
+  blank `004`, `013` and `014` targets as passing against that reference.
 - [ ] Finish CSS variable computed-value validation and serialization. Preserve
   the passing basic substitution, cycle, dependency-chain, layer rollback,
   computed-inheritance and invalid-value assertions. Finish custom-property
@@ -62,6 +58,9 @@ prototype results do not establish support in the deployed browser.
   instead of computing it to pixels. Verify these properties in layout and
   paint independently: a 30px text indent still positions its inline child at
   0px, and a table with 10px border spacing still has a 0px cell gap.
+  Complete `css/css-variables/variable-exponential-blowup.html` without ending
+  the native process: both `f2d2eb1d` and the XHTML candidate exited with SIGKILL
+  before producing a harness result. Keep subsequent pages independently runnable.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, upstream font grammar/unit coverage, synthetic small caps, stretch,
   oblique angles, script segmentation, fallback coverage and font-provided
@@ -113,7 +112,10 @@ prototype results do not establish support in the deployed browser.
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit
   testing and reference images, not only computed values. Vertical-grid overflow
-  references still differ in block sizes and outline thickness.
+  references still differ in block sizes and outline thickness. Restore default
+  body/paragraph spacing: the XHTML green-square reference positions its box at
+  (0, 16), while Chromium positions it at (8, 50). Both paint a 100×100 green
+  square; native reftest matches do not establish cross-browser document parity.
   Verify shadow-slot geometry and paint with upstream reference images;
   direction-value comparisons alone do not establish pixel parity.
 - [ ] Close remaining canvas transforms, line styles and compositing state,
@@ -136,6 +138,14 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
+- [ ] Resolve remaining costs from XHTML navigation against `f2d2eb1d`.
+  Nine paired release CDP runs at a 400×300 viewport measured 1,000 new
+  elements with text at 4.987 → 4.992 ms (+0.022 ms paired), and 100 HTML
+  DOMParser calls at 0.945 → 0.949 ms (+0.004 ms paired). Keep HTML's borrowed
+  content type and direct element-creation path. Styled layout, rotating font
+  writes, PNG screenshots and repeated navigation improved in this comparison.
+  Preserve XML naming, CDATA styles/scripts, response decoding, reload/history,
+  native reference images and the independent Chromium behavior checks.
 - [ ] Resolve ordinary-property rollback costs against `047746a8`. Nine paired
   release CDP runs at a 400×300 viewport measured 1,000 rotating complex font
   writes at 6.027 → 6.072 ms (+0.026 ms paired), 100 color-variable updates
@@ -214,7 +224,9 @@ prototype results do not establish support in the deployed browser.
 
 - [ ] Run the full upstream WPT suite with its required HTTP/HTTPS, worker,
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
-  timeouts and pages producing no assertions remain coverage gaps.
+  timeouts and pages producing no assertions remain coverage gaps. In the
+  90-page CSS variables/nesting sample, close the 16 pages without successful
+  harness completion and retain all 333 previously passing assertions.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
   assertions because nested `cssRules` are missing. Variant `?include=0` of
   `all-prop-revert-layer-noop.html` produces 15 failures because computed styles

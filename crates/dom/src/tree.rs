@@ -425,6 +425,7 @@ pub struct DocumentTree {
     url: String,
     mode: DocumentMode,
     pub encoding: &'static str,
+    pub content_type: std::borrow::Cow<'static, str>,
     limits: DocumentLimits,
     root: NodeId,
     secondary_owners: BTreeMap<NodeId, NodeId>,
@@ -528,6 +529,7 @@ impl DocumentTree {
             url: normalized_url,
             mode: DocumentMode::NoQuirks,
             encoding: "UTF-8",
+            content_type: "text/html".into(),
             limits,
             root: root_id,
             secondary_owners: BTreeMap::new(),
@@ -962,7 +964,7 @@ impl DocumentTree {
             self.nodes.insert(
                 frag_id,
                 DocumentNode {
-                    in_html_document: true,
+                    in_html_document: self.content_type == "text/html",
                     id: frag_id,
                     kind: NodeKind::Fragment,
                     prefixed_name: None,
@@ -991,7 +993,7 @@ impl DocumentTree {
         self.nodes.insert(
             id,
             DocumentNode {
-                in_html_document: true,
+                in_html_document: self.content_type == "text/html",
                 id,
                 kind,
                 force_async: tag_name == "script"
@@ -1040,6 +1042,13 @@ impl DocumentTree {
                 "Invalid element name: {name:?}"
             )))
         }
+    }
+
+    pub(crate) fn new_xml(url: &str, limits: Option<DocumentLimits>) -> Result<Self, DomError> {
+        let mut tree = Self::new(url, limits)?;
+        tree.content_type = "application/xml".into();
+        tree.get_mut(tree.root)?.in_html_document = false;
+        Ok(tree)
     }
 
     pub fn create_document(&mut self, html: bool) -> Result<NodeId, DomError> {

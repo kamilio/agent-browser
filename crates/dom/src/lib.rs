@@ -14,7 +14,7 @@ pub mod selectors;
 pub mod tree;
 mod xml;
 pub use encoding::decode_document;
-pub use xml::{serialize_xml, serialize_xml_fragment};
+pub use xml::{parse_xml_document, serialize_xml, serialize_xml_fragment};
 
 pub use entities::decode_html_entities;
 pub use events::{

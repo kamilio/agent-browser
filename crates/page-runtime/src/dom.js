@@ -4762,7 +4762,7 @@
         set domain(_v) { return false; }
         get compatMode() { return this === docObj ? host.docStr('compatMode') : host.parsedDocumentInfo(this[ID], true); }
         get characterSet() { return this === docObj ? (mainEncoding ??= host.docStr('encoding')) : responseEncodings.get(this) ?? 'UTF-8'; }
-        get contentType() { return this === docObj ? 'text/html' : secondaryTypes.get(this) ?? host.getContent(this[ID], 'documentType'); }
+        get contentType() { return this === docObj ? primaryContentType : secondaryTypes.get(this) ?? host.getContent(this[ID], 'documentType'); }
         get readyState() { return streams.get(this)?.ready ?? 'complete'; }
         get cookie() { return this === docObj ? host.docStr('cookie') : ''; }
         set cookie(v) { if (this === docObj) host.setDocCookie(String(v ?? '')); }
@@ -4872,7 +4872,7 @@
         createElement(tag) {
             if (!arguments.length) throw new TypeError('Missing local name');
             tag = typeof tag === 'string' ? tag : `${tag}`;
-            if (this === docObj) return wrapNode(host.createElement(tag), tag);
+            if (this === primaryHtmlDocument) return wrapNode(host.createElement(tag), tag);
             const type = secondaryTypes.get(this) ?? host.getContent(this[ID], 'documentType');
             return owned(this, wrapNode(type === 'text/html' ? host.createElement(tag) :
                 host.createNode('xmlElement', type === 'application/xhtml+xml' ? htmlNS : '', tag)));
@@ -5968,6 +5968,9 @@
         Object.defineProperty(NodeFilter, name, {writable:false, configurable:false});
 
     const docObj = wrapNode(host.docNode('root'));
+    const primaryContentType = host.getContent(docObj[ID], 'documentType');
+    const primaryHtmlDocument = primaryContentType === 'text/html' ? docObj : {};
+    if (primaryContentType !== 'text/html') Object.setPrototypeOf(docObj, XMLDocument.prototype);
     Object.defineProperty(globalThis, 'document', {
         configurable: true,
         enumerable: true,

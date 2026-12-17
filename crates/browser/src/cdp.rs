@@ -6545,11 +6545,32 @@ fn load_cdp_http_response(
     }
     target.session.set_cookie_jar(cookies);
     let final_href = response.final_url.href();
-    let mut body = if target.script_execution_disabled {
-        strip_all_script_tags(&response.body_text())
-    } else {
-        response.body_text()
-    };
+    let (mut body, encoding, content_type) = crate::session::decode_document_response(&response);
+    if target.script_execution_disabled {
+        body = strip_all_script_tags(&body);
+    }
+    if content_type != "text/html" {
+        let init_script = if target.script_execution_disabled {
+            String::new()
+        } else {
+            cdp_init_script(target)
+        };
+        target
+            .session
+            .navigate_document_with_policy_and_init(
+                &final_href,
+                &body,
+                &content_type,
+                encoding,
+                &response.csp_headers,
+                &init_script,
+                replace_current,
+            )
+            .map_err(|e| e.to_string())?;
+        target.url = final_href;
+        target.navigation_seq = target.navigation_seq.wrapping_add(1);
+        return Ok(CdpNavigationOutcome::default());
+    }
     if matches!(
         response.final_url.host.as_str(),
         "www.reddit.com" | "reddit.com" | "old.reddit.com"
@@ -6604,9 +6625,11 @@ fn load_cdp_http_response(
         };
     target
         .session
-        .navigate_html_with_policy_and_init(
+        .navigate_document_with_policy_and_init(
             &final_href,
             &body,
+            &content_type,
+            encoding,
             csp_slice,
             &init_script,
             replace_current,
@@ -6706,12 +6729,39 @@ fn navigate_cdp_target(
         target.url = url.to_owned();
         target.sync_metadata();
         return Ok(CdpNavigationOutcome::default());
-    } else if let Some(inline_html) = url.strip_prefix("data:text/html,") {
-        let decoded = percent_decode(inline_html);
-        let html_with_init = prepend_cdp_init_scripts(target, &decoded);
+    } else if url.starts_with("data:") {
+        let data = data_url::DataUrl::process(url).map_err(|e| e.to_string())?;
+        let (bytes, _) = data.decode_to_vec().map_err(|e| e.to_string())?;
+        let mime = data.mime_type();
+        let xml = mime.subtype == "xml" || mime.subtype.ends_with("+xml");
+        let content_type = if xml {
+            format!("{}/{}", mime.type_, mime.subtype)
+        } else {
+            "text/html".to_owned()
+        };
+        let (markup, encoding) =
+            agent_browser_dom::decode_document(&bytes, mime.get_parameter("charset"), !xml, None);
+        let markup = if target.script_execution_disabled {
+            strip_all_script_tags(&markup)
+        } else {
+            markup.into_owned()
+        };
+        let init_script = if target.script_execution_disabled {
+            String::new()
+        } else {
+            cdp_init_script(target)
+        };
         target
             .session
-            .navigate_html("https://agent-browser.local/data", &html_with_init)
+            .navigate_document_with_policy_and_init(
+                "https://agent-browser.local/data",
+                &markup,
+                &content_type,
+                encoding,
+                &[],
+                &init_script,
+                false,
+            )
             .map_err(|e| e.to_string())?;
         target.url = url.to_owned();
         target.sync_metadata();
@@ -7712,4 +7762,78 @@ fn extract_json_array_raw(json: &str, key: &str) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(test)]
+mod xhtml_navigation_tests {
+    use super::*;
+
+    const SOURCE: &str = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head>
+        <style><![CDATA[div{background:green;width:100px;height:100px}]]></style></head><body><div/>
+        <script><![CDATA[globalThis.seen = [document.contentType, document.characterSet,
+            document instanceof XMLDocument, document.querySelector('div').tagName,
+            1 < 2, globalThis.fromInit].join('|')]]></script>
+        </body></html>"#;
+
+    #[test]
+    fn cdp_http_uses_response_mime_and_runs_init_before_xml_scripts() {
+        let mut state = CdpEngineState::default();
+        let target = state.targets.get_mut("page-1").unwrap();
+        target
+            .init_scripts
+            .push(("xml-init".into(), "globalThis.fromInit = 42".into()));
+        let response = HttpResponse {
+            status: 200,
+            final_url: agent_browser_net::ParsedUrl::parse("http://xml.test/page.html").unwrap(),
+            redirect_chain: vec![],
+            headers: vec![(
+                "content-type".into(),
+                "application/xhtml+xml; charset=windows-1251".into(),
+            )],
+            body: SOURCE.as_bytes().to_vec(),
+            csp_headers: vec![],
+        };
+        load_cdp_http_response(target, response, CookieJar::default(), false).unwrap();
+        assert_eq!(
+            target.session.evaluate_to_string("seen").unwrap(),
+            "application/xhtml+xml|windows-1251|true|div|true|42"
+        );
+        assert_eq!(
+            target
+                .session
+                .evaluate_to_string("getComputedStyle(document.querySelector('div')).height")
+                .unwrap(),
+            "100px"
+        );
+        target
+            .session
+            .navigate_html("http://xml.test/next", "<p>next")
+            .unwrap();
+        target.session.go_back().unwrap();
+        assert_eq!(
+            target.session.evaluate_to_string("seen").unwrap(),
+            "application/xhtml+xml|windows-1251|true|div|true|42"
+        );
+    }
+
+    #[test]
+    fn cdp_data_urls_preserve_xml_mime_with_percent_or_base64_encoding() {
+        let mut state = CdpEngineState::default();
+        let target = state.targets.get_mut("page-1").unwrap();
+        let percent: String = SOURCE.bytes().map(|b| format!("%{b:02X}")).collect();
+        for url in [
+            format!("data:application/xhtml+xml;charset=UTF-8,{percent}"),
+            format!(
+                "data:application/xhtml+xml;base64,{}",
+                crate::encode_base64_bytes(SOURCE.as_bytes())
+            ),
+        ] {
+            navigate_cdp_target(target, &url, None).unwrap();
+            assert_eq!(target.url, url);
+            assert_eq!(
+                target.session.evaluate_to_string("seen").unwrap(),
+                "application/xhtml+xml|UTF-8|true|div|true|"
+            );
+        }
+    }
 }

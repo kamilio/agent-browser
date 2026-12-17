@@ -12,25 +12,8 @@ impl DocumentTree {
     /// Parse already-decoded markup in isolation. Only a complete document consumes
     /// nodes in the caller's tree; the reader never resolves an external resource.
     pub fn parse_xml_document(&mut self, markup: &str, url: &str) -> Result<NodeId, DomError> {
-        match self.parse_well_formed_xml_document(markup, url) {
-            Err(
-                DomError::SyntaxError(message)
-                | DomError::HierarchyRequest(message)
-                | DomError::InvalidInput(message)
-                | DomError::Namespace(message),
-            ) => {
-                let mut tree = Self::new(url, Some(self.limits()))?;
-                let el = tree.create_xml_element(
-                    Some("http://www.mozilla.org/newlayout/xml/parsererror.xml"),
-                    "parsererror",
-                )?;
-                let text = tree.create_text(&message)?;
-                tree.append(el, text)?;
-                tree.append(tree.root(), el)?;
-                self.import_parsed_document(tree, false)
-            }
-            result => result,
-        }
+        let parsed = parse_xml_document(markup, url, Some(self.limits()))?;
+        self.import_parsed_document(parsed, false)
     }
 
     pub fn parse_well_formed_xml_document(
@@ -43,8 +26,36 @@ impl DocumentTree {
     }
 }
 
+/// Parse an active XML document, retaining XML naming and CDATA nodes.
+/// Malformed markup produces an XML parser-error document, never an HTML tree.
+pub fn parse_xml_document(
+    markup: &str,
+    url: &str,
+    limits: Option<DocumentLimits>,
+) -> Result<DocumentTree, DomError> {
+    match parse(markup, url, limits.unwrap_or_default()) {
+        Err(
+            DomError::SyntaxError(message)
+            | DomError::HierarchyRequest(message)
+            | DomError::InvalidInput(message)
+            | DomError::Namespace(message),
+        ) => {
+            let mut tree = DocumentTree::new_xml(url, limits)?;
+            let el = tree.create_xml_element(
+                Some("http://www.mozilla.org/newlayout/xml/parsererror.xml"),
+                "parsererror",
+            )?;
+            let text = tree.create_text(&message)?;
+            tree.append(el, text)?;
+            tree.append(tree.root(), el)?;
+            Ok(tree)
+        }
+        result => result,
+    }
+}
+
 fn parse(markup: &str, url: &str, limits: DocumentLimits) -> Result<DocumentTree, DomError> {
-    let mut tree = DocumentTree::new(url, Some(limits))?;
+    let mut tree = DocumentTree::new_xml(url, Some(limits))?;
     if crate::utf16_code_units(markup) > limits.max_text_code_units {
         return Err(DomError::ResourceLimit(
             "XML source text limit exceeded".into(),

@@ -3809,12 +3809,13 @@ pub fn install_dom_bindings<'js>(
                             .tree
                             .get(nid)
                             .map(|node| {
-                                if node.in_html_document {
-                                    "text/html"
+                                if nid == dom.tree.root() {
+                                    dom.tree.content_type.to_string()
+                                } else if node.in_html_document {
+                                    "text/html".to_owned()
                                 } else {
-                                    "application/xml"
+                                    "application/xml".to_owned()
                                 }
-                                .to_owned()
                             })
                             .map_err(|e| throw_dom_err(&ctx, e)),
                         "publicId" | "systemId" => {
