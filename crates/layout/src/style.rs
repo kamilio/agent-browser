@@ -422,10 +422,18 @@ impl ComputedStyle {
 }
 
 #[derive(Clone, Debug)]
+struct CssDeclaration {
+    property: String,
+    value: String,
+    important: bool,
+    border: Option<Vec<(&'static str, String)>>,
+}
+
+#[derive(Clone, Debug)]
 struct CssRule {
     selector: String,
     parsed: Vec<agent_browser_dom::selectors::ComplexSelector>,
-    declarations: Vec<(String, String, bool)>,
+    declarations: Vec<CssDeclaration>,
     order: usize,
     layer_order: Vec<usize>,
     specificity: agent_browser_dom::Specificity,
@@ -555,9 +563,9 @@ impl StylesheetIndex {
     fn build(rules: Vec<CssRule>) -> Self {
         let mut index = Self {
             may_rollback: rules.iter().any(|r| {
-                r.declarations
-                    .iter()
-                    .any(|(p, v, _)| !p.starts_with("--") && crate::cascade::may_rollback(v))
+                r.declarations.iter().any(|d| {
+                    !d.property.starts_with("--") && crate::cascade::may_rollback(&d.value)
+                })
             }),
             rules,
             ..Self::default()
@@ -1032,7 +1040,23 @@ fn append_style_rule(
     out: &mut Vec<CssRule>,
     layer: &[String],
 ) {
-    let declarations = parse_declarations(body);
+    let declarations: Vec<_> = parse_declarations(body)
+        .into_iter()
+        .map(|(property, value, important)| {
+            // Keep variable-dependent declarations for the element's cascade.
+            // Literal border grammar and colors are shared by every match.
+            let border = (property.starts_with("border")
+                && crate::is_border_shorthand(&property)
+                && !crate::cascade::may_rollback(&value))
+            .then(|| border_declarations(&property, &value).unwrap_or_default());
+            CssDeclaration {
+                property,
+                value,
+                important,
+                border,
+            }
+        })
+        .collect();
     if declarations.is_empty() {
         return;
     }
@@ -1495,9 +1519,15 @@ fn compute_single_element_style(
             }
         }
         matched.sort_by(|a, b| {
-            a.2.2
-                .cmp(&b.2.2)
-                .then_with(|| if a.2.2 { b.3.cmp(a.3) } else { a.3.cmp(b.3) })
+            a.2.important
+                .cmp(&b.2.important)
+                .then_with(|| {
+                    if a.2.important {
+                        b.3.cmp(a.3)
+                    } else {
+                        a.3.cmp(b.3)
+                    }
+                })
                 .then_with(|| a.0.cmp(&b.0))
                 .then_with(|| a.1.cmp(&b.1))
         });
@@ -1528,9 +1558,14 @@ fn compute_single_element_style(
         // Pass 1: cascade custom properties (--*) across stylesheet rules and inline styles
         // so higher-specificity or inline variable overrides are finalized before var() consumers run.
         let mut final_custom_props: BTreeMap<&str, (&str, &[usize])> = BTreeMap::new();
-        for (_, _, (prop, val, important), layer) in &matched {
+        for (_, _, declaration, layer) in &matched {
+            let (prop, val, important) = (
+                &declaration.property,
+                &declaration.value,
+                declaration.important,
+            );
             if prop.starts_with("--") {
-                if *important {
+                if important {
                     important_props.insert(prop.clone());
                 }
                 final_custom_props.insert(prop.as_str(), (val.trim(), layer));
@@ -1548,13 +1583,10 @@ fn compute_single_element_style(
             let mut resolver = crate::css_variables::Resolver::new(
                 |name: &str, below: Option<&[usize]>| {
                     if let Some(below) = below {
-                        matched
-                            .iter()
-                            .rev()
-                            .find_map(|(_, _, (prop, value, _), layer)| {
-                                (prop == name && layer.as_slice() < below)
-                                    .then_some((value.trim(), layer.as_slice()))
-                            })
+                        matched.iter().rev().find_map(|(_, _, declaration, layer)| {
+                            (declaration.property == name && layer.as_slice() < below)
+                                .then_some((declaration.value.trim(), layer.as_slice()))
+                        })
                     } else {
                         final_custom_props.get(name).copied()
                     }
@@ -1573,8 +1605,15 @@ fn compute_single_element_style(
                 crate::cascade::select(
                     matched
                         .iter()
-                        .map(|(_, _, (p, v, i), layer)| {
-                            (p.as_str(), v.as_str(), *i, layer.as_slice(), false, None)
+                        .map(|(_, _, d, layer)| {
+                            (
+                                d.property.as_str(),
+                                d.value.as_str(),
+                                d.important,
+                                layer.as_slice(),
+                                false,
+                                None,
+                            )
                         })
                         .chain(inline_decls().map(|(p, v, i, pending)| {
                             (p, v, i, &[usize::MAX, usize::MAX][..], true, pending)
@@ -1597,8 +1636,24 @@ fn compute_single_element_style(
             }
         } else {
             // Pass 2: cascade ordinary properties using the finalized custom-property map.
-            for (_, _, (prop, val, important), _) in &matched {
+            for (_, _, declaration, _) in &matched {
+                let (prop, val, important) = (
+                    &declaration.property,
+                    &declaration.value,
+                    declaration.important,
+                );
                 if prop.starts_with("--") {
+                    continue;
+                }
+                if let Some(border) = &declaration.border {
+                    apply_border_declarations(
+                        &mut style,
+                        parent_style,
+                        border.iter().cloned(),
+                        important,
+                        &mut important_props,
+                        (viewport_w, viewport_h),
+                    );
                     continue;
                 }
                 apply_cascaded_declaration(
@@ -1606,7 +1661,7 @@ fn compute_single_element_style(
                     parent_style,
                     prop,
                     val,
-                    *important,
+                    important,
                     &mut important_props,
                     (viewport_w, viewport_h),
                 );
@@ -1713,16 +1768,7 @@ fn compute_single_element_style(
         }
         // Border geometry and computed readback use the same final widths. A
         // width declaration does not make the initial `none` style visible.
-        if style
-            .properties
-            .ordinary()
-            .range::<str, _>((
-                std::ops::Bound::Included("border-"),
-                std::ops::Bound::Excluded("border."),
-            ))
-            .next()
-            .is_some()
-        {
+        if style.properties.has_border() {
             let mut previous = None;
             let mut px: f32 = 0.;
             for (width_name, style_name, width) in [
@@ -1757,9 +1803,14 @@ fn compute_single_element_style(
                         .get(width_name)
                         .map_or("3px", String::as_str);
                     if previous != Some(raw) {
-                        let resolved =
-                            computed_border_width(raw, style.font_size, viewport_w, viewport_h)
-                                .unwrap_or(3.);
+                        // Literal components are already validated and normalized.
+                        let resolved = raw
+                            .strip_suffix("px")
+                            .and_then(|number| number.parse::<f32>().ok())
+                            .or_else(|| {
+                                computed_border_width(raw, style.font_size, viewport_w, viewport_h)
+                            })
+                            .unwrap_or(3.);
                         px = if resolved > 0. {
                             resolved.floor().max(1.)
                         } else {
@@ -2071,6 +2122,59 @@ pub fn unicode_titlecase_mapping(ch: char) -> Option<&'static str> {
     }
 }
 
+// Parse grammar and colors once; lengths and CSS-wide keywords still depend
+// on the matched element's cascade and final font size.
+fn border_declarations(property: &str, value: &str) -> Option<Vec<(&'static str, String)>> {
+    let mut declarations = crate::parse_border_components(property, value)?;
+    let mut last_color: Option<(String, String)> = None;
+    for (name, value) in &mut declarations {
+        if !name.ends_with("-color")
+            || matches!(
+                value.as_str(),
+                "currentcolor" | "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+            )
+        {
+            continue;
+        }
+        if let Some((raw, computed)) = &last_color
+            && raw == value
+        {
+            *value = computed.clone();
+        } else {
+            let computed = normalize_css_color(value);
+            let raw = std::mem::replace(value, computed.clone());
+            last_color = Some((raw, computed));
+        }
+    }
+    Some(declarations)
+}
+
+fn apply_border_declarations(
+    style: &mut ComputedStyle,
+    parent: Option<&ComputedStyle>,
+    declarations: impl IntoIterator<Item = (&'static str, String)>,
+    important: bool,
+    important_props: &mut std::collections::BTreeSet<String>,
+    viewport: (f32, f32),
+) {
+    for (name, value) in declarations {
+        if !important && important_props.contains(name) {
+            continue;
+        }
+        if important {
+            important_props.insert(name.to_owned());
+        }
+        if matches!(
+            value.as_str(),
+            "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+        ) {
+            apply_declaration_with_viewport(style, parent, name, &value, viewport.0, viewport.1);
+        } else {
+            style.properties.insert_border(name, value);
+        }
+    }
+}
+
 // Expand shorthands after variable substitution, before longhand importance checks.
 fn apply_cascaded_declaration(
     style: &mut ComputedStyle,
@@ -2135,41 +2239,20 @@ fn apply_cascaded_declaration(
         }
     } else if prop.starts_with("border") && crate::is_border_shorthand(prop) {
         let resolved = resolve_css_variables_with_custom(value, style.properties.custom());
-        let declarations = crate::parse_border_shorthand(prop, resolved.trim()).or_else(|| {
+        let declarations = border_declarations(prop, resolved.trim()).or_else(|| {
             (resolved.trim() != value.trim())
-                .then(|| crate::parse_border_shorthand(prop, "unset"))
+                .then(|| border_declarations(prop, "unset"))
                 .flatten()
         });
         if let Some(declarations) = declarations {
-            let mut last_color: Option<(String, String)> = None;
-            for (name, value) in declarations {
-                if !important && important_props.contains(&name) {
-                    continue;
-                }
-                if important {
-                    important_props.insert(name.clone());
-                }
-                if matches!(
-                    value.as_str(),
-                    "inherit" | "initial" | "unset" | "revert" | "revert-layer"
-                ) {
-                    apply_declaration_with_viewport(
-                        style, parent, &name, &value, viewport.0, viewport.1,
-                    );
-                } else if name.ends_with("-color") && value != "currentcolor" {
-                    if last_color.as_ref().is_none_or(|(raw, _)| raw != &value) {
-                        let computed = normalize_css_color(&value);
-                        last_color = Some((value, computed));
-                    }
-                    style
-                        .properties
-                        .insert(name, last_color.as_ref().unwrap().1.clone());
-                } else {
-                    // The shorthand parser already validated and normalized these
-                    // components. Relative widths are resolved with the final font.
-                    style.properties.insert(name, value);
-                }
-            }
+            apply_border_declarations(
+                style,
+                parent,
+                declarations,
+                important,
+                important_props,
+                viewport,
+            );
         }
     } else if important || !important_props.contains(prop) {
         if important

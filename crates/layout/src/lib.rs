@@ -3126,6 +3126,36 @@ pub fn is_border_shorthand(name: &str) -> bool {
 
 /// Expands a CSS border shorthand (`border`, `border-top`, `border-width`, etc.) into longhands (`src/css-border.ts`).
 pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String, String)>> {
+    Some(
+        parse_border_components(property, value)?
+            .into_iter()
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect(),
+    )
+}
+
+pub(crate) fn parse_border_components(
+    property: &str,
+    value: &str,
+) -> Option<Vec<(&'static str, String)>> {
+    const NAMES: [[&str; 3]; 4] = [
+        ["border-top-width", "border-top-style", "border-top-color"],
+        [
+            "border-right-width",
+            "border-right-style",
+            "border-right-color",
+        ],
+        [
+            "border-bottom-width",
+            "border-bottom-style",
+            "border-bottom-color",
+        ],
+        [
+            "border-left-width",
+            "border-left-style",
+            "border-left-color",
+        ],
+    ];
     if value.len() > 4096 {
         return None;
     }
@@ -3157,7 +3187,7 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
             _ => "3px none currentcolor",
         };
         return Some(
-            parse_border_shorthand(&prop, initial)?
+            parse_border_components(&prop, initial)?
                 .into_iter()
                 .map(|(name, _)| (name, word.clone()))
                 .collect(),
@@ -3191,31 +3221,35 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
             };
             vals.push(norm);
         }
-        let top = vals[0].clone();
-        let right = vals.get(1).unwrap_or(&vals[0]).clone();
-        let bottom = vals.get(2).unwrap_or(&vals[0]).clone();
-        let left = vals
-            .get(3)
-            .unwrap_or(vals.get(1).unwrap_or(&vals[0]))
-            .clone();
-        let expanded = [top, right, bottom, left];
+        let indices = [
+            0,
+            usize::from(vals.len() > 1),
+            if vals.len() > 2 { 2 } else { 0 },
+            if vals.len() > 3 {
+                3
+            } else {
+                usize::from(vals.len() > 1)
+            },
+        ];
+        let component = match suffix {
+            "width" => 0,
+            "style" => 1,
+            _ => 2,
+        };
         return Some(
-            sides
-                .iter()
+            indices
+                .into_iter()
                 .enumerate()
-                .map(|(i, s)| (format!("border-{s}-{suffix}"), expanded[i].clone()))
+                .map(|(side, index)| (NAMES[side][component], vals[index].clone()))
                 .collect(),
         );
     }
-    let target_sides: Vec<&str> = if prop == "border" {
-        sides.to_vec()
+    let target_sides = if prop == "border" {
+        0..4
     } else {
         let s = prop.strip_prefix("border-")?;
-        if sides.contains(&s) {
-            vec![s]
-        } else {
-            return None;
-        }
+        let side = sides.iter().position(|name| *name == s)?;
+        side..side + 1
     };
     let mut width = None;
     let mut style = None;
@@ -3243,9 +3277,9 @@ pub fn parse_border_shorthand(property: &str, value: &str) -> Option<Vec<(String
     let c = color.unwrap_or_else(|| "currentcolor".to_owned());
     let mut out = Vec::with_capacity(target_sides.len() * 3);
     for side in target_sides {
-        out.push((format!("border-{side}-width"), w.clone()));
-        out.push((format!("border-{side}-style"), s.clone()));
-        out.push((format!("border-{side}-color"), c.clone()));
+        out.push((NAMES[side][0], w.clone()));
+        out.push((NAMES[side][1], s.clone()));
+        out.push((NAMES[side][2], c.clone()));
     }
     Some(out)
 }

@@ -9164,9 +9164,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             const id = sym ? element[sym] : 0;
             if (prop.startsWith('--')) return id ? host.getComputedProperty(id, prop) : '';
             const val = id ? host.getComputedProperty(id, prop) : '';
+            if (val && !val.includes('var(')) return val;
             // Unequal computed sides serialize border to an empty string.
             if (prop === 'border') return val;
-            if (val && !String(val).includes('var(')) return val;
             const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
                 ? element.style.getPropertyValue(prop)
                 : '';

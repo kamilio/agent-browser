@@ -144,23 +144,19 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
-- [ ] Resolve the measured computed-style membership costs against `c230aac0`
-  before promotion. Nine paired release CDP runs at 400×300 measured 100 border
-  edits with computed reads at 1.772 → 1.868 ms (+0.095 ms paired), 1,000
-  rotating font writes at 5.633 → 5.688 ms (+0.057 ms paired), and 20 stylesheet
-  replacements affecting 100 bordered nodes at 10.928 → 11.073 ms
-  (+0.123 ms paired). Recheck the small +0.005 ms paired increase in 100-node
-  bordered layout alongside ordinary styles, unique borders and screenshots.
-  Preserve supported-name membership, unknown/custom-property handling,
-  empty computed border shorthands, reference pixels and live Zoom/Okta login.
 - [ ] Resolve the remaining border-computation costs against `3a3862ba` before
   promotion. Nine paired release CDP runs at 400×300 measured 100 bordered
-  layout nodes at 2.236 → 2.508 ms (+0.266 ms paired), 100 unique functional-color
-  borders at 2.322 → 2.561 ms (+0.238 ms paired), and 20 stylesheet replacements
-  affecting 100 bordered nodes at 5.493 → 10.882 ms (+5.356 ms paired).
+  layout nodes at 2.284 → 2.415 ms (+0.072 ms paired), 100 unique functional-color
+  borders at 2.334 → 2.455 ms (+0.109 ms paired), and 20 stylesheet replacements
+  affecting 100 bordered nodes at 5.474 → 6.519 ms (+1.035 ms paired).
+  Build archived baselines in isolated target directories: the shared Cargo
+  target reused a newer layout library when archive timestamps were older than
+  cached artifacts. Verify baseline behavior before using its measurements.
   Preserve default/hidden widths,
   shorthand priority, invalid-substitution resets, final-font resolution,
-  computed shorthand readback, border-box geometry, child offsets and pixels.
+  computed shorthand readback and membership, border-box geometry, child offsets
+  and pixels. Shared stylesheet components must remain independent of each
+  element's variables, font, color, inheritance and later edits.
   Keep case-insensitive border-color keywords, inherited currentColor semantics,
   and final-color changes consistent in computed values and paint. Recheck
   ordinary style edits/layout, rotating and complex fonts, and screenshots
