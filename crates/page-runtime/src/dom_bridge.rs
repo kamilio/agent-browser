@@ -3046,10 +3046,14 @@ pub fn install_dom_bindings<'js>(
                     .tree
                     .get(NodeId(id as u64))
                     .map_err(|e| throw_dom_err(&ctx, e))?;
+                let dimension = |name| {
+                    node.attribute_index_ns(None, name)
+                        .map(|i| node.attributes[i].1.as_str())
+                };
                 Ok::<_, rquickjs::Error>(rquickjs::convert::List(
                     agent_browser_dom::resolve_canvas_intrinsic_size(
-                        node.get_attribute("width"),
-                        node.get_attribute("height"),
+                        dimension("width"),
+                        dimension("height"),
                     ),
                 ))
             })?,
@@ -3057,6 +3061,23 @@ pub fn install_dom_bindings<'js>(
     }
 
     // 6. Attributes
+    {
+        let st = state.clone();
+        host.set(
+            "isCanvasDimensionAttribute",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, name: String| {
+                let dom = st.borrow();
+                let node = dom
+                    .tree
+                    .get(NodeId(id))
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok::<_, JsError>(node.attribute_index(&name).is_some_and(|i| {
+                    node.attribute_namespace(i).is_none()
+                        && matches!(node.attribute_local_name(i), "width" | "height")
+                }))
+            })?,
+        )?;
+    }
     {
         let st = state.clone();
         host.set(

@@ -1755,12 +1755,72 @@
         }
     };
     const canvasPaints = new WeakSet();
+    const canvasBlack = ['#000000',0xff000000,0xff000000];
+    let resetCanvas;
     const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
         #space;
-        constructor(token,space) {
+        #state;
+        #canvas;
+        #saved = [];
+        constructor(token,space,state,canvas) {
             if (token !== host) throw new TypeError('Illegal constructor');
             this.#space = space;
+            this.#state = state;
+            this.#canvas = canvas;
         }
+        static {
+            resetCanvas = (canvas,context=canvas._ctx2d) => {
+                if (context) {
+                    const state=context.#state;
+                    state.fill=state.stroke=canvasBlack;state.alpha=1;
+                    state.textAlign='start';state.textBaseline='alphabetic';
+                    context.font='10px sans-serif';context.#saved.length=0;
+                    context._pathShapes=undefined;
+                }
+                canvas._pixels=null;
+                canvas._pixelsDirty=true;
+                canvas.removeAttribute('data-canvas-ops');
+            };
+        }
+        get canvas() { return this.#canvas; }
+        #parseStyle(value,previous) {
+            if (canvasPaints.has(value)) return [value,canvasBlack[1],canvasBlack[2]];
+            if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
+                value = `rgb(${value.r*100}% ${value.g*100}% ${value.b*100}% / ${value.a ?? 1})`;
+            else value = String(value);
+            if (value.toLowerCase() === 'currentcolor') value = getComputedStyle(this.canvas).color || 'black';
+            if (value === previous[0]) return previous;
+            return host.canvasStyle(value,this.#space==='display-p3') ?? previous;
+        }
+        get fillStyle() { return this.#state.fill[0]; }
+        set fillStyle(value) { this.#state.fill=this.#parseStyle(value,this.#state.fill); }
+        get strokeStyle() { return this.#state.stroke[0]; }
+        set strokeStyle(value) { this.#state.stroke=this.#parseStyle(value,this.#state.stroke); }
+        get globalAlpha() { return this.#state.alpha; }
+        set globalAlpha(value) { value=Number(value);if (value>=0 && value<=1) this.#state.alpha=value; }
+        get textAlign() { return this.#state.textAlign; }
+        set textAlign(value) {
+            value=`${value}`;
+            if (value==='start' || value==='end' || value==='left' || value==='right' || value==='center') this.#state.textAlign=value;
+        }
+        get textBaseline() { return this.#state.textBaseline; }
+        set textBaseline(value) {
+            value=`${value}`;
+            if (value==='top' || value==='hanging' || value==='middle' || value==='alphabetic' || value==='ideographic' || value==='bottom') this.#state.textBaseline=value;
+        }
+        save() {
+            const s=this.#state;
+            this.#saved.push(s.fill,s.stroke,s.alpha,this.font,s.textAlign,s.textBaseline);
+        }
+        restore() {
+            const saved=this.#saved, end=saved.length;
+            if (!end) return;
+            const s=this.#state;
+            s.fill=saved[end-6];s.stroke=saved[end-5];s.alpha=saved[end-4];
+            this.font=saved[end-3];s.textAlign=saved[end-2];s.textBaseline=saved[end-1];
+            saved.length=end-6;
+        }
+        reset() { resetCanvas(this.canvas,this); }
         createImageData(w,h,settings) {
             const space = this.#space;
             if (arguments.length === 1 && host.imageDataView(w)) {
@@ -2029,6 +2089,7 @@
         const oldValue = observed || typeChange ? host.attrNS('get', el[ID], ns, localName, '') ?? null : null;
         const hasPolicy = host.attrNS(op, el[ID], ns, name, v);
         if (attached) attached();
+        if (!ns && (name === 'width' || name === 'height') && el instanceof HTMLCanvasElement) resetCanvas(el);
         if ((!ns && name === 'src' && el instanceof HTMLScriptElement) ||
             (localName === 'href' && (!ns || ns === xlinkNS) && el instanceof SVGScriptElement)) host.prepareScripts([el[ID]]);
         if (!ns && (name === 'src' || name === 'srcdoc') && el instanceof HTMLIFrameElement) frameSourceChanged(el, name, v);
@@ -2299,6 +2360,9 @@
             const observed = host.hasMutationObservers;
             const oldValue = observed ? this.getAttribute(k) : null;
             const hasPolicy = host.setAttr(this[ID], k, v);
+            if ((lower === 'width' || lower === 'height') && this instanceof HTMLCanvasElement) {
+                if (host.isCanvasDimensionAttribute(this[ID],k)) resetCanvas(this);
+            }
             if (lower.startsWith('on') && (k === lower || (this.namespaceURI === htmlNS && this.ownerDocument.contentType === 'text/html')))
                 updateHandler(this, lower, v, hasPolicy);
             if (typeChange) inputTypeChanged(this, oldType, v);
@@ -2312,9 +2376,11 @@
             const typeChange = key.toLowerCase() === 'type' && this instanceof HTMLInputElement;
             const oldType = typeChange && this.getAttribute(key);
             const handler = key.toLowerCase();
+            const resetSize = (handler==='width' || handler==='height') && this instanceof HTMLCanvasElement && host.isCanvasDimensionAttribute(this[ID],key);
             const removedHandler = handlerValues.has(handler) && this.hasAttribute(key);
             const frameSource = (handler === 'src' || handler === 'srcdoc') && this instanceof HTMLIFrameElement && this.hasAttribute(key);
             host.removeAttr(this[ID], key);
+            if (resetSize) resetCanvas(this);
             if (frameSource) frameSourceChanged(this, handler, this.src);
             if (removedHandler) updateHandler(this, handler, null);
             if (typeChange) inputTypeChanged(this, oldType, '');
@@ -2336,6 +2402,7 @@
             const ns = namespace == null || namespace === '' ? null : String(namespace);
             const name = String(localName), oldValue = this.getAttributeNS(ns, name);
             host.attrNS('remove', this[ID], ns, name, '');
+            if (!ns && oldValue!==null && (name==='width' || name==='height') && this instanceof HTMLCanvasElement) resetCanvas(this);
             if (!ns && oldValue !== null && (name === 'src' || name === 'srcdoc') && this instanceof HTMLIFrameElement)
                 frameSourceChanged(this, name, this.src);
             if (!ns && oldValue !== null && name.startsWith('on')) updateHandler(this, name, null);
@@ -3569,10 +3636,6 @@
         set width(v) {
             const nextW = Math.max(0, Math.floor(Number(v) || 0));
             this.setAttribute('width', String(nextW));
-            if (this.tagName === 'CANVAS') {
-                const h = this.height;
-                this._pixels = (nextW > 0 && h > 0) ? new Uint8ClampedArray(nextW * h * 4) : new Uint8ClampedArray(0);
-            }
         }
         get height() {
             const raw = this.getAttribute('height');
@@ -3584,10 +3647,6 @@
         set height(v) {
             const nextH = Math.max(0, Math.floor(Number(v) || 0));
             this.setAttribute('height', String(nextH));
-            if (this.tagName === 'CANVAS') {
-                const w = this.width;
-                this._pixels = (w > 0 && nextH > 0) ? new Uint8ClampedArray(w * nextH * 4) : new Uint8ClampedArray(0);
-            }
         }
         getContext(contextType, attrs) {
             const ctxTypeLower = String(contextType).toLowerCase();
@@ -3614,19 +3673,7 @@
             const space = attrs?.colorSpace ?? 'srgb';
             if (space !== 'srgb' && space !== 'display-p3') throw new TypeError('Invalid canvas color space');
             canvas._pixelColorSpace = space;
-            const black = ['#000000',0xff000000,0xff000000];
-            let fill = black, stroke = black, alpha = 1;
-            let textAlign = 'start', textBaseline = 'alphabetic';
-            const parseStyle = (value, previous) => {
-                if (canvasPaints.has(value)) return [value,black[1],black[2]];
-                if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
-                    value = `rgb(${value.r*100}% ${value.g*100}% ${value.b*100}% / ${value.a ?? 1})`;
-                else value = String(value);
-                if (value.toLowerCase() === 'currentcolor') value = getComputedStyle(canvas).color || 'black';
-                if (value === previous[0]) return previous;
-                return host.canvasStyle(value,space==='display-p3') ?? previous;
-            };
-            const states = [];
+            const state = {fill:canvasBlack,stroke:canvasBlack,alpha:1,textAlign:'start',textBaseline:'alphabetic'};
             const opaqueFrames = new WeakSet();
             const ensurePixels = (w = canvas.width, h = canvas.height) => {
                 if (!canvas._pixels || canvas._pixels.length !== w * h * 4) {
@@ -3645,7 +3692,7 @@
                 const left=Math.max(0,Math.floor(Math.min(x,x+w))), top=Math.max(0,Math.floor(Math.min(y,y+h)));
                 const right=Math.min(cw,Math.ceil(Math.max(x,x+w))), bottom=Math.min(ch,Math.ceil(Math.max(y,y+h)));
                 if (right<=left || bottom<=top) return;
-                const buf=ensurePixels(cw,ch), packed=fill[1], a=Math.round((packed>>>24)*alpha);
+                const buf=ensurePixels(cw,ch), packed=state.fill[1], a=Math.round((packed>>>24)*state.alpha);
                 if (!clear && !a) return;
                 if (clear || a===255) {
                     const words=new Uint32Array(buf.buffer,buf.byteOffset,buf.byteLength/4), pixel=clear ? 0 : packed;
@@ -3658,8 +3705,8 @@
                     const bounds=`${left}|${top}|${right-left}|${bottom-top}`;
                     if (clear) recordOp(`clearRect|${bounds}`);
                     else {
-                        const rgb=fill[2];
-                        const css = a===255 && typeof fill[0]==='string' && fill[0][0]==='#' ? fill[0] :
+                        const rgb=state.fill[2];
+                        const css = a===255 && typeof state.fill[0]==='string' && state.fill[0][0]==='#' ? state.fill[0] :
                             `rgba(${rgb&255},${(rgb>>>8)&255},${(rgb>>>16)&255},${a/255})`;
                         const op=`fillRect|${bounds}|${css}`;
                         if (a===255 && left===0 && right===cw && top===0 && bottom===ch) canvas.setAttribute('data-canvas-ops',op);
@@ -3675,8 +3722,7 @@
                 cachedTextRun={text,font,run};
                 return run;
             };
-            this._ctx2d = Object.assign(new PageContext2D(host,space),{
-                canvas,
+            this._ctx2d = Object.assign(new PageContext2D(host,space,state,canvas),{
                 font: '10px sans-serif',
                 fillRect(x,y,w,h) { paintRect(x,y,w,h,false); },
                 clearRect(x,y,w,h) { paintRect(x,y,w,h,true); },
@@ -3687,6 +3733,7 @@
                     const run=textRun(text,String(this.font),true);
                     const scale=maxWidth===undefined || run.width===0 ? 1 : Math.min(1,Number(maxWidth)/run.width);
                     const width=run.width*scale;
+                    const {textAlign,textBaseline}=state;
                     if(textAlign==='center') x-=width/2;
                     else if(textAlign==='right' || textAlign==='end') x-=width;
                     if(textBaseline==='top') y+=run.ascent;
@@ -3694,7 +3741,7 @@
                     else if(textBaseline==='middle') y+=(run.ascent-run.descent)/2;
                     else if(textBaseline==='bottom' || textBaseline==='ideographic') y-=run.descent;
                     const buf=ensurePixels(),bytes=new Uint8Array(buf.buffer),cw=canvas.width,ch=canvas.height;
-                    const color=fill[1],opacity=(color>>>24)*alpha/255;
+                    const color=state.fill[1],opacity=(color>>>24)*state.alpha/255;
                     for(const [advance,offsetY,glyph] of run.glyphs) {
                         const left=x+(advance+glyph.left)*scale,top=y+offsetY+glyph.top;
                         host.canvasGlyph(glyph.mask,bytes,[glyph.width,glyph.height,cw,ch],[left,top,scale],color>>>0,opacity);
@@ -3703,6 +3750,7 @@
                 strokeText() {},
                 measureText(text) {
                     const run=textRun(String(text),String(this.font),false);
+                    const {textAlign,textBaseline}=state;
                     const x=textAlign==='center' ? run.width/2 : textAlign==='right' || textAlign==='end' ? run.width : 0;
                     const y=textBaseline==='top' ? run.ascent : textBaseline==='hanging' ? run.ascent*0.8 :
                         textBaseline==='middle' ? (run.ascent-run.descent)/2 :
@@ -3755,13 +3803,6 @@
                     }
                 },
                 clip() {},
-                save() { states.push([fill,stroke,alpha,this.font,textAlign,textBaseline]); },
-                restore() {
-                    const saved=states.pop();
-                    if (!saved) return;
-                    fill=saved[0];stroke=saved[1];alpha=saved[2];
-                    this.font=saved[3];textAlign=saved[4];textBaseline=saved[5];
-                },
                 scale() {},
                 rotate() {},
                 translate() {},
@@ -3831,17 +3872,17 @@
                     const buf = ensurePixels(cw,ch);
                     let bytes = new Uint8Array(srcPixels.buffer,srcPixels.byteOffset,srcPixels.byteLength);
                     const dest = new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength);
-                    if (alpha===1 && frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
+                    if (state.alpha===1 && frame && opaqueFrames.has(imgSource) && dx === 0 && dy === 0 && dw === cw && dh === ch &&
                         bufW === cw && bufH === ch && sx === 0 && sy === 0 && sw === srcW && sh === srcH) {
                         dest.set(bytes);
                     } else {
                         if (bytes.buffer === dest.buffer) bytes = bytes.slice();
                         const opaque = host.canvasDrawPixels(bytes,dest,[bufW,bufH,cw,ch],
-                            [sx*bufW/srcW,sy*bufH/srcH,sw*bufW/srcW,sh*bufH/srcH],[dx,dy,dw,dh],alpha);
+                            [sx*bufW/srcW,sy*bufH/srcH,sw*bufW/srcW,sh*bufH/srcH],[dx,dy,dw,dh],state.alpha);
                         if (frame && opaque) opaqueFrames.add(imgSource);
                     }
-                    if (srcUrl && alpha>0) {
-                        recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl.replaceAll('%','%25').replaceAll(';','%3B').replaceAll('|','%7C')}|${alpha}`);
+                    if (srcUrl && state.alpha>0) {
+                        recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl.replaceAll('%','%25').replaceAll(';','%3B').replaceAll('|','%7C')}|${state.alpha}`);
                     }
                 },
                 getImageData(sx,sy,sw,sh,settings) {
@@ -3893,13 +3934,6 @@
                     else for (let row=top;row<bottom;row++)
                         buf.set(data.subarray((row*iw+left)*4,(row*iw+right)*4),((dy+row)*cw+dx+left)*4);
                 },
-            });
-            Object.defineProperties(this._ctx2d,{
-                fillStyle: {get:()=>fill[0],set:v=>{fill=parseStyle(v,fill);}},
-                strokeStyle: {get:()=>stroke[0],set:v=>{stroke=parseStyle(v,stroke);}},
-                globalAlpha: {get:()=>alpha,set:v=>{v=Number(v); if (v>=0 && v<=1) alpha=v;}},
-                textAlign: {get:()=>textAlign,set:v=>{v=`${v}`; if (v==='start' || v==='end' || v==='left' || v==='right' || v==='center') textAlign=v;}},
-                textBaseline: {get:()=>textBaseline,set:v=>{v=`${v}`; if (v==='top' || v==='hanging' || v==='middle' || v==='alphabetic' || v==='ideographic' || v==='bottom') textBaseline=v;}},
             });
             return this._ctx2d;
         }
@@ -5175,10 +5209,11 @@
     class HTMLFormElement extends HTMLElement {}
     class HTMLCanvasElement extends HTMLElement {
         get width() { return host.canvasSize(this[ID])[0]; }
-        set width(value) { super.width = value; }
+        set width(value) { this.setAttribute('width',String(value >>> 0)); }
         get height() { return host.canvasSize(this[ID])[1]; }
-        set height(value) { super.height = value; }
+        set height(value) { this.setAttribute('height',String(value >>> 0)); }
     }
+    Object.defineProperty(HTMLCanvasElement.prototype,Symbol.toStringTag,{value:'HTMLCanvasElement',configurable:true});
     function frameState(el, parentBaseUrl) {
         const cached = el?._frameState;
         if (cached?.fetchOk && cached.owner === docObj && cached.mockHtml === el._mockHtml &&

@@ -32,22 +32,24 @@ prototype results do not establish support in the deployed browser.
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
-  loading, canvas font units, validation and resize reset, text direction, script
+  loading, canvas font units and validation, text direction, script
   segmentation and fallback coverage.
   Verify dynamic font/style changes in both document and worker contexts, and
   compare shaped text metrics and rendered pixels with upstream references.
   Reduce the remaining canvas measurement and state overhead before expanding
   font rendering to documents; check repeated and changing text separately.
   Nine paired release runs measured 1,000 save/change/restore cycles at
-  0.62 → 0.85 ms and 100 context creations at 1.62 → 1.76 ms with text-state
-  restoration and enum validation; retain that behavior while reducing the cost.
+  0.64 → 1.01 ms against the pre-text-state reference, and 0.93 → 1.01 ms against
+  the preceding implementation. Retain text-state restoration, enum validation
+  and the shared context accessors while reducing this remaining cost.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit
   testing and reference images, not only computed values. Vertical-grid overflow
   references still differ in block sizes and outline thickness.
-- [ ] Close remaining canvas text, shadows, filters, smoothing, float/wide-gamut
-  storage, dashed-stroke hit testing and SVG-path parsing gaps. Run worker and
+- [ ] Close remaining canvas transforms, line styles and compositing state,
+  advanced text options, shadows, filters, smoothing, float/wide-gamut storage,
+  dashed-stroke hit testing and SVG-path parsing gaps. Run worker and
   reference-image coverage as well as Window assertions.
 - [ ] Finish Web Audio automation-rate selection, graph/parameter changes during
   offline suspension, feedback cycles and decoding beyond PCM16 WAV. Verify
