@@ -43,8 +43,9 @@ prototype results do not establish support in the deployed browser.
   median paired increase of 0.13 ms. Preserve the readonly interface, immutable
   snapshots and gains for repeated/changing text while removing that remainder.
   Nine paired release runs measured 1,000 save/change/restore cycles at
-  0.64 → 1.01 ms against the pre-text-state reference, and 0.93 → 1.01 ms against
-  the preceding implementation. Retain text-state restoration, enum validation
+  0.61 → 0.95 ms against the pre-text-state reference (`2efacea6`, which does not
+  restore text state), and 0.90 → 0.94 ms against `7c4bc405`; median paired
+  increases are 0.34 and 0.055 ms. Retain text-state restoration, enum validation
   and the shared context accessors while reducing this remaining cost.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table

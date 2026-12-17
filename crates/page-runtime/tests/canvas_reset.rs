@@ -15,6 +15,97 @@ fn page() -> PageRuntime {
     .unwrap()
 }
 
+const STATE_SETTER_CHECKS: &str = r#"
+    function check(value,message){if(!value)throw Error(message)}
+    x.fillStyle='red';x.strokeStyle='blue';x.globalAlpha=.5;
+    x.textAlign='center';x.textBaseline='middle';x.save();
+    for(const [key,values] of [
+        ['textAlign',['start','end','left','right','center']],
+        ['textBaseline',['top','hanging','middle','alphabetic','ideographic','bottom']]
+    ]) {
+        for(const value of values) {
+            x[key]=value;check(x[key]===value,'valid enum '+key);
+            const hints=[];
+            x[key]={[Symbol.toPrimitive](hint){hints.push(hint);return value}};
+            check(x[key]===value && hints.join(',')==='string','enum conversion '+key);
+        }
+        const before=x[key];
+        for(const value of ['',null,undefined,'CENTER','constructor','toString','valueOf','hasOwnProperty','__proto__','__defineGetter__','toLocaleString']) {
+            x[key]=value;check(x[key]===before,'invalid enum '+key+'/'+value);
+        }
+    }
+    for(const [key,values] of [
+        ['textAlign',[Symbol()]],['textBaseline',[Symbol()]],
+        ['fillStyle',[Symbol()]],['strokeStyle',[Symbol()]],
+        ['globalAlpha',[Symbol(),0n,1n,Object(1n),{valueOf(){return 1n}}]]
+    ])for(const value of values) {
+        const before=x[key];let error;
+        try{x[key]=value}catch(e){error=e}
+        check(error instanceof TypeError && Object.is(x[key],before),'failed conversion '+key);
+    }
+    for(const value of [-1,1.1,NaN,Infinity,-Infinity,undefined]) {
+        const before=x.globalAlpha;x.globalAlpha=value;
+        check(Object.is(x.globalAlpha,before),'out-of-range alpha');
+    }
+    for(const [value,expected] of [[false,0],[true,1],['0.25',.25],[null,0],[-0,-0]]) {
+        x.globalAlpha=value;check(Object.is(x.globalAlpha,expected),'numeric alpha conversion');
+    }
+    const hints=[];
+    x.globalAlpha={[Symbol.toPrimitive](hint){hints.push(hint);return .75}};
+    check(x.globalAlpha===.75 && hints.join(',')==='number','alpha conversion hint');
+    x.fillStyle={toString(){return 'lime'}};x.strokeStyle={toString(){return 'yellow'}};
+    check(x.fillStyle==='#00ff00' && x.strokeStyle==='#ffff00','paint string conversion');
+    x.save();x.globalAlpha=.25;x.textAlign='left';x.restore();
+    check(x.globalAlpha===.75 && x.textAlign==='center','inner state restored');
+    x.restore();
+    check(x.fillStyle==='#ff0000' && x.strokeStyle==='#0000ff' && x.globalAlpha===.5 &&
+        x.textAlign==='center' && x.textBaseline==='middle','outer state restored');
+    x.fillRect(0,0,1,1);
+    check(Array.from(x.getImageData(0,0,1,1).data).join(',')==='255,0,0,128','restored paint');
+"#;
+
+#[test]
+fn canvas_state_setters_follow_browser_conversion_and_restore_rules() {
+    page()
+        .evaluate(
+            &format!(
+                "for(const offscreen of [false,true]){{
+                const c=offscreen?new OffscreenCanvas(4,4):document.createElement('canvas');
+                c.width=c.height=4;const x=c.getContext('2d');{STATE_SETTER_CHECKS}
+            }}"
+            ),
+            "canvas-state.js",
+            Duration::from_secs(3),
+        )
+        .unwrap();
+}
+
+#[test]
+fn worker_canvas_state_setters_follow_browser_conversion_and_restore_rules() {
+    let mut page = page();
+    let timeout = Duration::from_secs(3);
+    page.evaluate(
+        &format!(
+            "let result;const url=URL.createObjectURL(new Blob([`try{{
+                const c=new OffscreenCanvas(4,4),x=c.getContext('2d');
+                {STATE_SETTER_CHECKS};postMessage('ok');
+            }}catch(e){{postMessage(String(e))}}`],{{type:'text/javascript'}}));
+            const worker=new Worker(url);
+            worker.onmessage=e=>{{result=e.data;worker.terminate();URL.revokeObjectURL(url)}};"
+        ),
+        "worker-state.js",
+        timeout,
+    )
+    .unwrap();
+    page.advance_timers(Duration::from_millis(50), timeout)
+        .unwrap();
+    assert_eq!(
+        page.evaluate_to_string("result", "check.js", timeout)
+            .unwrap(),
+        "ok"
+    );
+}
+
 #[test]
 fn dimension_mutations_reset_pixels_paths_text_and_saved_states() {
     page().evaluate(r#"

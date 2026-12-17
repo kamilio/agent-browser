@@ -1779,6 +1779,8 @@
     Object.defineProperty(PageTextMetrics.prototype,Symbol.toStringTag,{value:'TextMetrics',configurable:true});
     const canvasPaints = new WeakSet();
     const canvasBlack = ['#000000',0xff000000,0xff000000];
+    const canvasTextAligns = {__proto__:null,start:true,end:true,left:true,right:true,center:true};
+    const canvasTextBaselines = {__proto__:null,top:true,hanging:true,middle:true,alphabetic:true,ideographic:true,bottom:true};
     let resetCanvas;
     const PageContext2D = globalThis.CanvasRenderingContext2D = class CanvasRenderingContext2D {
         #space;
@@ -1810,26 +1812,26 @@
             if (canvasPaints.has(value)) return [value,canvasBlack[1],canvasBlack[2]];
             if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
                 value = `rgb(${value.r*100}% ${value.g*100}% ${value.b*100}% / ${value.a ?? 1})`;
-            else value = String(value);
+            else if(typeof value!=='string') value = `${value}`;
             if (value.toLowerCase() === 'currentcolor') value = getComputedStyle(this.canvas).color || 'black';
             if (value === previous[0]) return previous;
             return host.canvasStyle(value,this.#space==='display-p3') ?? previous;
         }
         get fillStyle() { return this.#state.fill[0]; }
-        set fillStyle(value) { this.#state.fill=this.#parseStyle(value,this.#state.fill); }
+        set fillStyle(value) { const s=this.#state;s.fill=this.#parseStyle(value,s.fill); }
         get strokeStyle() { return this.#state.stroke[0]; }
-        set strokeStyle(value) { this.#state.stroke=this.#parseStyle(value,this.#state.stroke); }
+        set strokeStyle(value) { const s=this.#state;s.stroke=this.#parseStyle(value,s.stroke); }
         get globalAlpha() { return this.#state.alpha; }
-        set globalAlpha(value) { value=Number(value);if (value>=0 && value<=1) this.#state.alpha=value; }
+        set globalAlpha(value) { value=+value;if (value>=0 && value<=1) this.#state.alpha=value; }
         get textAlign() { return this.#state.textAlign; }
         set textAlign(value) {
             value=`${value}`;
-            if (value==='start' || value==='end' || value==='left' || value==='right' || value==='center') this.#state.textAlign=value;
+            if (canvasTextAligns[value]) this.#state.textAlign=value;
         }
         get textBaseline() { return this.#state.textBaseline; }
         set textBaseline(value) {
             value=`${value}`;
-            if (value==='top' || value==='hanging' || value==='middle' || value==='alphabetic' || value==='ideographic' || value==='bottom') this.#state.textBaseline=value;
+            if (canvasTextBaselines[value]) this.#state.textBaseline=value;
         }
         save() {
             const s=this.#state;
