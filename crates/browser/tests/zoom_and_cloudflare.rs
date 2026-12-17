@@ -1255,8 +1255,13 @@ fn bitmap_font_background_raster_pointer_events_and_content_editable_work() {
     assert_eq!(tree.get(hit).unwrap().get_attribute("id"), Some("under"));
 
     let fb = render_page_to_framebuffer(&tree, &layout);
-    let left_px = fb.get_pixel(2, 20).unwrap();
-    let right_px = fb.get_pixel(95, 20).unwrap();
+    let under = layout.rect_of(hit);
+    let left_px = fb
+        .get_pixel(under.x as u32 + 2, under.y as u32 + 20)
+        .unwrap();
+    let right_px = fb
+        .get_pixel(under.x as u32 + 95, under.y as u32 + 20)
+        .unwrap();
     assert!(left_px[0] > left_px[2]);
     assert!(right_px[2] > right_px[0]);
 
@@ -64810,9 +64815,10 @@ fn automations_zoom_meeting_page_full_lifecycle_and_performance() {
             Some(r#"{"expression":"JSON.stringify(globalThis.__notetaker.point('name'))","returnByValue":true}"#),
         )
         .expect("point(name)");
-    // The 240x36 content box also includes the native input's 8px/4px padding.
+    // The 240x36 content box includes the native input's 8px/4px padding
+    // and starts at the default body margin of 8px.
     assert!(
-        name_pt_resp.contains(r#"\"x\":128,\"y\":22"#),
+        name_pt_resp.contains(r#"\"x\":136,\"y\":30"#),
         "point(name) must return valid coordinates: {name_pt_resp}"
     );
 

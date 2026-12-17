@@ -321,11 +321,16 @@ impl ComputedStyle {
                     self.get_property_value(&format!("{key}-color"))
                 );
             }
-            "border-width" | "border-style" | "border-color" => {
-                let suffix = key.strip_prefix("border-").unwrap();
+            "margin" | "border-width" | "border-style" | "border-color" => {
+                let suffix = key.strip_prefix("border-");
                 let mut values: Vec<_> = ["top", "right", "bottom", "left"]
                     .into_iter()
-                    .map(|side| self.get_property_value(&format!("border-{side}-{suffix}")))
+                    .map(|side| {
+                        self.get_property_value(&match suffix {
+                            Some(suffix) => format!("border-{side}-{suffix}"),
+                            None => format!("margin-{side}"),
+                        })
+                    })
                     .collect();
                 if values[3] == values[1] {
                     values.pop();
@@ -404,6 +409,10 @@ impl ComputedStyle {
             | "border-right-color"
             | "border-bottom-color"
             | "border-left-color" => self.color.clone(),
+            "margin-top" => format!("{}px", self.margin.top),
+            "margin-right" => format!("{}px", self.margin.right),
+            "margin-bottom" => format!("{}px", self.margin.bottom),
+            "margin-left" => format!("{}px", self.margin.left),
             "border-spacing" | "text-indent" => "0px".to_owned(),
             "caption-side" => "top".to_owned(),
             "font-weight" => "400".to_owned(),
@@ -2048,6 +2057,14 @@ pub(crate) fn default_style_for_tag(
     }
 
     match tag {
+        "body" => {
+            style.margin = EdgeSizes {
+                top: 8.0,
+                right: 8.0,
+                bottom: 8.0,
+                left: 8.0,
+            };
+        }
         "caption" => {
             style
                 .properties
@@ -2280,6 +2297,16 @@ fn apply_cascaded_declaration(
             );
         }
     } else if important || !important_props.contains(prop) {
+        if important
+            && matches!(prop, "top" | "right" | "bottom" | "left")
+            && !["initial", "inherit", "unset", "revert", "revert-layer"]
+                .iter()
+                .any(|keyword| value.eq_ignore_ascii_case(keyword))
+            && !crate::cascade::may_rollback(value)
+            && !crate::cascade::valid_length(value, true, true)
+        {
+            return;
+        }
         if important
             && matches!(
                 prop,
@@ -2537,6 +2564,20 @@ fn apply_declaration_with_viewport(
         style.properties.insert(prop.to_owned(), color);
         return;
     }
+    let val = if matches!(prop, "top" | "right" | "bottom" | "left")
+        && !["initial", "inherit", "unset", "revert", "revert-layer"]
+            .iter()
+            .any(|keyword| val.eq_ignore_ascii_case(keyword))
+        && !crate::cascade::valid_length(val, true, true)
+    {
+        if raw_val.trim() == val {
+            return;
+        }
+        // Invalid substitution wins the cascade but resets this non-inherited property.
+        "auto"
+    } else {
+        val
+    };
     style.properties.insert(prop.to_owned(), val.to_owned());
     match prop {
         "display" => {

@@ -106,18 +106,17 @@ prototype results do not establish support in the deployed browser.
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit
   testing and reference images, not only computed values. Vertical-grid overflow
-  references still differ in block sizes and outline thickness. Restore default
-  body/paragraph spacing: the XHTML green-square reference positions its box at
-  (0, 16), while Chromium positions it at (8, 50). Both paint a 100×100 green
+  references still differ in block sizes and outline thickness. Finish default
+  paragraph spacing: the XHTML green-square reference positions its box at
+  (8, 24), while Chromium positions it at (8, 50). Both paint a 100×100 green
   square; native reftest matches do not establish cross-browser document parity.
   Preserve the 52 matching target-box dimensions, computed sizes and border
   hit tests, and 48 matching full-page box-sizing images. Finish inline-block
   line gaps and button content vertical alignment in the four remaining images.
   Keep content/border-box min/max constraints, flex bases and control defaults.
   Finish layout for zero-scaled content; suppressed boxes currently retain
-  declared dimensions instead of resolving their constrained sizes. Finish
-  document-root hit fallback on empty viewport space: `elementFromPoint`
-  currently returns null where the reference returns the HTML element.
+  declared dimensions instead of resolving their constrained sizes. Complete
+  default 300×150 iframe sizing and child-document hit testing.
   Finish border corner color joins and non-solid styles: a 40×30px box with a
   3px red top and 5px blue right border differs from Chromium at 10 corner
   pixels; dotted/dashed/double styles still paint solid rectangles.
@@ -362,30 +361,23 @@ prototype results do not establish support in the deployed browser.
   attempts also reached the 90-second deadline under CPU contention before the
   shared startup fixes. Local fixtures reproduced early script and timer
   interruption; initialization and polling now honor the supplied timeout.
-  The latest candidate passed three normal and three CPU-contended fresh
-  logins, each followed by a separate-process Hub renewal with matching
-  identity and future expiry. These passes do not retrospectively classify
-  the original generic failure.
-  The zero-opacity candidate passed three fresh logins and independent
-  native Hub renewals, each matching identity and future expiry.
+  Subsequent normal and CPU-contended campaigns have passed fresh login and
+  separate-process Hub renewal, but do not classify the original generic failure.
   Continue bounded fresh-login and separate-process Hub renewal checks,
   recording only fixed worker codes and output-shape, identity and expiry
   pass/fail results; never log credential values.
 - [ ] Run the full upstream WPT suite with its required HTTP/HTTPS, worker,
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
   timeouts and pages producing no assertions remain coverage gaps. In the
-  92-page CSS variables, nesting and border sample, close the 15 pages without
-  successful harness completion and retain all 383 passing assertions. Preload
-  the static fixture dependencies before comparing results; fetching them on first request
-  previously left helper functions undefined and one stylesheet unloaded.
-  The box-sizing candidate retained all 376 baseline passing assertions and
-  added seven passes in the 92-page sample, with no missing fixture responses.
-  The 15 incomplete pages remain unresolved.
-  An expanded 105-page variables/nesting/border sample retained all 422
-  individually matched passing assertions against `bc40f3ba`, with no missing
-  fixture responses. Its 16 incomplete pages include the additional
-  `border-image-width-interpolation-math-functions.html`; the broader count
-  does not close the original incomplete pages or full-suite coverage.
+  136-page CSS variables, nesting, border and hit-testing sample, close the
+  17 pages without successful harness completion and retain all 470 passing
+  assertions. These include every individually matched pass from the previous
+  92- and 105-page samples. The incomplete pages still include nested-rule
+  parsing/CSSOM, variable animation and transition cases,
+  `border-image-width-interpolation-math-functions.html` and
+  `elementsFromPoint-iframes.html`. Expanded coverage does not close the earlier
+  incomplete pages. Preload static fixture dependencies before comparing results;
+  fetching them on first request previously left helpers and a stylesheet missing.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
   assertions because nested `cssRules` are missing. Variant `?include=0` of
   `all-prop-revert-layer-noop.html` produces 15 failures because computed styles

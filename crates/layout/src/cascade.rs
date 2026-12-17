@@ -475,7 +475,7 @@ fn expand(name: &str, value: &str) -> Option<Vec<(String, String)>> {
     Some(parts.into_iter().map(|(k, v)| (k.into(), v)).collect())
 }
 
-fn valid_length(value: &str, auto: bool, signed: bool) -> bool {
+pub(crate) fn valid_length(value: &str, auto: bool, signed: bool) -> bool {
     auto && value.eq_ignore_ascii_case("auto")
         || crate::font::resolve_css_quantity(
             value,

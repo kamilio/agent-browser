@@ -326,7 +326,16 @@ impl LayoutTree {
             {
                 return false;
             }
-            self.paint_rect_of(node_id).contains(x, y)
+            // Hit testing covers the CSS pixel beginning at the supplied point.
+            // Keep fractional leading edges and exclusive trailing edges, as
+            // opposed to testing containment of a single mathematical point.
+            let rect = self.paint_rect_of(node_id);
+            rect.width > 0.0
+                && rect.height > 0.0
+                && x + 1.0 > rect.x
+                && y + 1.0 > rect.y
+                && x < rect.right()
+                && y < rect.bottom()
         })
     }
 }

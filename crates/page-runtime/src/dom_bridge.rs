@@ -6261,6 +6261,37 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "getFrameViewport",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, raw_id: i64| -> JsResult<Vec<f64>> {
+                    let mut dom = st.borrow_mut();
+                    if dom.is_closed() {
+                        return Err(throw_dom_err(&ctx, DomError::Closed));
+                    }
+                    let id = NodeId(raw_id as u64);
+                    let layout = dom.layout();
+                    let rect = layout.rect_of(id);
+                    let Some(style) = layout.style_of(id) else {
+                        return Ok(vec![0., 0.]);
+                    };
+                    Ok(vec![
+                        f64::from(
+                            (rect.width - style.padding.horizontal() - style.border.horizontal())
+                                .max(0.),
+                        ),
+                        f64::from(
+                            (rect.height - style.padding.vertical() - style.border.vertical())
+                                .max(0.),
+                        ),
+                    ])
+                },
+            )?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "elementFromPoint",
             Function::new(
                 ctx.clone(),
@@ -6269,10 +6300,15 @@ pub fn install_dom_bindings<'js>(
                     if dom.is_closed() {
                         return Err(throw_dom_err(&ctx, DomError::Closed));
                     }
-                    Ok(dom
-                        .layout()
-                        .element_from_point(x as f32, y as f32)
-                        .map_or(0, |id| id.0 as i64))
+                    let hit = dom.layout().element_from_point(x as f32, y as f32);
+                    let hit = hit.or_else(|| {
+                        let root = dom.tree.document_element().ok().flatten()?;
+                        dom.layout()
+                            .style_of(root)
+                            .is_some_and(|style| style.display != agent_browser_layout::Display::None)
+                            .then_some(root)
+                    });
+                    Ok(hit.map_or(0, |id| id.0 as i64))
                 },
             )?,
         )?;
@@ -13461,6 +13497,15 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
         return win;
     };
 
+    const frameViewportDescriptors = {
+        innerWidth: {configurable: true, enumerable: true, get() {
+            return Math.round(host.getFrameViewport(host.rangeNodeId(host.frameWindows.get(this).element))[0]);
+        }},
+        innerHeight: {configurable: true, enumerable: true, get() {
+            return Math.round(host.getFrameViewport(host.rangeNodeId(host.frameWindows.get(this).element))[1]);
+        }},
+    };
+
     host.loadFrame = function(iframeEl, parentBaseUrl) {
         if (!iframeEl || typeof iframeEl.getAttribute !== 'function') return null;
         const cached = iframeEl._frameState;
@@ -13549,6 +13594,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             const win = state.window;
             const frame = {__proto__: null, window: win, element: iframeEl, state, schedule: null, parent: owner === document ? null : host.frameWindows.get(owner.defaultView)};
             host.frameWindows.set(win, frame);
+            Object.defineProperties(win, frameViewportDescriptors);
             host.installReportError(frame);
             frame.setTimeout = win.setTimeout = frameTimerMethod(frame, false, windowTimeout);
             frame.setInterval = win.setInterval = frameTimerMethod(frame, true, windowInterval);
@@ -13569,7 +13615,9 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
         }
         if (xmlType) {
             const doc = host.responseDocument(responseSource, xmlType, responseUrl, false, charset, owner.characterSet);
-            const win = {__proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument};
+            const win = {
+                __proto__: EventTarget.prototype, document: doc, location: parsedLoc, Node, Element, DOMException, Document, XMLDocument,
+            };
             win.window = win.self = win;
             Object.defineProperties(doc, {defaultView: {value: win}, location: {value: parsedLoc}});
             return commit({url: resolvedUrl, fetchOk, mockHtml: iframeEl._mockHtml,
@@ -13585,26 +13633,28 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
         const wideEncoding = responseSource !== undefined && frameDoc.characterSet.startsWith('UTF-16');
         // Parse simple CSS rules from <style> for child button/iframe positioning
         const styleTags = (wideEncoding || /<style/i.test(htmlText)) ? frameDoc.querySelectorAll('style') : [];
-        let cssTextAll = '';
-        for (let i = 0; i < styleTags.length; i++) {
-            cssTextAll += (styleTags[i].textContent || '') + '\n';
-        }
-        const applyRule = (sel, propsStr) => {
-            try {
-                const els = frameDoc.querySelectorAll(sel);
-                for (let i = 0; i < els.length; i++) {
-                    const existing = els[i].getAttribute('style') || '';
-                    els[i].setAttribute('style', propsStr + ';' + existing);
+        if (styleTags.length) {
+            let cssTextAll = '';
+            for (let i = 0; i < styleTags.length; i++) {
+                cssTextAll += (styleTags[i].textContent || '') + '\n';
+            }
+            const applyRule = (sel, propsStr) => {
+                try {
+                    const els = frameDoc.querySelectorAll(sel);
+                    for (let i = 0; i < els.length; i++) {
+                        const existing = els[i].getAttribute('style') || '';
+                        els[i].setAttribute('style', propsStr + ';' + existing);
+                    }
+                } catch (_) {}
+            };
+            const ruleRegex = /([a-zA-Z0-9_#.\-\s,]+)\{([^}]+)\}/g;
+            let match;
+            while ((match = ruleRegex.exec(cssTextAll)) !== null) {
+                const selGroup = match[1].trim();
+                const decls = match[2].trim();
+                if (!selGroup.includes(':')) {
+                    applyRule(selGroup, decls);
                 }
-            } catch (_) {}
-        };
-        const ruleRegex = /([a-zA-Z0-9_#.\-\s,]+)\{([^}]+)\}/g;
-        let match;
-        while ((match = ruleRegex.exec(cssTextAll)) !== null) {
-            const selGroup = match[1].trim();
-            const decls = match[2].trim();
-            if (!selGroup.includes(':')) {
-                applyRule(selGroup, decls);
             }
         }
 

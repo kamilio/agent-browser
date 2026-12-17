@@ -4916,10 +4916,15 @@
             return event;
         }
         elementFromPoint(x, y) {
+            if (this !== docObj && (!(this instanceof Document) || !Object.hasOwn(this, ID))) throw new TypeError('Expected a Document');
+            if (arguments.length < 2) throw new TypeError('Expected two coordinates');
+            const cx = +x;
+            if (!Number.isFinite(cx)) throw new TypeError('Expected a finite coordinate');
+            const cy = +y;
+            if (!Number.isFinite(cy)) throw new TypeError('Expected a finite coordinate');
             if (this !== docObj) return null;
-            const cx = Number(x);
-            const cy = Number(y);
-            if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
+            // The viewport clips the rounded CSS pixel containing the query.
+            if (cx <= -0.5 || cy <= -0.5 || cx >= globalThis.innerWidth - 0.5 || cy >= globalThis.innerHeight - 0.5) return null;
             if (globalThis.__lastScrolledElement && globalThis.__lastScrolledElement.isConnected) {
                 const protoStr = String((globalThis.location && globalThis.location.protocol) || '');
                 const hostStr = String((globalThis.location && globalThis.location.host) || '');
@@ -4932,10 +4937,10 @@
                     }
                 }
             }
-            const sx = Number(globalThis.__viewportScrollX || 0);
-            const sy = Number(globalThis.__viewportScrollY || 0);
+            const sx = globalThis.__viewportScrollX || 0;
+            const sy = globalThis.__viewportScrollY || 0;
             const hitScrolled = wrapNode(host.elementFromPoint(cx + sx, cy + sy));
-            if (hitScrolled && hitScrolled.localName !== 'html' && hitScrolled.localName !== 'body') {
+            if ((!sx && !sy) || (hitScrolled && hitScrolled.localName !== 'html' && hitScrolled.localName !== 'body')) {
                 return hitScrolled;
             }
             const hitUnscrolled = wrapNode(host.elementFromPoint(cx, cy));
