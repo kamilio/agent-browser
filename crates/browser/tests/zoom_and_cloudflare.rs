@@ -1595,7 +1595,7 @@ fn websocket_protocols_css_font_shorthand_and_trace_frame_description_work() {
     let shorthand = parse_css_font_shorthand("italic bold 16px/24px Inter, sans-serif")
         .expect("font shorthand");
     assert_eq!(shorthand.font_style, "italic");
-    assert_eq!(shorthand.font_weight, "700");
+    assert_eq!(shorthand.font_weight, "bold");
     assert_eq!(shorthand.font_size, "16px");
     assert_eq!(shorthand.line_height, "24px");
     assert_eq!(shorthand.font_family, "Inter, sans-serif");

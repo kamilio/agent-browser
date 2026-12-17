@@ -1568,78 +1568,195 @@
         return new DOMTokenList(element);
     }
 
+    const fontLonghands=host.fontLonghands, fontLonghandSet=new Set(fontLonghands);
+    const fontWideLonghands=[0,2,1,3,4,5,12,13,14,15,16,17,18,9,6,8,10,11,7].map(i=>fontLonghands[i]);
+    const fontVariants=fontWideLonghands.filter(k=>k.startsWith('font-variant-'));
+    const parsedFonts=new Map();
+    function parseFont(value) {
+        let parsed=parsedFonts.get(value);
+        if(parsed)return parsed;
+        parsed=host.fontComponents(value);
+        if(parsed) {
+            if(parsedFonts.size===16)parsedFonts.delete(parsedFonts.keys().next().value);
+            parsedFonts.set(value,parsed);
+        }
+        return parsed;
+    }
+    function fontValue(map) {
+        const pending=map.get('font');
+        if(pending) return !pending.parts?.length && fontLonghands.some(k=>map.has(k))?'':pending.value;
+        const first=map.get(fontLonghands[0]);
+        if(!first || fontLonghands.some(k=>!map.has(k) || map.get(k).priority!==first.priority)) return '';
+        return host.serializeFont(fontLonghands.map(k=>map.get(k).value)) ?? '';
+    }
+    function fontVariantValue(map) {
+        if(map.has('font-variant')) return map.get('font-variant').value;
+        if(['caption','icon','menu','message-box','small-caption','status-bar'].includes(map.get('font')?.value)) return 'normal';
+        const font=map.get('font');
+        if(!font && !map.has('font-variant-caps'))return '';
+        const entries=fontVariants.map(k=>map.get(k) ?? (font?.parts?.length?{value:font.parts[fontLonghands.indexOf(k)],priority:font.priority}:undefined));
+        if(entries.some(e=>!e) || entries.some(e=>e.priority!==entries[0].priority)) return '';
+        const values=entries.map(e=>e.value);
+        if(values.every(v=>v===values[0])) return values[0];
+        if(values.some(v=>['initial','inherit','unset','revert','revert-layer'].includes(v))) return '';
+        if(values[0]==='none' && values.slice(1).some(v=>v!=='normal'))return '';
+        return values.filter(v=>v!=='normal').join(' ') || 'normal';
+    }
+    function expandFont(map) {
+        const font=map.get('font');
+        if(!font?.parts?.length)return;
+        const entries=[...map];map.clear();
+        const keys=['inherit','initial','unset','revert','revert-layer'].includes(font.parts[0])?fontWideLonghands:fontLonghands;
+        for(const [key,entry] of entries) {
+            if(key==='font')for(const k of keys)map.set(k,{value:font.parts[fontLonghands.indexOf(k)],priority:font.priority});
+            else map.set(key,entry);
+        }
+    }
+    function setStyleEntry(map,k,value,priority,cascade,shorthand=false) {
+        const before=map.get(k) ?? (fontLonghandSet.has(k)?map.get('font'):undefined);
+        if(cascade && before?.priority==='important' && priority!=='important') return;
+        if(cascade || shorthand && before && before.priority!==priority) map.delete(k);
+        map.set(k,{value,priority});
+    }
+    function setStyleDeclaration(map,k,value,priority,cascade) {
+        if(k==='font') {
+            const parsed=parseFont(value);
+            if(!parsed) return false;
+            const [parts,canonical]=parsed;
+            if(map.get('font')?.parts?.length || !map.has('font-variant') && !fontLonghands.some(k=>map.has(k))) {
+                const before=map.get('font');
+                if(!cascade || before?.priority!=='important' || priority==='important') {
+                    if(cascade)map.delete('font');
+                    map.set('font',{value:canonical,priority,parts});
+                }
+                return true;
+            }
+            expandFont(map);
+            const pending=map.get('font');
+            if(cascade && pending?.priority==='important' && priority!=='important') return true;
+            map.delete('font');
+            if(!parts.length) {
+                for(const key of fontLonghands) if(!cascade || priority==='important' || map.get(key)?.priority!=='important') map.delete(key);
+                setStyleEntry(map,'font',value,priority,cascade);
+            } else {
+                const keys=['inherit','initial','unset','revert','revert-layer'].includes(parts[0])?fontWideLonghands:fontLonghands;
+                if(!cascade) for(const key of [...map.keys()]) {
+                    if(fontLonghandSet.has(key)) setStyleEntry(map,key,parts[fontLonghands.indexOf(key)],priority,false,true);
+                }
+                for(const key of keys) if(cascade || !map.has(key)) setStyleEntry(map,key,parts[fontLonghands.indexOf(key)],priority,cascade,true);
+            }
+            map.delete('font-variant');
+            return true;
+        }
+        if(fontLonghandSet.has(k)) {
+            const normalized=host.fontLonghand(k,value);
+            if(normalized==null)return false;
+            value=normalized;
+        }
+        if(k==='font-variant') {
+            const parts=host.fontVariantComponents(value);
+            if(!parts)return false;
+            expandFont(map);
+            if(parts.length) {
+                for(let i=0;i<fontVariants.length;i++)setStyleEntry(map,fontVariants[i],parts[i],priority,cascade,true);
+                map.delete(k);return true;
+            }
+        }
+        if(fontLonghandSet.has(k))expandFont(map);
+        setStyleEntry(map,k,value,priority,cascade);
+        return true;
+    }
     function createStyleDeclaration(element) {
         const toKebab = prop => String(prop).startsWith('--')
             ? String(prop)
             : String(prop).replace(/[A-Z]/g, m => '-' + m.toLowerCase());
-        const parseMap = () => {
-            const raw = element.getAttribute('style') || '';
-            const map = new Map();
-            for (const decl of raw.split(';')) {
-                const idx = decl.indexOf(':');
-                if (idx <= 0) continue;
-                const name = decl.slice(0, idx).trim();
-                let val = decl.slice(idx + 1).trim();
-                let prio = '';
-                if (/!\s*important$/i.test(val)) {
-                    prio = 'important';
-                    val = val.replace(/!\s*important$/i, '').trim();
-                }
-                if (name) map.set(name.startsWith('--') ? name : name.toLowerCase(), { value: val, priority: prio });
+        let cachedText,cachedMap;
+        const parseMap = (raw=element.getAttribute('style') || '') => {
+            if(raw===cachedText && cachedMap) return cachedMap;
+            const map=new Map();
+            for(const [name,value,important] of host.parseDeclarations(raw)) {
+                if(value || name.startsWith('--')) setStyleDeclaration(map,name,value,important?'important':'',true);
             }
+            cachedText=raw;cachedMap=map;
             return map;
         };
-        const serializeMap = (map) => {
-            const parts = [];
-            for (const [k, { value, priority }] of map.entries()) {
-                if (value === '' || value === null || value === undefined) continue;
-                parts.push(`${k}: ${value}${priority === 'important' ? ' !important' : ''}`);
-            }
-            if (parts.length > 0) {
-                const next = parts.join('; ');
-                if (element.getAttribute('style') !== next) {
-                    element.setAttribute('style', next);
+        const serialize = map => {
+            const parts=[],font=map.has('font')?'':fontValue(map),variant=map.has('font')?'':fontVariantValue(map);
+            let emittedFont=false,emittedVariant=false;
+            for(const [k,entry] of map) {
+                if(font && fontLonghandSet.has(k)) {
+                    if(!emittedFont) parts.push(`font: ${font}${entry.priority?' !important':''};`);
+                    emittedFont=true;continue;
                 }
-            } else if (element.hasAttribute('style')) {
-                element.removeAttribute('style');
+                if(variant && fontVariants.includes(k)) {
+                    if(!emittedVariant) parts.push(`font-variant: ${variant}${entry.priority?' !important':''};`);
+                    emittedVariant=true;continue;
+                }
+                if(entry.value!=='' || k.startsWith('--')) parts.push(`${k}: ${entry.value}${entry.priority?' !important':''};`);
             }
+            return parts.join(' ');
+        };
+        const writeMap=map=>{
+            const next=serialize(map);
+            if(element.getAttribute('style')!==next) element.setAttribute('style',next);
+            cachedText=next;cachedMap=map;
+        };
+        const remove=(map,k)=>{
+            if(k!=='font' && (fontLonghandSet.has(k) || k==='font-variant'))expandFont(map);
+            const before=map.size;
+            if(k==='font') {map.delete('font');map.delete('font-variant');for(const key of fontLonghands)map.delete(key);}
+            else if(k==='font-variant') {map.delete(k);for(const key of fontVariants)map.delete(key);}
+            else map.delete(k);
+            return map.size!==before;
+        };
+        const names=()=>{
+            const keys=new Set();
+            for(const key of parseMap().keys()) {
+                if(key==='font') {
+                    const parts=parseMap().get(key).parts;
+                    const order=!parts?.length || ['inherit','initial','unset','revert','revert-layer'].includes(parts[0])?fontWideLonghands:fontLonghands;
+                    for(const k of order)keys.add(k);
+                }
+                else keys.add(key);
+            }
+            return [...keys];
         };
         const base = {
-            get cssText() { return element.getAttribute('style') || ''; },
-            set cssText(v) {
-                const s = String(v ?? '').trim();
-                if (s) element.setAttribute('style', s);
-                else element.removeAttribute('style');
-            },
+            get cssText() { return serialize(parseMap()); },
+            set cssText(v) { const raw=String(v??'');writeMap(parseMap(raw)); },
+            get length() {return names().length;},
+            item(index) {return names()[Number(index)>>>0]??'';},
             getPropertyValue(prop) {
-                const map = parseMap();
-                const entry = map.get(toKebab(prop));
-                return entry ? entry.value : '';
+                const k=toKebab(prop),map=parseMap();
+                if(k==='font')return fontValue(map);
+                if(k==='font-variant')return fontVariantValue(map);
+                const entry=map.get(k);
+                if(entry)return entry.value;
+                const index=fontLonghands.indexOf(k);
+                return index<0?'':map.get('font')?.parts?.[index]??'';
             },
             getPropertyPriority(prop) {
-                const map = parseMap();
-                const entry = map.get(toKebab(prop));
-                return entry ? entry.priority : '';
+                const k=toKebab(prop),map=parseMap();
+                if(k==='font' || k==='font-variant') {
+                    const keys=k==='font'?fontLonghands:fontVariants;
+                    if(map.has(k))return map.get(k).priority;
+                    return keys.every(key=>(map.get(key)??map.get('font'))?.priority==='important')?'important':'';
+                }
+                return (map.get(k)??(fontLonghandSet.has(k)?map.get('font'):undefined))?.priority??'';
             },
             setProperty(prop, value, priority = '') {
-                const map = parseMap();
-                const k = toKebab(prop);
-                const v = String(value ?? '').trim();
-                if (!v) {
-                    map.delete(k);
-                } else {
-                    map.set(k, { value: v, priority: String(priority || '').toLowerCase() === 'important' ? 'important' : '' });
-                }
-                serializeMap(map);
+                const k=toKebab(prop),raw=String(value??''),v=raw.trim(),p=String(priority??'').toLowerCase();
+                if(raw && (!v || p && p!=='important'))return;
+                const map=parseMap();
+                if(k==='font' && map.get('font')?.value===v && map.get('font').priority===p && (map.get('font').parts?.length || !fontLonghands.some(key=>map.has(key))))return;
+                if(!raw) {if(!remove(map,k))return;}
+                else if(!setStyleDeclaration(map,k,v,p,false))return;
+                writeMap(map);
             },
             removeProperty(prop) {
-                const map = parseMap();
-                const k = toKebab(prop);
-                if (!map.has(k)) return '';
-                const prev = map.get(k)?.value || '';
-                map.delete(k);
-                serializeMap(map);
-                return prev;
+                const k=toKebab(prop),map=parseMap();
+                const prev=k==='font'?'':this.getPropertyValue(k);
+                if(remove(map,k))writeMap(map);return prev;
             },
         };
         const boundStyleMethods = new Map();
@@ -1660,6 +1777,7 @@
                     }
                     return v;
                 }
+                if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop)) return names()[Number(prop)];
                 if (typeof prop === 'string') {
                     return target.getPropertyValue(toKebab(prop));
                 }

@@ -124,6 +124,18 @@ impl StyleProperties {
             "font-style",
             "font-stretch",
             "font-variant-caps",
+            "font-variant-ligatures",
+            "font-variant-numeric",
+            "font-variant-east-asian",
+            "font-variant-alternates",
+            "font-variant-position",
+            "font-variant-emoji",
+            "font-kerning",
+            "font-optical-sizing",
+            "font-feature-settings",
+            "font-variation-settings",
+            "font-language-override",
+            "font-size-adjust",
             "line-height",
         ] {
             if let Some(value) = parent.ordinary.get(name) {

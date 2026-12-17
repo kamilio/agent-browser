@@ -5126,6 +5126,26 @@ pub fn install_dom_bindings<'js>(
             (now_ms.floor()) + (s * 0.001)
         })?,
     )?;
+    host.set("fontLonghands", agent_browser_layout::FONT_LONGHANDS.to_vec())?;
+    host.set("fontComponents", Function::new(ctx.clone(), |source: String| {
+        agent_browser_layout::font_components(&source).map(|parts| {
+            let value = agent_browser_layout::serialize_font(&parts).unwrap_or(source);
+            rquickjs::convert::List((parts, value))
+        })
+    })?)?;
+    host.set("fontVariantComponents", Function::new(ctx.clone(), |value: String| {
+        agent_browser_layout::font_variant_components(&value)
+    })?)?;
+    host.set("fontLonghand", Function::new(ctx.clone(), |name: String, value: String| {
+        agent_browser_layout::font_longhand(&name, &value)
+    })?)?;
+    host.set("serializeFont", Function::new(ctx.clone(), |values: Vec<String>| {
+        agent_browser_layout::serialize_font(&values)
+    })?)?;
+    host.set("parseDeclarations", Function::new(ctx.clone(), |css: String| {
+        agent_browser_layout::style::parse_declarations(&css).into_iter()
+            .map(rquickjs::convert::List).collect::<Vec<_>>()
+    })?)?;
     host.set("canvasText", Function::new(ctx.clone(), crate::canvas_text::text)?)?;
     {
         let st = state.clone();

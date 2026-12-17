@@ -10,6 +10,351 @@ pub struct CssFontShorthand {
     pub small_caps: bool,
 }
 
+/// Longhands reset by the font shorthand, in normal shorthand expansion order.
+pub const FONT_LONGHANDS: [&str; 19] = [
+    "font-style",
+    "font-variant-caps",
+    "font-variant-ligatures",
+    "font-variant-numeric",
+    "font-variant-east-asian",
+    "font-variant-alternates",
+    "font-size-adjust",
+    "font-language-override",
+    "font-kerning",
+    "font-optical-sizing",
+    "font-feature-settings",
+    "font-variation-settings",
+    "font-variant-position",
+    "font-variant-emoji",
+    "font-weight",
+    "font-stretch",
+    "font-size",
+    "line-height",
+    "font-family",
+];
+
+/// An empty list represents a system font or a value awaiting variable substitution.
+pub fn font_components(source: &str) -> Option<Vec<String>> {
+    let parts = tokens(source)?;
+    if let [Token::Word(word, _)] = parts.as_slice() {
+        let word = word.to_ascii_lowercase();
+        if wide(&word) && word != "default" {
+            return Some(vec![word; FONT_LONGHANDS.len()]);
+        }
+        if matches!(
+            word.as_str(),
+            "caption" | "icon" | "menu" | "message-box" | "small-caption" | "status-bar"
+        ) {
+            return Some(Vec::new());
+        }
+    }
+    if pending_font(&parts, 0)? {
+        return Some(Vec::new());
+    }
+    let font = parse_font_tokens(parts)?;
+    let mut values = vec!["normal".to_owned(); FONT_LONGHANDS.len()];
+    values[0] = font.font_style;
+    if font.small_caps {
+        values[1] = "small-caps".into();
+    }
+    values[6] = "none".into();
+    values[8] = "auto".into();
+    values[9] = "auto".into();
+    values[14] = font.font_weight;
+    values[15] = font.font_stretch;
+    values[16] = font.font_size;
+    if values[16].contains('(') {
+        if let Some(px) = resolve_font_size(&values[16], |unit| match unit {
+            "px" => Some(1.),
+            "pt" => Some(96. / 72.),
+            "pc" => Some(16.),
+            "in" => Some(96.),
+            "cm" => Some(96. / 2.54),
+            "mm" => Some(96. / 25.4),
+            "q" => Some(96. / 101.6),
+            _ => None,
+        }) {
+            values[16] = format!("calc({px}px)");
+        }
+    } else if values[16] == "0" {
+        values[16] = "0px".into();
+    }
+    values[17] = font.line_height;
+    values[18] = font.font_family;
+    Some(values)
+}
+
+fn pending_font(parts: &[Token], depth: usize) -> Option<bool> {
+    if depth > 32 {
+        return None;
+    }
+    let mut pending = false;
+    for token in parts {
+        let Token::Word(word, _) = token else {
+            continue;
+        };
+        if let Some((name, args)) = word.split_once('(') {
+            let args = tokens(args.strip_suffix(')')?)?;
+            if name.eq_ignore_ascii_case("var") {
+                let Some(Token::Word(name, true)) = args.first() else {
+                    return None;
+                };
+                if !name.starts_with("--")
+                    || name.len() == 2
+                    || args.len() > 1 && !matches!(args[1], Token::Comma)
+                {
+                    return None;
+                }
+                pending = true;
+            }
+            pending |= pending_font(&args, depth + 1)?;
+        } else if word.contains([';', '!', ')', '[', ']', '{', '}']) {
+            return None;
+        }
+    }
+    Some(pending)
+}
+
+pub const FONT_VARIANT_LONGHANDS: [&str; 7] = [
+    "font-variant-ligatures",
+    "font-variant-caps",
+    "font-variant-numeric",
+    "font-variant-east-asian",
+    "font-variant-alternates",
+    "font-variant-position",
+    "font-variant-emoji",
+];
+
+pub fn font_variant_components(source: &str) -> Option<Vec<String>> {
+    let parts = tokens(source)?;
+    if let [Token::Word(word, _)] = parts.as_slice() {
+        let word = word.to_ascii_lowercase();
+        if word == "normal" || wide(&word) && word != "default" {
+            return Some(vec![word; 7]);
+        }
+        if word == "none" {
+            let mut v = vec!["normal".into(); 7];
+            v[0] = "none".into();
+            return Some(v);
+        }
+    }
+    if pending_font(&parts, 0)? {
+        return Some(Vec::new());
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let mut chosen = Vec::new();
+    let mut seen = 0u32;
+    for part in parts {
+        let Token::Word(word, _) = part else {
+            return None;
+        };
+        let lower = word.to_ascii_lowercase();
+        let (index, bit) = match lower.as_str() {
+            "common-ligatures" | "no-common-ligatures" => (0, 0),
+            "discretionary-ligatures" | "no-discretionary-ligatures" => (0, 1),
+            "historical-ligatures" | "no-historical-ligatures" => (0, 2),
+            "contextual" | "no-contextual" => (0, 3),
+            "small-caps" | "all-small-caps" | "petite-caps" | "all-petite-caps" | "unicase"
+            | "titling-caps" => (1, 4),
+            "lining-nums" | "oldstyle-nums" => (2, 5),
+            "proportional-nums" | "tabular-nums" => (2, 6),
+            "diagonal-fractions" | "stacked-fractions" => (2, 7),
+            "ordinal" => (2, 8),
+            "slashed-zero" => (2, 9),
+            "jis78" | "jis83" | "jis90" | "jis04" | "simplified" | "traditional" => (3, 10),
+            "full-width" | "proportional-width" => (3, 11),
+            "ruby" => (3, 12),
+            "historical-forms" => (4, 13),
+            "sub" | "super" => (5, 20),
+            "text" | "emoji" | "unicode" => (6, 21),
+            _ => {
+                let (name, args) = word.split_once('(')?;
+                let functions = [
+                    "stylistic",
+                    "styleset",
+                    "character-variant",
+                    "swash",
+                    "ornaments",
+                    "annotation",
+                ];
+                let position = functions
+                    .iter()
+                    .position(|n| name.eq_ignore_ascii_case(n))?;
+                let args = tokens(args.strip_suffix(')')?)?;
+                if args.is_empty()
+                    || args.len() % 2 == 0
+                    || !matches!(position, 1 | 2) && args.len() != 1
+                {
+                    return None;
+                }
+                for (i, arg) in args.iter().enumerate() {
+                    match arg {
+                        Token::Word(name, true)
+                            if i % 2 == 0 && !wide(name) && !name.eq_ignore_ascii_case("none") => {}
+                        Token::Comma if i % 2 == 1 => {}
+                        _ => return None,
+                    }
+                }
+                (4, 14 + position)
+            }
+        };
+        if seen & (1 << bit) != 0 {
+            return None;
+        }
+        seen |= 1 << bit;
+        let value = if let Some((name, args)) = word.split_once('(') {
+            format!("{}({args}", name.to_ascii_lowercase())
+        } else {
+            lower
+        };
+        chosen.push((index, bit, value));
+    }
+    chosen.sort_by_key(|v| v.1);
+    let mut values = vec![String::new(); 7];
+    for (index, _, word) in chosen {
+        if !values[index].is_empty() {
+            values[index].push(' ');
+        }
+        values[index].push_str(&word);
+    }
+    for value in &mut values {
+        if value.is_empty() {
+            *value = "normal".into();
+        }
+    }
+    Some(values)
+}
+
+pub fn font_longhand(name: &str, source: &str) -> Option<String> {
+    let parts = tokens(source)?;
+    let simple = match parts.as_slice() {
+        [Token::Word(word, _)] => Some(word.to_ascii_lowercase()),
+        _ => None,
+    };
+    if let Some(word) = &simple
+        && wide(word)
+        && word != "default"
+    {
+        return Some(word.clone());
+    }
+    if pending_font(&parts, 0)? {
+        return Some(source.to_owned());
+    }
+    if let Some(index) = FONT_VARIANT_LONGHANDS.iter().position(|key| *key == name) {
+        let mut values = font_variant_components(source)?;
+        if values
+            .iter()
+            .enumerate()
+            .any(|(i, v)| i != index && v != "normal")
+        {
+            return None;
+        }
+        return Some(std::mem::take(&mut values[index]));
+    }
+    match name {
+        "font-weight" => crate::parse_font_weight(simple.as_deref()?),
+        "font-style" => {
+            match parts.as_slice() {
+                [Token::Word(word, _)]
+                    if matches!(
+                        word.to_ascii_lowercase().as_str(),
+                        "normal" | "italic" | "oblique"
+                    ) => {}
+                [Token::Word(word, _), Token::Word(_, _)]
+                    if word.eq_ignore_ascii_case("oblique") => {}
+                _ => return None,
+            }
+            Some(parse_css_font_shorthand(&format!("{source} 10px serif"))?.font_style)
+        }
+        "font-size" => {
+            let value = simple?;
+            resolve_font_size(&value, |_| Some(16.))?;
+            Some(if value == "0" { "0px".into() } else { value })
+        }
+        "line-height" => {
+            let value = simple?;
+            if value == "normal" {
+                return Some(value);
+            }
+            if value
+                .as_bytes()
+                .first()
+                .is_some_and(u8::is_ascii_alphabetic)
+                && !["calc(", "min(", "max(", "clamp("]
+                    .iter()
+                    .any(|f| value.starts_with(f))
+            {
+                return None;
+            }
+            resolve_font_quantity(&value, |_| Some(16.), true)?;
+            Some(value)
+        }
+        "font-family" => Some(parse_css_font_shorthand(&format!("10px {source}"))?.font_family),
+        "font-stretch" => simple.filter(|v| {
+            matches!(
+                v.as_str(),
+                "normal"
+                    | "ultra-condensed"
+                    | "extra-condensed"
+                    | "condensed"
+                    | "semi-condensed"
+                    | "semi-expanded"
+                    | "expanded"
+                    | "extra-expanded"
+                    | "ultra-expanded"
+            ) || v
+                .strip_suffix('%')
+                .is_some_and(|n| n.parse::<f64>().is_ok_and(|n| n.is_finite() && n >= 0.))
+        }),
+        _ => Some(source.to_owned()),
+    }
+}
+
+pub fn serialize_font(values: &[String]) -> Option<String> {
+    if values.len() != FONT_LONGHANDS.len() || values.iter().any(String::is_empty) {
+        return None;
+    }
+    if wide(&values[0]) && values.iter().all(|v| v == &values[0]) {
+        return Some(values[0].clone());
+    }
+    if values.iter().any(|v| wide(v)) {
+        return None;
+    }
+    for (i, value) in values.iter().enumerate().take(14).skip(2) {
+        let initial = match i {
+            6 => "none",
+            8 | 9 => "auto",
+            _ => "normal",
+        };
+        if value != initial {
+            return None;
+        }
+    }
+    if !matches!(values[1].as_str(), "normal" | "small-caps") || values[15].ends_with('%') {
+        return None;
+    }
+    let mut out = String::new();
+    for i in [0, 1, 14, 15] {
+        if values[i] != "normal" {
+            out.push_str(&values[i]);
+            out.push(' ');
+        }
+    }
+    out.push_str(&values[16]);
+    if values[17] != "normal" {
+        out.push_str(" / ");
+        out.push_str(&values[17]);
+    }
+    out.push(' ');
+    out.push_str(&values[18]);
+    if values.iter().any(|v| v.contains('(')) {
+        parse_css_font_shorthand(&out)?;
+    }
+    Some(out)
+}
+
 #[derive(Debug)]
 enum Token {
     Word(String, bool),
@@ -159,8 +504,8 @@ fn tokens(source: &str) -> Option<Vec<Token>> {
                                 }
                             }
                         }
-                        if depth != 0 {
-                            return None;
+                        for _ in 0..depth {
+                            value.push(')');
                         }
                         break;
                     }
@@ -256,8 +601,12 @@ pub fn font_family_names(source: &str) -> Option<Vec<(String, bool)>> {
 }
 
 /// Parse a CSS font shorthand, including strings, escapes and optional line height.
+/// Preserve specified keywords; computed style and canvas resolve font weight later.
 pub fn parse_css_font_shorthand(source: &str) -> Option<CssFontShorthand> {
-    let parts = tokens(source)?;
+    parse_font_tokens(tokens(source)?)
+}
+
+fn parse_font_tokens(parts: Vec<Token>) -> Option<CssFontShorthand> {
     if let [Token::Word(system, _)] = parts.as_slice()
         && matches!(
             system.to_ascii_lowercase().as_str(),
@@ -323,7 +672,7 @@ pub fn parse_css_font_shorthand(source: &str) -> Option<CssFontShorthand> {
                 if weight.is_some() {
                     return None;
                 }
-                weight = Some(if value == "bold" { "700".into() } else { value });
+                weight = Some(value);
             }
         }
         count += 1;
@@ -384,7 +733,7 @@ pub fn parse_css_font_shorthand(source: &str) -> Option<CssFontShorthand> {
         .join(", ");
     Some(CssFontShorthand {
         font_style: style.unwrap_or_else(|| "normal".into()),
-        font_weight: weight.unwrap_or_else(|| "400".into()),
+        font_weight: weight.unwrap_or_else(|| "normal".into()),
         font_stretch: stretch.unwrap_or_else(|| "normal".into()),
         font_size: size,
         line_height,
@@ -741,7 +1090,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(font.font_style, "italic");
-        assert_eq!(font.font_weight, "700");
+        assert_eq!(font.font_weight, "bold");
         assert!(font.small_caps);
         assert_eq!(font.font_size, "12pt");
         assert_eq!(font.line_height, "1.5");

@@ -1,0 +1,187 @@
+use agent_browser_page_runtime::{Limits, PageRuntime};
+use std::time::Duration;
+
+fn check(script: &str) {
+    let mut page = PageRuntime::from_html(
+        Limits {
+            memory_bytes: 32 << 20,
+            stack_bytes: 512 << 10,
+            source_bytes: 1 << 20,
+        },
+        "<body><canvas id='c'></canvas></body>",
+        "https://fonts.test/",
+        None,
+    )
+    .unwrap();
+    page.evaluate(&format!("const c=document.getElementById('c'),s=c.style;function check(v,m){{if(!v)throw Error(m)}};{script}"), "cssom-fonts.js", Duration::from_secs(5)).unwrap();
+}
+
+#[test]
+fn font_assignment_replaces_all_controlled_longhands_and_preserves_other_properties() {
+    check(
+        r#"
+        s.font='10px serif';s.fontSize='30px';s.font='20px Arial';
+        check(s.fontSize==='20px' && getComputedStyle(c).fontSize==='20px','replacement order');
+        s.setProperty('font-size','40px','important');s.fontWeight='bold';
+        s.fontKerning='none';s.fontFeatureSettings='"liga" 0';s.fontVariant='small-caps';
+        s.fontPalette='dark';s.fontSynthesis='none';s.color='red';s.font='24px Arial';
+        check(s.fontSize==='24px' && s.getPropertyPriority('font-size')==='','replace important size');
+        check(s.fontWeight==='normal' && s.fontVariantCaps==='normal','reset weight and caps');
+        check(s.fontKerning==='auto' && s.fontFeatureSettings==='normal','reset-only properties');
+        check(s.fontPalette==='dark' && s.fontSynthesis==='none' && s.color==='red','unrelated font properties');
+        check(s.font==='24px Arial' && getComputedStyle(c).fontSize==='24px','new shorthand');
+        const ctx=c.getContext('2d');ctx.font='2em Arial';check(ctx.font==='48px Arial','canvas observes new size');
+        s.font={toString(){s.fontSize='50px';return '26px Arial'}};
+        check(s.fontSize==='26px' && getComputedStyle(c).fontSize==='26px','conversion callback');
+    "#,
+    );
+}
+
+#[test]
+fn font_readback_serialization_priorities_and_attribute_changes_stay_consistent() {
+    check(
+        r#"
+        s.font='italic small-caps bold condensed 20px/1.5 "Times New Roman",serif';
+        check(s.fontStyle==='italic' && s.fontWeight==='bold' && s.fontStretch==='condensed','longhand readback');
+        check(s.fontVariant==='small-caps' && s.fontVariantCaps==='small-caps','variant readback');
+        check(s.fontSize==='20px' && s.lineHeight==='1.5' && s.fontFamily==='"Times New Roman", serif','size and family');
+        check(s.length===19 && s.item(0)==='font-style' && s[18]==='font-family','declaration names');
+        s.fontSize='30px';check(s.font==='italic small-caps bold condensed 30px / 1.5 "Times New Roman", serif','updated shorthand');
+        check(s.cssText==='font: '+s.font+';','shorthand serialization');
+        s.setProperty('font-weight','900','important');
+        check(s.font==='' && s.getPropertyPriority('font')==='','mixed priorities');
+        s.setProperty('font','16px Arial','important');
+        check(s.font==='16px Arial' && s.getPropertyPriority('font')==='important','uniform priority');
+        for(let i=0;i<s.length;i++)check(s.getPropertyPriority(s.item(i))==='important','expanded priority');
+        c.setAttribute('style','font:20px Arial !important; font-size:40px; color:blue');
+        check(s.fontSize==='20px' && getComputedStyle(c).fontSize==='20px','declarative priority');
+        c.setAttribute('style','font:22px Arial; font-size:40px !important');
+        check(s.fontSize==='40px' && s.getPropertyPriority('font-size')==='important','external invalidation');
+        s.font='inherit';check(s.font==='inherit' && s.fontSize==='inherit','wide keyword');
+    "#,
+    );
+}
+
+#[test]
+fn font_removal_and_invalid_assignments_preserve_the_right_declarations() {
+    check(
+        r#"
+        s.font='italic 20px Arial';s.fontSize='30px';s.color='red';
+        const before=s.cssText;
+        for(const value of ['invalid','default','20px','var(bad)','var(--size extra)','20px Arial !important',' ']) {
+            s.font=value;check(s.cssText===before,'ignored invalid font '+value);
+        }
+        s.setProperty('font','24px Arial','bad');check(s.cssText===before,'invalid priority');
+        check(s.removeProperty('font')==='','shorthand removal return');
+        check(s.font==='' && s.fontSize==='' && s.fontWeight==='' && s.fontKerning==='','remove longhands');
+        check(s.cssText==='color: red;' && getComputedStyle(c).fontSize==='16px','preserve other declarations');
+        s.fontSize='30px';s.fontWeight='bold';s.font=null;
+        check(s.fontSize==='' && s.fontWeight==='' && s.color==='red','remove separate longhands');
+        const other=document.createElement('div');other.style.removeProperty('font');
+        check(!other.hasAttribute('style'),'absent removal has no side effect');
+    "#,
+    );
+}
+
+#[test]
+fn font_declarations_keep_quoted_separators_comments_and_pending_variables() {
+    check(
+        r#"
+        s.cssText='font:20px "a;b:!" ! /* priority */ important; color:red';
+        check(s.fontFamily==='"a;b:!"' && s.getPropertyPriority('font')==='important','quoted separators');
+        s.color='blue';check(s.fontFamily==='"a;b:!"','roundtrip family');
+        s.cssText='--face:italic 22px Arial; font-size:40px !important';
+        s.font='var(--face)';
+        check(s.font==='var(--face)' && s.fontSize==='' && s.getPropertyPriority('font-size')==='','pending readback');
+        check(getComputedStyle(c).fontSize==='22px','resolved pending shorthand');
+        s.fontSize='30px';check(s.font==='' && s.fontSize==='30px','pending override');
+        check(getComputedStyle(c).fontSize==='30px','pending override cascade');
+        s.removeProperty('font');check(s.fontSize==='' && s.getPropertyValue('--face')==='italic 22px Arial','pending removal');
+    "#,
+    );
+}
+
+#[test]
+fn font_shorthand_resets_inherited_and_stylesheet_font_features() {
+    check(
+        r#"
+        const sheet=document.createElement('style');sheet.textContent='canvas { font-kerning:none; font-feature-settings:"liga" 0 }';document.head.appendChild(sheet);
+        document.body.style.fontOpticalSizing='none';
+        s.font='20px Arial';let computed=getComputedStyle(c);
+        check(computed.fontKerning==='auto' && computed.fontOpticalSizing==='auto' && computed.fontFeatureSettings==='normal','cascade resets');
+        s.font='inherit';computed=getComputedStyle(c);
+        check(computed.fontOpticalSizing==='none','explicit inheritance');
+    "#,
+    );
+}
+
+#[test]
+fn font_longhands_reject_invalid_values_without_losing_the_other_font_properties() {
+    check(
+        r#"
+        s.font='20px Arial';const before=s.cssText;
+        for(const [key,value] of [['font-size','bad'],['font-weight','0'],['font-style','bold'],['line-height','-1'],['font-family','Arial,'],['font-stretch','bad']]) {
+            s.setProperty(key,value);check(s.cssText===before,'invalid longhand '+key);
+        }
+        s.fontStyle='ITALIC';s.fontWeight='BOLD';
+        check(s.fontStyle==='italic' && s.fontWeight==='bold','keyword normalization');
+        check(getComputedStyle(c).fontWeight==='700','computed keyword weight');
+        s.fontVariantCaps='all-small-caps';
+        check(s.font==='' && s.fontVariant==='all-small-caps','unrepresentable shorthand');
+        check(getComputedStyle(c).fontVariantCaps==='all-small-caps','computed caps');
+        check(s.fontSize==='20px' && getComputedStyle(c).fontSize==='20px','other longhands survive');
+        s.removeProperty('font-size');
+        check(s.fontSize==='' && s.fontFamily==='Arial' && getComputedStyle(c).fontSize==='16px','remove one longhand');
+    "#,
+    );
+}
+
+#[test]
+fn replaced_css_font_paints_the_same_canvas_pixels_as_an_explicit_font() {
+    check(
+        r#"
+        const reference=document.createElement('canvas');
+        c.width=reference.width=420;c.height=reference.height=100;
+        s.font='10px Arial';s.fontSize='60px';s.font='24px Arial';
+        const actual=c.getContext('2d'),expected=reference.getContext('2d');
+        actual.font='2em Arial';expected.font='48px Arial';
+        check(actual.font===expected.font,'relative font after replacement');
+        for(const context of [actual,expected]) {
+            context.fillStyle='#183153';context.fillText('Hello, Zoom!',12,64);
+        }
+        const pixels=actual.getImageData(0,0,420,100).data;
+        const referencePixels=expected.getImageData(0,0,420,100).data;
+        check(pixels.some(v=>v!==0),'painted text');
+        check(pixels.every((v,i)=>v===referencePixels[i]),'matching painted pixels');
+    "#,
+    );
+}
+
+#[test]
+fn font_variants_expand_normalize_and_reject_conflicting_values() {
+    check(
+        r#"
+        s.font='20px Arial';s.fontVariant='SMALL-CAPS tabular-nums no-common-ligatures';
+        check(s.fontVariant==='no-common-ligatures small-caps tabular-nums','variant order');
+        check(s.fontVariantLigatures==='no-common-ligatures' && s.fontVariantCaps==='small-caps' && s.fontVariantNumeric==='tabular-nums','variant expansion');
+        const computed=getComputedStyle(c);
+        check(computed.fontVariantCaps==='small-caps' && computed.fontVariantNumeric==='tabular-nums' && computed.fontSize==='20px','computed variants');
+        const before=s.cssText;
+        for(const value of ['small-caps all-small-caps','tabular-nums proportional-nums','normal small-caps','none small-caps','bad']) {
+            s.fontVariant=value;check(s.cssText===before,'invalid variant '+value);
+        }
+        for(const key of ['ligatures','caps','numeric','east-asian','alternates','position','emoji']) {
+            s.setProperty('font-variant-'+key,'invalid');check(s.cssText===before,'invalid variant longhand '+key);
+        }
+        s.fontVariantNumeric='small-caps';check(s.cssText===before,'wrong longhand category');
+        s.fontVariantAlternates='STYLISTIC(Foo)';
+        check(s.fontVariantAlternates==='stylistic(Foo)' && getComputedStyle(c).fontVariantAlternates==='stylistic(Foo)','function normalization preserves identifier');
+        s.fontVariant='normal';check(s.font==='20px Arial','reset restores shorthand');
+        s.fontVariantLigatures='none';check(s.fontVariant==='none','none ligatures');
+        s.fontVariantCaps='small-caps';
+        check(s.fontVariant==='' && getComputedStyle(c).fontVariant==='','unrepresentable variant');
+        check(getComputedStyle(c).fontVariantCaps==='small-caps' && getComputedStyle(c).fontVariantLigatures==='none','unrepresentable variant retains components');
+        s.font='24px Arial';check(s.fontVariant==='normal' && getComputedStyle(c).fontVariantNumeric==='normal','font resets variants');
+    "#,
+    );
+}

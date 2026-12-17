@@ -311,10 +311,36 @@ impl ComputedStyle {
             },
             "color" => self.color.clone(),
             "background-color" => self.background_color.clone(),
-            "font-weight" => "400".to_owned(),
-            "font-style" | "font-stretch" | "font-variant-caps" | "line-height" => {
-                "normal".to_owned()
+            "font-variant" => {
+                let values: Vec<_> = crate::FONT_VARIANT_LONGHANDS
+                    .iter()
+                    .map(|k| self.get_property_value(k))
+                    .filter(|v| v != "normal")
+                    .collect();
+                if values.first().is_some_and(|v| v == "none") && values.len() > 1 {
+                    String::new()
+                } else if values.is_empty() {
+                    "normal".into()
+                } else {
+                    values.join(" ")
+                }
             }
+            "font-weight" => "400".to_owned(),
+            "font-kerning" | "font-optical-sizing" => "auto".to_owned(),
+            "font-size-adjust" => "none".to_owned(),
+            "font-style"
+            | "font-stretch"
+            | "font-variant-caps"
+            | "font-variant-ligatures"
+            | "font-variant-numeric"
+            | "font-variant-east-asian"
+            | "font-variant-alternates"
+            | "font-variant-position"
+            | "font-variant-emoji"
+            | "font-feature-settings"
+            | "font-variation-settings"
+            | "font-language-override"
+            | "line-height" => "normal".to_owned(),
             "font-family" => "serif".to_owned(),
             "opacity" => format!("{}", self.opacity),
             "width" => self
@@ -984,27 +1010,74 @@ fn strip_css_comments(css: &str) -> String {
 
 pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
     let mut out = Vec::new();
-    for item in decl_text.split(';') {
-        let Some((name, raw_val)) = item.split_once(':') else {
-            continue;
-        };
-        let raw_prop = name.trim();
-        let prop = if raw_prop.starts_with("--") {
-            raw_prop.to_owned()
-        } else {
-            raw_prop.to_ascii_lowercase()
-        };
-        if prop.is_empty() {
-            continue;
+    let mut start = 0;
+    let mut append = |end, important: Option<usize>| {
+        let begin = start;
+        start = end + 1;
+        if let Some(bang) = important
+            && !strip_css_comments(&decl_text[bang + 1..end])
+                .trim()
+                .eq_ignore_ascii_case("important")
+        {
+            return;
         }
-        let val_trimmed = raw_val.trim();
-        let (val, important) = if let Some(stripped) = val_trimmed.strip_suffix("!important") {
-            (stripped.trim().to_owned(), true)
-        } else {
-            (val_trimmed.to_owned(), false)
+        let Some((name, value)) = decl_text[begin..important.unwrap_or(end)].split_once(':') else {
+            return;
         };
-        out.push((prop, val, important));
+        let name = strip_css_comments(name);
+        let name = name.trim();
+        if !name.is_empty() {
+            out.push((
+                if name.starts_with("--") {
+                    name.to_owned()
+                } else {
+                    name.to_ascii_lowercase()
+                },
+                value.trim().to_owned(),
+                important.is_some(),
+            ));
+        }
+    };
+    let bytes = decl_text.as_bytes();
+    let mut quote = None;
+    let mut depth = 0usize;
+    let mut escaped = false;
+    let mut comment = false;
+    let mut bang = None;
+    let mut i = 0;
+    while i < bytes.len() {
+        let byte = bytes[i];
+        if comment {
+            if byte == b'*' && bytes.get(i + 1) == Some(&b'/') {
+                comment = false;
+                i += 1;
+            }
+        } else if escaped {
+            escaped = false;
+        } else if byte == b'\\' {
+            escaped = true;
+        } else if let Some(end) = quote {
+            if byte == end {
+                quote = None;
+            }
+        } else if byte == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            comment = true;
+            i += 1;
+        } else {
+            match byte {
+                b'\'' | b'"' => quote = Some(byte),
+                b'(' | b'[' | b'{' => depth += 1,
+                b')' | b']' | b'}' => depth = depth.saturating_sub(1),
+                b'!' if depth == 0 => {
+                    bang.get_or_insert(i);
+                }
+                b';' if depth == 0 => append(i, bang.take()),
+                _ => (),
+            }
+        }
+        i += 1;
     }
+    append(decl_text.len(), bang);
     out
 }
 
@@ -1051,7 +1124,9 @@ fn compute_single_element_style(
 
         let mut style = default_style_for_tag(&tag, parent_style);
         if let Some(dir) = tree.html_direction(node, false) {
-            style.properties.insert("direction".to_owned(), dir.to_owned());
+            style
+                .properties
+                .insert("direction".to_owned(), dir.to_owned());
         }
 
         let is_hidden_wiki_menu = node.get_attribute("id").is_some_and(|id| {
@@ -1696,36 +1771,20 @@ fn apply_cascaded_declaration(
 ) {
     if prop == "font" {
         let value = resolve_css_variables_with_custom(value, style.properties.custom());
-        let names = [
-            "font-style",
-            "font-weight",
-            "font-stretch",
-            "font-variant-caps",
-            "font-size",
-            "line-height",
-            "font-family",
-        ];
-        let values = if matches!(value.trim(), "inherit" | "initial" | "unset") {
-            std::array::from_fn(|_| value.trim().to_owned())
-        } else if let Some(font) = crate::parse_css_font_shorthand(&value) {
-            [
-                font.font_style,
-                font.font_weight,
-                font.font_stretch,
-                if font.small_caps {
-                    "small-caps"
-                } else {
-                    "normal"
-                }
-                .into(),
-                font.font_size,
-                font.line_height,
-                font.font_family,
-            ]
-        } else {
+        let Some(mut values) = crate::font_components(&value) else {
             return;
         };
-        for (name, value) in names.into_iter().zip(values) {
+        if values.is_empty() {
+            if !matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "caption" | "icon" | "menu" | "message-box" | "small-caption" | "status-bar"
+            ) {
+                return;
+            }
+            // System fonts use the browser's existing default face.
+            values = crate::font_components("16px Arial").unwrap();
+        }
+        for (name, value) in crate::FONT_LONGHANDS.into_iter().zip(values) {
             apply_cascaded_declaration(
                 style,
                 parent,
@@ -1736,9 +1795,43 @@ fn apply_cascaded_declaration(
                 viewport,
             );
         }
+    } else if prop == "font-variant" {
+        let value = resolve_css_variables_with_custom(value, style.properties.custom());
+        if let Some(values) = crate::font_variant_components(&value) {
+            for (name, value) in crate::FONT_VARIANT_LONGHANDS.into_iter().zip(values) {
+                apply_cascaded_declaration(
+                    style,
+                    parent,
+                    name,
+                    &value,
+                    important,
+                    important_props,
+                    viewport,
+                );
+            }
+        }
     } else if important || !important_props.contains(prop) {
         if important {
             important_props.insert(prop.to_owned());
+        }
+        let initial = match prop {
+            "font-variant-ligatures"
+            | "font-variant-numeric"
+            | "font-variant-east-asian"
+            | "font-variant-alternates"
+            | "font-variant-position"
+            | "font-variant-emoji"
+            | "font-feature-settings"
+            | "font-variation-settings"
+            | "font-language-override" => Some("normal"),
+            "font-kerning" | "font-optical-sizing" => Some("auto"),
+            "font-size-adjust" => Some("none"),
+            _ => None,
+        };
+        // An absent property already has its initial value. Keep importance above,
+        // but avoid allocating redundant resets for every font-styled element.
+        if initial == Some(value) && !style.properties.contains_key(prop) {
+            return;
         }
         apply_declaration_with_viewport(style, parent, prop, value, viewport.0, viewport.1);
     }
@@ -1765,8 +1858,9 @@ fn apply_declaration_with_viewport(
         let direction = match val.to_ascii_lowercase().as_str() {
             "ltr" | "initial" => "ltr".to_owned(),
             "rtl" => "rtl".to_owned(),
-            "inherit" | "unset" => parent_style
-                .map_or_else(|| "ltr".to_owned(), |p| p.get_property_value("direction")),
+            "inherit" | "unset" => {
+                parent_style.map_or_else(|| "ltr".to_owned(), |p| p.get_property_value("direction"))
+            }
             _ => return,
         };
         style.properties.insert(prop.to_owned(), direction);
@@ -1936,7 +2030,23 @@ fn apply_declaration_with_viewport(
                 style.properties.insert(prop.to_owned(), weight);
             }
         }
-        "font-family" | "font-style" | "font-stretch" | "font-variant-caps" | "line-height" => {
+        "font-family"
+        | "font-style"
+        | "font-stretch"
+        | "font-variant-caps"
+        | "line-height"
+        | "font-variant-ligatures"
+        | "font-variant-numeric"
+        | "font-variant-east-asian"
+        | "font-variant-alternates"
+        | "font-variant-position"
+        | "font-variant-emoji"
+        | "font-kerning"
+        | "font-optical-sizing"
+        | "font-feature-settings"
+        | "font-variation-settings"
+        | "font-language-override"
+        | "font-size-adjust" => {
             if matches!(val, "inherit" | "initial" | "unset") {
                 let value = if val != "initial"
                     && let Some(parent) = parent_style
