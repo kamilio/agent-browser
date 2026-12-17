@@ -33,18 +33,24 @@ prototype results do not establish support in the deployed browser.
   layout and paint independently.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
   loading, canvas font units and validation, script segmentation, fallback
-  coverage and font-provided baseline tables. Reconcile inherited canvas
+  coverage and font-provided baseline tables. Invalid font assignments must
+  retain the previous valid font; `12pt Arial` must resolve to `16px Arial`,
+  and `0px Arial` must produce zero-sized text instead of the current 10px
+  fallback. Reconcile inherited canvas
   direction with HTML directionality when CSS overrides it; the current inherited
   direction follows computed CSS, matching Chromium's rendering behavior.
   Verify dynamic font/style changes in both document and worker contexts, and
   compare shaped text metrics and rendered pixels with upstream references.
   Reduce the remaining canvas saved-state overhead before expanding font
   rendering to documents.
-  At `07acbcb2`, nine paired release runs measured 1,000 save/change/restore
-  cycles at 0.61 → 0.95 ms against the pre-text-state reference (`2efacea6`,
-  which does not restore text state), and 0.90 → 0.94 ms against `7c4bc405`;
-  median paired increases are 0.34 and 0.055 ms. Retain text-state restoration, enum validation
-  and the shared context accessors while reducing this remaining cost.
+  Nine paired release comparisons of `79c8e647` measured 1,000
+  save/change/restore cycles at 0.60 → 0.87 ms against the pre-text-state
+  reference (`2efacea6`, which does not restore text state), and 0.80 → 0.89 ms
+  against `7c4bc405`; median paired increases remain 0.263 and 0.077 ms.
+  Against `7c4bc405`, 500 three-level nested cycles measured 1.23 → 1.36 ms
+  (+0.137 ms paired). Retain text-state restoration, enum validation and shared
+  context accessors while reducing these costs; check nested, rotating and
+  empty-stack workloads alongside repeated save/change/restore.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit
