@@ -147,6 +147,23 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
+- [ ] Recheck and resolve the measured login-budget/form-paint increases against
+  `a48b4f4e`. Nine paired release runs without concurrent builds/tests measured
+  100 color edits at 1.187 → 1.238 ms (+0.037 ms paired), 100 styled nodes at
+  2.292 → 2.324 ms (+0.028 ms), 100 border edits at 1.784 → 1.809 ms
+  (+0.027 ms), and 1,000 rotating fonts at 5.788 → 5.818 ms (+0.173 ms).
+  Ten screenshots measured 12.224 → 12.347 ms (+0.151 ms); styled-control
+  screenshots measured 12.714 → 12.768 ms (+0.116 ms), and default-control
+  screenshots measured 12.594 → 12.726 ms (+0.139 ms). One hundred unique
+  borders measured 2.480 → 2.523 ms (+0.024 ms), and 20 stylesheet replacements
+  measured 5.708 → 5.839 ms (+0.076 ms). Twenty ordinary navigations measured
+  152.919 → 154.544 ms (+0.025 ms paired); form-heavy navigation measured
+  154.987 → 157.680 ms (+0.917 ms paired). Paired navigation differences varied
+  from -1.369 to +10.157 ms and -13.148 to +8.756 ms respectively; separate
+  timing variation from reproducible cost. Bordered layout improved.
+  Preserve the supplied script/timer budgets, fresh Okta login and separate
+  Hub renewal, control text and dynamic appearance updates, all 376 passing
+  sampled WPT assertions and the 19 matching local reference images.
 - [ ] Resolve the remaining border-computation costs against `3a3862ba` before
   promotion. Nine paired release CDP runs at 400×300 measured 100 bordered
   layout nodes at 2.335 → 2.399 ms (+0.064 ms paired), 100 unique functional-color
@@ -261,16 +278,19 @@ prototype results do not establish support in the deployed browser.
   attempts also reached the 90-second deadline under CPU contention before the
   shared startup fixes. Local fixtures reproduced early script and timer
   interruption; initialization and polling now honor the supplied timeout.
-  Those fixes do not retrospectively classify the original generic failure.
+  The latest candidate passed three normal and three CPU-contended fresh
+  logins, each followed by a separate-process Hub renewal with matching
+  identity and future expiry. These passes do not retrospectively classify
+  the original generic failure.
   Continue bounded fresh-login and separate-process Hub renewal checks,
   recording only fixed worker codes and output-shape, identity and expiry
   pass/fail results; never log credential values.
 - [ ] Run the full upstream WPT suite with its required HTTP/HTTPS, worker,
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
   timeouts and pages producing no assertions remain coverage gaps. In the
-  90-page CSS variables/nesting sample, close the 15 pages without successful
-  harness completion and retain all 357 passing assertions. Preload the static
-  fixture dependencies before comparing results; fetching them on first request
+  92-page CSS variables, nesting and border sample, close the 15 pages without
+  successful harness completion and retain all 376 passing assertions. Preload
+  the static fixture dependencies before comparing results; fetching them on first request
   previously left helper functions undefined and one stylesheet unloaded.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
   assertions because nested `cssRules` are missing. Variant `?include=0` of
