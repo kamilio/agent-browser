@@ -2172,7 +2172,15 @@ fn eval_supports_declaration(decl: &str) -> bool {
     if prop.starts_with("--") && prop.len() > 2 {
         return true;
     }
+    supports_css_property(prop)
+}
+
+/// Property names exposed by the native CSS interfaces, independent of values.
+pub fn supports_css_property(prop: &str) -> bool {
     let canonical = canonical_css_property(prop);
+    if FONT_LONGHANDS.contains(&canonical) {
+        return true;
+    }
     matches!(
         canonical,
         "display"
@@ -2202,8 +2210,25 @@ fn eval_supports_declaration(decl: &str) -> bool {
             | "border-width"
             | "border-style"
             | "border-color"
+            | "border-top"
+            | "border-right"
+            | "border-bottom"
+            | "border-left"
+            | "border-top-width"
+            | "border-right-width"
+            | "border-bottom-width"
+            | "border-left-width"
+            | "border-top-style"
+            | "border-right-style"
+            | "border-bottom-style"
+            | "border-left-style"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
             | "border-radius"
             | "border-collapse"
+            | "border-spacing"
             | "outline"
             | "outline-width"
             | "outline-style"
@@ -2215,6 +2240,8 @@ fn eval_supports_declaration(decl: &str) -> bool {
             | "background-image"
             | "background-position"
             | "opacity"
+            | "font"
+            | "font-variant"
             | "font-size"
             | "font-weight"
             | "font-family"
@@ -2229,7 +2256,15 @@ fn eval_supports_declaration(decl: &str) -> bool {
             | "text-underline-offset"
             | "word-spacing"
             | "overflow"
+            | "overflow-x"
+            | "overflow-y"
             | "overflow-wrap"
+            | "direction"
+            | "unicode-bidi"
+            | "float"
+            | "clear"
+            | "transform"
+            | "animation-name"
             | "flex"
             | "flex-direction"
             | "justify-content"

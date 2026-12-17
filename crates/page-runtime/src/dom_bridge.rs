@@ -6130,6 +6130,12 @@ pub fn install_dom_bindings<'js>(
     }
 
     // 13b. Layout & Computed Style helpers
+    host.set(
+        "supportsStyleProperty",
+        Function::new(ctx.clone(), |prop: String| {
+            agent_browser_layout::supports_css_property(&prop)
+        })?,
+    )?;
     {
         let st = state.clone();
         host.set(
@@ -9139,6 +9145,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
     globalThis.WebSocket.CLOSING = 2;
     globalThis.WebSocket.CLOSED = 3;
 
+    function hasComputedStyleProperty(target, prop) {
+        if (prop in target) return true;
+        if (typeof prop !== 'string') return false;
+        const name = prop === 'cssFloat' ? 'float' : prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+        return host.supportsStyleProperty(name);
+    }
     globalThis.getComputedStyle = function(element) {
         if (!element || typeof element.getBoundingClientRect !== 'function') {
             throw new TypeError('Expected an Element');
@@ -9152,6 +9164,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             const id = sym ? element[sym] : 0;
             if (prop.startsWith('--')) return id ? host.getComputedProperty(id, prop) : '';
             const val = id ? host.getComputedProperty(id, prop) : '';
+            // Unequal computed sides serialize border to an empty string.
+            if (prop === 'border') return val;
             if (val && !String(val).includes('var(')) return val;
             const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
                 ? element.style.getPropertyValue(prop)
@@ -9162,10 +9176,11 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
         return new Proxy({
             getPropertyValue(prop) { return getProp(prop); }
         }, {
+            has: hasComputedStyleProperty,
             get(target, prop) {
                 if (prop in target) return target[prop];
                 if (typeof prop === 'string') {
-                    const kebab = prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+                    const kebab = prop === 'cssFloat' ? 'float' : prop.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
                     return getProp(kebab);
                 }
                 return undefined;

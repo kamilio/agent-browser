@@ -144,6 +144,15 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
+- [ ] Resolve the measured computed-style membership costs against `c230aac0`
+  before promotion. Nine paired release CDP runs at 400×300 measured 100 border
+  edits with computed reads at 1.772 → 1.868 ms (+0.095 ms paired), 1,000
+  rotating font writes at 5.633 → 5.688 ms (+0.057 ms paired), and 20 stylesheet
+  replacements affecting 100 bordered nodes at 10.928 → 11.073 ms
+  (+0.123 ms paired). Recheck the small +0.005 ms paired increase in 100-node
+  bordered layout alongside ordinary styles, unique borders and screenshots.
+  Preserve supported-name membership, unknown/custom-property handling,
+  empty computed border shorthands, reference pixels and live Zoom/Okta login.
 - [ ] Resolve the remaining border-computation costs against `3a3862ba` before
   promotion. Nine paired release CDP runs at 400×300 measured 100 bordered
   layout nodes at 2.236 → 2.508 ms (+0.266 ms paired), 100 unique functional-color
@@ -248,14 +257,10 @@ prototype results do not establish support in the deployed browser.
   fixture dependencies before comparing results; fetching them on first request
   previously left helper functions undefined and one stylesheet unloaded.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
-  assertions because nested `cssRules` are missing. In
-  `css/css-borders/parsing/border-width-computed.html` and
-  `border-style-computed.html`, 18 of 19 assertions fail at property membership
-  (`property in getComputedStyle(target)`); Chromium passes all 19. Complete
-  computed-style property membership before counting these value checks.
-  Variant `?include=0` of
+  assertions because nested `cssRules` are missing. Variant `?include=0` of
   `all-prop-revert-layer-noop.html` produces 15 failures because computed styles
-  are not iterable. Complete these harness prerequisites and run every variant.
+  lack indexed enumeration and iteration. Complete these harness prerequisites
+  and run every variant.
 - [ ] Complete a 24-hour run through the Automations viewer on
   at least 1,000 distinct complex pages, with no failures or native process
   restarts. Keep failing native pages in the corpus.
