@@ -5177,7 +5177,8 @@ pub fn install_dom_bindings<'js>(
                       raw_id: u64,
                       width: u32,
                       height: u32,
-                      bytes: Option<rquickjs::TypedArray<'js, u8>>| {
+                      bytes: Option<rquickjs::TypedArray<'js, u8>>,
+                      placeholder: bool| {
                     let pixels = if let Some(bytes) = bytes {
                         // No JS runs while the typed array's backing bytes are borrowed.
                         unsafe { bytes.as_bytes() }
@@ -5188,13 +5189,18 @@ pub fn install_dom_bindings<'js>(
                     } else {
                         Vec::new()
                     };
-                    st.borrow_mut()
-                        .tree
-                        .set_canvas_placeholder(
-                            NodeId(raw_id),
-                            agent_browser_dom::tree::CanvasBitmap { width, height, pixels },
-                        )
-                        .map_err(|e| throw_dom_err(&ctx, e))
+                    let bitmap = agent_browser_dom::tree::CanvasBitmap {
+                        width,
+                        height,
+                        pixels,
+                    };
+                    let mut dom = st.borrow_mut();
+                    if placeholder {
+                        dom.tree.set_canvas_placeholder(NodeId(raw_id), bitmap)
+                    } else {
+                        dom.tree.set_canvas_bitmap(NodeId(raw_id), bitmap)
+                    }
+                    .map_err(|e| throw_dom_err(&ctx, e))
                 },
             )?,
         )?;
@@ -13873,7 +13879,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             canvasEl.setAttribute('data-canvas-ops', prev ? prev + ';' + opStr : opStr);
         };
         const ensureGlPixels = () => {
-            host.canvasChanged(canvasEl);
             const rawW = Math.max(1, Number(canvasEl.getAttribute('width') || canvasEl.width || 320));
             const rawH = Math.max(1, Number(canvasEl.getAttribute('height') || canvasEl.height || 180));
             const w = rawW * rawH <= 4800 ? rawW : Math.min(64, rawW);
@@ -14095,7 +14100,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
                 for (let i = 0; i < buf.length; i += 4) {
                     buf[i] = r; buf[i + 1] = g; buf[i + 2] = b; buf[i + 3] = a;
                 }
-                if (!framebuffer) recordCanvasOp(`fillRect|0|0|${w}|${h}|rgb(${r},${g},${b})`);
+                if (!framebuffer) {
+                    recordCanvasOp(`fillRect|0|0|${w}|${h}|rgb(${r},${g},${b})`);
+                    host.canvasChanged(canvasEl);
+                }
             },
             texSubImage2D(_target, _level, _xoff, _yoff, width, height, format, _type, pixels) {
                 if (arguments.length === 7) {
@@ -14149,7 +14157,10 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
                     buf[i + 2] = b;
                     buf[i + 3] = 255;
                 }
-                if (!framebuffer) recordCanvasOp(`webglQuad|${vx}|${vy}|${vw}|${vh}|rgb(${r},${g},${b})`);
+                if (!framebuffer) {
+                    recordCanvasOp(`webglQuad|${vx}|${vy}|${vw}|${vh}|rgb(${r},${g},${b})`);
+                    host.canvasChanged(canvasEl);
+                }
                 return rgba;
             },
             drawArrays(mode, first, count) {
@@ -15158,6 +15169,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
                     this.canvas._pixels = (this.canvas.width > 0 && this.canvas.height > 0)
                         ? new Uint8ClampedArray(this.canvas.width * this.canvas.height * 4)
                         : new Uint8ClampedArray(0);
+                    host.canvasChanged(this.canvas);
                 }
                 return;
             }
@@ -15175,6 +15187,7 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
                 }
                 this.canvas._pixelColorSpace = bitmap._pixelColorSpace;
                 this.canvas._pixelsDirty = true;
+                host.canvasChanged(this.canvas);
             }
             bitmap.close();
         }

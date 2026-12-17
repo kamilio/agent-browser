@@ -155,6 +155,9 @@ form values, and slot assignments. `:dir()` follows HTML directionality; compute
 and inherited canvas direction also account for CSS overrides and slot inheritance.
 Transferred offscreen canvases retain their captured direction across worker
 handoffs and publish bitmap updates to the native page renderer.
+Ordinary HTML canvases also publish their pixels, including shaped text,
+`putImageData()`, WebGL and bitmaprenderer output. Page screenshots use those
+pixels, and canvas fallback children stay out of layout, painting and hit testing.
 Canvas exports produce standard PNG/JPEG files with asynchronous blob snapshots.
 Document text still uses bitmap glyphs; dynamic stylesheets, CSS imports, webfonts,
 and complete canvas font/style behavior have outstanding limitations.

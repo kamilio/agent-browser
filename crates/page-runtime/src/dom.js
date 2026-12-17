@@ -1799,10 +1799,28 @@
         offscreenHosts.set(canvas,info);
         return canvas;
     };
-    host.canvasChanged = canvas => offscreenHosts.get(canvas)?.present?.();
+    const pendingCanvasPaints = new Set();
+    host.canvasChanged = canvas => {
+        const offscreen=offscreenHosts.get(canvas);
+        if(offscreen) { offscreen.present?.();return; }
+        // OffscreenCanvas wrappers publish through their backing element's setter.
+        if(!(canvas instanceof Element) || canvasPlaceholders.has(canvas)) return;
+        if(pendingCanvasPaints.has(canvas)) return;
+        pendingCanvasPaints.add(canvas);
+        if(pendingCanvasPaints.size!==1) return;
+        queueMicrotask(()=>{
+            for(const canvas of pendingCanvasPaints) {
+                if(canvasPlaceholders.has(canvas)) continue;
+                const bytes=canvas._pixels && host.imagePixels(canvas,'srgb');
+                host.publishCanvas(canvas[ID],canvas._pixelWidth??canvas.width,canvas._pixelHeight??canvas.height,
+                    bytes?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):null,false);
+            }
+            pendingCanvasPaints.clear();
+        });
+    };
     host.canvasPlaceholder = canvas => {
         canvasPlaceholders.set(canvas,[canvas.width,canvas.height]);
-        host.publishCanvas(canvas[ID],canvas.width,canvas.height,null);
+        host.publishCanvas(canvas[ID],canvas.width,canvas.height,null,true);
     };
     host.publishOffscreen = (canvas,source) => {
         const pixels=source._pixels, width=source.width, height=source.height;
@@ -1817,7 +1835,7 @@
         canvas._pixels=bytes?new Uint8ClampedArray(bytes):null;
         canvas._pixelColorSpace='srgb';
         canvasPlaceholders.set(canvas,[width,height]);
-        host.publishCanvas(canvas[ID],width,height,bytes?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):null);
+        host.publishCanvas(canvas[ID],width,height,bytes?new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength):null,true);
     };
     const canvasBlack = ['#000000',0xff000000,0xff000000];
     const canvasTextAligns = {__proto__:null,start:true,end:true,left:true,right:true,center:true};
@@ -1844,13 +1862,15 @@
                     context.font='10px sans-serif';context.#saved.length=0;
                     context._pathShapes=undefined;
                 }
+                const hadPixels=Boolean(canvas._pixels);
                 canvas._pixels=null;
                 if(canvas._pixelWidth!==undefined) {
                     delete canvas._pixelWidth;delete canvas._pixelHeight;
                 }
                 canvas._pixelsDirty=true;
                 canvas.removeAttribute('data-canvas-ops');
-                offscreenHosts.get(canvas)?.present?.();
+                if(hadPixels) host.canvasChanged(canvas);
+                else offscreenHosts.get(canvas)?.present?.();
             };
         }
         get canvas() { return this.#state.owner ?? this.#canvas; }
@@ -3727,15 +3747,10 @@
             const state = {fill:canvasBlack,stroke:canvasBlack,alpha:1,textAlign:'start',textBaseline:'alphabetic',direction:'inherit',owner:offscreen?.owner};
             const opaqueFrames = new WeakSet();
             const ensurePixels = (w = canvas.width, h = canvas.height) => {
-                offscreen?.present?.();
                 if (!canvas._pixels || canvas._pixels.length !== w * h * 4) {
                     canvas._pixels = new Uint8ClampedArray(w * h * 4);
                 }
                 return canvas._pixels;
-            };
-            const recordOp = (opStr) => {
-                const prev = canvas.getAttribute('data-canvas-ops');
-                canvas.setAttribute('data-canvas-ops', prev ? prev + ';' + opStr : opStr);
             };
             const paintRect = (x,y,w,h,clear) => {
                 x=Number(x); y=Number(y); w=Number(w); h=Number(h);
@@ -3752,19 +3767,7 @@
                     else for (let py=top;py<bottom;py++) words.fill(pixel,py*cw+left,py*cw+right);
                 } else host.canvasBlendRect(new Uint8Array(buf.buffer,buf.byteOffset,buf.byteLength),cw,
                     [left,top,right,bottom],((packed&0xffffff)|(a<<24))>>>0);
-                if (clear && left===0 && right===cw && top===0 && bottom===ch) canvas.removeAttribute('data-canvas-ops');
-                else {
-                    const bounds=`${left}|${top}|${right-left}|${bottom-top}`;
-                    if (clear) recordOp(`clearRect|${bounds}`);
-                    else {
-                        const rgb=state.fill[2];
-                        const css = a===255 && typeof state.fill[0]==='string' && state.fill[0][0]==='#' ? state.fill[0] :
-                            `rgba(${rgb&255},${(rgb>>>8)&255},${(rgb>>>16)&255},${a/255})`;
-                        const op=`fillRect|${bounds}|${css}`;
-                        if (a===255 && left===0 && right===cw && top===0 && bottom===ch) canvas.setAttribute('data-canvas-ops',op);
-                        else recordOp(op);
-                    }
-                }
+                host.canvasChanged(canvas);
             };
             let cachedText,cachedFont,cachedRtl,cachedRun;
             let metricsAlign,metricsBaseline,metricsValues,metricsByOrigin;
@@ -3799,6 +3802,7 @@
                         const left=x+(advance+glyph.left)*scale,top=y+offsetY+glyph.top;
                         host.canvasGlyph(glyph.mask,bytes,[glyph.width,glyph.height,cw,ch],[left,top,scale],color>>>0,opacity);
                     }
+                    host.canvasChanged(canvas);
                 },
                 strokeText() {},
                 measureText(text) {
@@ -3891,7 +3895,6 @@
                     let srcH = 0;
                     let bufW = 0;
                     let bufH = 0;
-                    let srcUrl = '';
                     const pixels = host.imagePixels(imgSource,space);
                     if (pixels) {
                         const size=canvasPlaceholders.get(imgSource);
@@ -3919,7 +3922,6 @@
                             srcH = dec.height;
                             bufW = dec.pixelWidth || srcW;
                             bufH = dec.pixelHeight || srcH;
-                            srcUrl = imgSource.src || '';
                         }
                     }
                     if (!srcPixels || srcW <= 0 || srcH <= 0 || bufW <= 0 || bufH <= 0) return;
@@ -3950,9 +3952,7 @@
                             [sx*bufW/srcW,sy*bufH/srcH,sw*bufW/srcW,sh*bufH/srcH],[dx,dy,dw,dh],state.alpha);
                         if (frame && opaque) opaqueFrames.add(imgSource);
                     }
-                    if (srcUrl && state.alpha>0) {
-                        recordOp(`drawImage|${dx}|${dy}|${dw}|${dh}|${srcUrl.replaceAll('%','%25').replaceAll(';','%3B').replaceAll('|','%7C')}|${state.alpha}`);
-                    }
+                    host.canvasChanged(canvas);
                 },
                 getImageData(sx,sy,sw,sh,settings) {
                     sx=pixelCoordinate(sx); sy=pixelCoordinate(sy); sw=pixelCoordinate(sw); sh=pixelCoordinate(sh);
@@ -4002,6 +4002,7 @@
                         buf.set(data);
                     else for (let row=top;row<bottom;row++)
                         buf.set(data.subarray((row*iw+left)*4,(row*iw+right)*4),((dy+row)*cw+dx+left)*4);
+                    host.canvasChanged(canvas);
                 },
             });
             return this._ctx2d;

@@ -74,7 +74,12 @@ pub(crate) fn measure_intrinsic_widths(
             });
             let mut inline_max: f32 = 0.0;
             let mut count = 0;
-            for &child in &node.children {
+            let children = if node.tag_name == "canvas" {
+                &[][..]
+            } else {
+                node.children.as_slice()
+            };
+            for &child in children {
                 let contribution = measure(tree, child, styles, result, nowrap);
                 let cs = styles.get(&child);
                 if !in_flow(cs) || (contribution.min == 0.0 && contribution.max == 0.0) {

@@ -424,7 +424,8 @@ pub struct DocumentTree {
     template_documents: BTreeMap<NodeId, NodeId>,
     nodes: BTreeMap<NodeId, DocumentNode>,
     linked_stylesheets: BTreeMap<NodeId, (String, String)>,
-    canvas_placeholders: BTreeMap<NodeId, CanvasBitmap>,
+    canvas_bitmaps: BTreeMap<NodeId, CanvasBitmap>,
+    canvas_placeholders: BTreeSet<NodeId>,
     // The runtime currently stores shadow children beside light children.
     pub(crate) shadow_children: BTreeMap<NodeId, NodeId>,
     pub(crate) shadow_hosts: BTreeSet<NodeId>,
@@ -525,7 +526,8 @@ impl DocumentTree {
             template_documents: BTreeMap::new(),
             nodes,
             linked_stylesheets: BTreeMap::new(),
-            canvas_placeholders: BTreeMap::new(),
+            canvas_bitmaps: BTreeMap::new(),
+            canvas_placeholders: BTreeSet::new(),
             shadow_children: BTreeMap::new(),
             shadow_hosts: BTreeSet::new(),
             manual_shadow_hosts: BTreeSet::new(),
@@ -546,10 +548,27 @@ impl DocumentTree {
     }
 
     pub fn canvas_placeholder(&self, id: NodeId) -> Option<&CanvasBitmap> {
-        self.canvas_placeholders.get(&id)
+        self.canvas_placeholders
+            .contains(&id)
+            .then(|| self.canvas_bitmap(id))
+            .flatten()
     }
 
-    pub fn set_canvas_placeholder(&mut self, id: NodeId, bitmap: CanvasBitmap) -> Result<(), DomError> {
+    pub fn set_canvas_placeholder(
+        &mut self,
+        id: NodeId,
+        bitmap: CanvasBitmap,
+    ) -> Result<(), DomError> {
+        self.set_canvas_bitmap(id, bitmap)?;
+        self.canvas_placeholders.insert(id);
+        Ok(())
+    }
+
+    pub fn canvas_bitmap(&self, id: NodeId) -> Option<&CanvasBitmap> {
+        self.canvas_bitmaps.get(&id)
+    }
+
+    pub fn set_canvas_bitmap(&mut self, id: NodeId, bitmap: CanvasBitmap) -> Result<(), DomError> {
         self.ensure_open()?;
         if self.get(id)?.tag_name != "canvas"
             || (!bitmap.pixels.is_empty()
@@ -557,7 +576,7 @@ impl DocumentTree {
         {
             return Err(DomError::InvalidInput("Invalid canvas bitmap".into()));
         }
-        self.canvas_placeholders.insert(id, bitmap);
+        self.canvas_bitmaps.insert(id, bitmap);
         self.revision += 1;
         Ok(())
     }
@@ -756,6 +775,7 @@ impl DocumentTree {
         self.nodes.clear();
         self.linked_stylesheets.clear();
         self.canvas_placeholders.clear();
+        self.canvas_bitmaps.clear();
         self.shadow_children.clear();
         self.shadow_hosts.clear();
         self.manual_shadow_hosts.clear();

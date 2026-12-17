@@ -66,11 +66,6 @@ prototype results do not establish support in the deployed browser.
   advanced text options, shadows, filters, smoothing, float/wide-gamut storage,
   dashed-stroke hit testing and SVG-path parsing gaps. Run worker and
   reference-image coverage as well as Window assertions.
-- [ ] Publish ordinary HTML canvas pixels to the native page renderer and hide
-  canvas fallback children. `fillText()` currently appears in pixel exports but
-  is missing from ordinary canvas page screenshots, which paint recorded
-  rectangle operations. Compare native screenshots with Chromium and preserve
-  transferred offscreen canvas publication.
 - [ ] Finish Web Audio automation-rate selection, graph/parameter changes during
   offline suspension, feedback cycles and decoding beyond PCM16 WAV. Verify
   output samples and preserve Zoom PCM continuity.
@@ -83,6 +78,13 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
+- [ ] Remove the remaining ordinary canvas publication and paint overhead.
+  Against `ccce685a`, nine paired release runs measured 100 `drawImage()` calls
+  at 640×360 at 7.59 → 7.69 ms (median paired +0.19 ms), and a 640×360 canvas
+  PNG screenshot at 2.49 → 2.58 ms (+0.09 ms paired). Preserve actual pixel
+  publication, transparent compositing, clipped row copying, immediate HTML
+  resizing and transferred offscreen timing. Recheck drawing, readback,
+  screenshots, text measurement and ordinary layout together.
 - [ ] Resolve the shallow scoped-clone slowdown on `wpt/deferred-frame-realms`.
   Check the column-reverse lanes reference mismatch against the final candidate.
 - [ ] Remove the remaining private frame-state creation overhead before

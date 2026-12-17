@@ -58,8 +58,25 @@ impl Framebuffer {
     }
 
     pub fn blit_scaled(&mut self, source: &Framebuffer, src_rect: Rect, dst_rect: Rect) {
-        if source.width == 0
-            || source.height == 0
+        self.blit_rgba(
+            &source.pixels,
+            source.width,
+            source.height,
+            src_rect,
+            dst_rect,
+        );
+    }
+
+    fn blit_rgba(
+        &mut self,
+        pixels: &[[u8; 4]],
+        width: u32,
+        height: u32,
+        src_rect: Rect,
+        dst_rect: Rect,
+    ) {
+        if width == 0
+            || height == 0
             || src_rect.width <= 0.0
             || src_rect.height <= 0.0
             || dst_rect.width <= 0.0
@@ -71,19 +88,50 @@ impl Framebuffer {
         let y0 = (dst_rect.y.max(0.0) as u32).min(self.height);
         let x1 = (dst_rect.right().max(0.0).ceil() as u32).min(self.width);
         let y1 = (dst_rect.bottom().max(0.0).ceil() as u32).min(self.height);
+        let sx = src_rect.x - dst_rect.x + x0 as f32;
+        let sy = src_rect.y - dst_rect.y + y0 as f32;
+        if src_rect.width == dst_rect.width
+            && src_rect.height == dst_rect.height
+            && sx.fract() == 0.0
+            && sy.fract() == 0.0
+            && sx >= 0.0
+            && sy >= 0.0
+            && sx + (x1 - x0) as f32 <= width as f32
+            && sy + (y1 - y0) as f32 <= height as f32
+            && pixels.len() >= width as usize * height as usize
+        {
+            // Most canvas frames already match their CSS size. Copy opaque rows
+            // directly, retaining source-over blending for transparent pixels.
+            for y in y0..y1 {
+                let start = (sy as usize + (y - y0) as usize) * width as usize + sx as usize;
+                let row = &pixels[start..start + (x1 - x0) as usize];
+                if row.iter().all(|pixel| pixel[3] == 255) {
+                    let dest = y as usize * self.width as usize + x0 as usize;
+                    self.pixels[dest..dest + row.len()].copy_from_slice(row);
+                } else {
+                    for (x, &pixel) in row.iter().enumerate() {
+                        self.set_pixel(x0 + x as u32, y, pixel);
+                    }
+                }
+            }
+            return;
+        }
         for y in y0..y1 {
             let rel_y = ((y as f32 + 0.5) - dst_rect.y) / dst_rect.height;
             let src_y = (src_rect.y + rel_y * src_rect.height).floor() as i32;
-            if src_y < 0 || (src_y as u32) >= source.height {
+            if src_y < 0 || (src_y as u32) >= height {
                 continue;
             }
             for x in x0..x1 {
                 let rel_x = ((x as f32 + 0.5) - dst_rect.x) / dst_rect.width;
                 let src_x = (src_rect.x + rel_x * src_rect.width).floor() as i32;
-                if src_x < 0 || (src_x as u32) >= source.width {
+                if src_x < 0 || (src_x as u32) >= width {
                     continue;
                 }
-                if let Some(rgba) = source.get_pixel(src_x as u32, src_y as u32) {
+                if let Some(rgba) = pixels
+                    .get(src_y as usize * width as usize + src_x as usize)
+                    .copied()
+                {
                     self.set_pixel(x, y, rgba);
                 }
             }
@@ -586,23 +634,22 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                 );
             }
             if node.tag_name == "canvas"
-                && let Some(bitmap) = tree.canvas_placeholder(node.id)
-                && !bitmap.pixels.is_empty()
+                && let Some(bitmap) = tree.canvas_bitmap(node.id)
             {
-                fb.blit_scaled(
-                    &Framebuffer {
-                        width: bitmap.width,
-                        height: bitmap.height,
-                        pixels: bitmap.pixels.clone(),
-                    },
-                    Rect {
-                        x: 0.0,
-                        y: 0.0,
-                        width: bitmap.width as f32,
-                        height: bitmap.height as f32,
-                    },
-                    rect,
-                );
+                if !bitmap.pixels.is_empty() {
+                    fb.blit_rgba(
+                        &bitmap.pixels,
+                        bitmap.width,
+                        bitmap.height,
+                        Rect {
+                            x: 0.0,
+                            y: 0.0,
+                            width: bitmap.width as f32,
+                            height: bitmap.height as f32,
+                        },
+                        rect,
+                    );
+                }
             } else if node.tag_name == "canvas"
                 && let Some(ops_raw) = node.get_attribute("data-canvas-ops")
             {
@@ -660,9 +707,6 @@ fn paint_node(tree: &DocumentTree, layout: &LayoutTree, node_id: NodeId, fb: &mu
                             fb.stroke_rect(target_rect, rgba);
                         } else {
                             fb.fill_rect(target_rect, rgba);
-                            if parts[0] == "webglQuad" {
-                                fb.stroke_rect(target_rect, [14, 114, 237, 255]);
-                            }
                         }
                     } else if parts.len() == 5 && parts[0] == "clearRect" {
                         if let Some(bg) = &background {

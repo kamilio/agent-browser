@@ -2967,6 +2967,7 @@ fn supports_webgl2_yuv420p_rasterization_gzip_streams_and_audio_worklet_node() {
                     glR: readBuf[0],
                     glG: readBuf[1],
                     glB: readBuf[2],
+                    glPixel: Array.from(readBuf),
                     copyMatch: px2d[0] === readBuf[0] && px2d[1] === readBuf[1] && px2d[2] === readBuf[2],
                     restored: JSON.parse(restoredText).mid,
                     opsAttr: glCanvas.getAttribute('data-canvas-ops'),
@@ -2993,10 +2994,18 @@ fn supports_webgl2_yuv420p_rasterization_gzip_streams_and_audio_worklet_node() {
         "WebGL2 quad should paint non-white BT.709 video pixel"
     );
     let border_px = fb.get_pixel(0, 0).expect("border pixel at (0, 0)");
+    assert_eq!(border_px, center_px, "Edges must contain the WebGL pixels");
+    assert!(
+        out.contains(&format!(
+            "\"glPixel\":[{},{},{},{}]",
+            border_px[0], border_px[1], border_px[2], border_px[3]
+        )),
+        "Page paint must match WebGL readback: {out}"
+    );
     assert_eq!(
-        border_px,
-        [14, 114, 237, 255],
-        "WebGL2 quad should stroke active Zoom blue border"
+        fb.get_pixel(20, 54),
+        Some(center_px),
+        "2D copy must paint the same pixels"
     );
 }
 

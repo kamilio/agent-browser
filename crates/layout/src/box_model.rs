@@ -352,6 +352,9 @@ fn stacking_paint_order(
             key.push((0, index));
             entries.push((key, id));
         }
+        if node.tag_name == "canvas" {
+            continue;
+        }
         for &child in node.children.iter().rev() {
             pending.push((child, context.clone()));
         }
@@ -487,6 +490,12 @@ fn layout_node(
             rect
         }
         NodeKind::Element => {
+            // Canvas fallback remains in the DOM but generates no child boxes.
+            let children = if node.tag_name == "canvas" {
+                &[][..]
+            } else {
+                node.children.as_slice()
+            };
             let style = styles.get(&node_id).cloned().unwrap_or_default();
             let has_zero_scale = style.properties.get("transform").is_some_and(|raw| {
                 let lower = raw.to_ascii_lowercase().replace(' ', "");
@@ -555,7 +564,7 @@ fn layout_node(
                 });
 
             let has_in_flow_block_child = style.display == Display::Inline
-                && node.children.iter().any(|&cid| {
+                && children.iter().any(|&cid| {
                     styles.get(&cid).is_some_and(|cs| {
                         !matches!(cs.position, Position::Absolute | Position::Fixed)
                             && matches!(
@@ -686,9 +695,12 @@ fn layout_node(
             let mut children_max_right = inner_x;
             let mut children_max_bottom = inner_y;
 
-            if style.display == Display::Flex && style.flex_direction == FlexDirection::Row {
+            if !children.is_empty()
+                && style.display == Display::Flex
+                && style.flex_direction == FlexDirection::Row
+            {
                 let lines = resolve_rows(tree, node_id, &style, inner_avail_w, styles, intrinsic);
-                for &child in &node.children {
+                for &child in children {
                     let cs = styles.get(&child);
                     if cs
                         .is_some_and(|s| matches!(s.position, Position::Absolute | Position::Fixed))
@@ -804,7 +816,7 @@ fn layout_node(
                 }
                 // Out-of-flow children use the entire container's cross-axis
                 // static position, independently of how many lines were collected.
-                for child in &node.children {
+                for child in children {
                     let Some(cs) = styles.get(child) else {
                         continue;
                     };
@@ -823,7 +835,7 @@ fn layout_node(
                 }
             } else if style.display == Display::TableRow {
                 let mut cur_x = inner_x;
-                for &child in &node.children {
+                for &child in children {
                     let child_pos = styles.get(&child).map_or(Position::Static, |s| s.position);
                     let is_out_of_flow = matches!(child_pos, Position::Absolute | Position::Fixed);
                     let child_rect = layout_node(
@@ -845,8 +857,7 @@ fn layout_node(
                     }
                 }
             } else if style.display == Display::Grid {
-                let in_flow_children = node
-                    .children
+                let in_flow_children = children
                     .iter()
                     .filter(|&&child| {
                         tree.get(child)
@@ -873,7 +884,7 @@ fn layout_node(
                 let mut col_idx = 0usize;
                 let mut row_y = inner_y;
                 let mut row_h = 0.0f32;
-                for &child in &node.children {
+                for &child in children {
                     let is_elem = tree
                         .get(child)
                         .ok()
@@ -924,7 +935,7 @@ fn layout_node(
                 let mut line_y = inner_y;
                 let mut line_height: f32 = 0.0;
 
-                for &child in &node.children {
+                for &child in children {
                     let child_pos = styles.get(&child).map_or(Position::Static, |s| s.position);
                     let is_out_of_flow = matches!(child_pos, Position::Absolute | Position::Fixed);
                     let is_inline_like = !is_out_of_flow
@@ -934,20 +945,21 @@ fn layout_node(
                             Some(NodeKind::Element) => styles.get(&child).is_some_and(|s| {
                                 let child_has_block = s.display == Display::Inline
                                     && tree.get(child).ok().is_some_and(|cn| {
-                                        cn.children.iter().any(|&gc| {
-                                            styles.get(&gc).is_some_and(|gcs| {
-                                                !matches!(
-                                                    gcs.position,
-                                                    Position::Absolute | Position::Fixed
-                                                ) && matches!(
-                                                    gcs.display,
-                                                    Display::Block
-                                                        | Display::Flex
-                                                        | Display::Grid
-                                                        | Display::Table
-                                                )
+                                        cn.tag_name != "canvas"
+                                            && cn.children.iter().any(|&gc| {
+                                                styles.get(&gc).is_some_and(|gcs| {
+                                                    !matches!(
+                                                        gcs.position,
+                                                        Position::Absolute | Position::Fixed
+                                                    ) && matches!(
+                                                        gcs.display,
+                                                        Display::Block
+                                                            | Display::Flex
+                                                            | Display::Grid
+                                                            | Display::Table
+                                                    )
+                                                })
                                             })
-                                        })
                                     });
                                 !child_has_block
                                     && matches!(
@@ -1139,7 +1151,7 @@ fn layout_node(
 
             // Resolve percentage heights now that the parent height is known.
             // Widths were resolved against the content box during child layout.
-            for &child in &node.children {
+            for &child in children {
                 let mut pct_top_dy = 0.0;
                 if let Some(cs) = styles.get(&child)
                     && cs.display != Display::None
@@ -1171,7 +1183,7 @@ fn layout_node(
                 if avail_inner_h > used_h {
                     let extra_h = avail_inner_h - used_h;
                     let mut grew = false;
-                    for &child in &node.children {
+                    for &child in children {
                         let Some(cs) = styles.get(&child) else {
                             continue;
                         };
