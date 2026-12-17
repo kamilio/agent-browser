@@ -116,12 +116,20 @@ prototype results do not establish support in the deployed browser.
   Finish border corner color joins and non-solid styles: a 40×30px box with a
   3px red top and 5px blue right border differs from Chromium at 10 corner
   pixels; dotted/dashed/double styles still paint solid rectangles.
-  Finish caption inline baselines and anonymous table boxes. A 160×6px
+  Finish caption inline baselines and remaining anonymous table sizing. A 160×6px
   inline-block inside a 10px caption paints at y=0 instead of Chromium's y=8,
-  despite matching table/caption widths. A caption changed to `display:block`
-  still falls back to ordinary flow: its table measures 320×30px instead of
-  110×51px. Complete default table spacing, row/cell baseline alignment,
-  anonymous table structures and intrinsic sizing in flex/grid. Preserve caption
+  despite matching table/caption widths. Finish anonymous column boxes, inline
+  contexts, nested intrinsic sizing and margin collapsing. Upstream
+  `table-row-group-nested-anonymous-001.html` still differs from its reference
+  at 341 pixels; `anonymous-table-cell-margin-collapsing.html` differs at
+  16,400 pixels (the preceding candidate differed at 10,000). Complete default
+  table spacing, row/cell baseline alignment and intrinsic sizing in flex/grid.
+  Preserve all 22 independent anonymous-table image, geometry, display and hit
+  comparisons, dynamic splitting/merging without DOM mutations, collapsed
+  inline whitespace and the 320-level nested-DOM fixture. Retain native reference
+  matches for `anonymous-table-ws-001.html`, the three
+  `fixup-dynamic-anonymous-inline-table` cases and
+  `fixup-dynamic-anonymous-table-001.html`. Preserve caption
   wrapper/grid background separation, computed dimensions, min/max constraints,
   inherited caption-side changes, default block alignment and author overrides,
   viewport transforms and dynamic hit testing.
@@ -152,6 +160,17 @@ prototype results do not establish support in the deployed browser.
   upstream and WebDriver checks; preserve native input and selection handling.
 
 ## Performance and prototype promotion
+
+- [ ] Recheck the small anonymous-table costs against `fcce38bc`. Eighteen paired
+  release runs across two campaigns without concurrent builds measured 100 color
+  edits at 1.239 → 1.258 ms (median paired +0.012 ms), 100 border edits at
+  1.414 → 1.426 ms (+0.012 ms), 100 styled nodes at 1.679 → 1.690 ms
+  (+0.017 ms), and 1,000 rotating font writes at 4.633 → 4.638 ms
+  (+0.018 ms). Twenty ordinary tables measured 0.872 → 0.870 ms
+  (+0.001 ms paired). Width reads, mixed spacing, caption tables and screenshots
+  improved in the paired comparison. Differences varied in both directions;
+  separate timing variation from reproducible cost before promotion. Preserve
+  the independent anonymous-table references and fresh login/renewal results.
 
 - [ ] Recheck the marginal caption-layout costs against `76f82654`. Nine paired
   release runs without concurrent builds/tests measured 100 styled nodes at
@@ -312,9 +331,8 @@ prototype results do not establish support in the deployed browser.
   logins, each followed by a separate-process Hub renewal with matching
   identity and future expiry. These passes do not retrospectively classify
   the original generic failure.
-  The spacing candidate passed four fresh logins and independent native Hub
-  renewals; the caption candidate passed three more. Both campaigns matched
-  identity and future expiry.
+  The anonymous-table candidate passed three fresh logins and independent
+  native Hub renewals, each matching identity and future expiry.
   Continue bounded fresh-login and separate-process Hub renewal checks,
   recording only fixed worker codes and output-shape, identity and expiry
   pass/fail results; never log credential values.
@@ -325,8 +343,8 @@ prototype results do not establish support in the deployed browser.
   successful harness completion and retain all 376 passing assertions. Preload
   the static fixture dependencies before comparing results; fetching them on first request
   previously left helper functions undefined and one stylesheet unloaded.
-  The spacing and caption candidates retained all 376 baseline passing
-  assertions in the 92-page sample, with no missing fixture responses. The
+  The anonymous-table candidate retained all 376 baseline passing assertions
+  in the 92-page sample, with no missing fixture responses. The
   15 incomplete pages remain unresolved.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
   assertions because nested `cssRules` are missing. Variant `?include=0` of
@@ -342,7 +360,7 @@ prototype results do not establish support in the deployed browser.
   navigation and initialization across slow script/timer callbacks. The five
   local slow-initialization fixtures now complete, but the full live-page
   campaign remains open; shell rendering alone is insufficient.
-  Two local viewer navigation checks also fail on `17433a9e`, the spacing
-  candidate and the caption candidate: inspection of a response with a script
-  policy is rejected, so the navigation assertions cannot complete. The native JPEG display/interaction
+  Two local viewer navigation checks still fail on the anonymous-table candidate
+  as on the preceding versions: inspection of a response with a script policy
+  is rejected, so the navigation assertions cannot complete. The native JPEG display/interaction
   check passes; restore the separate navigation checks without weakening them.

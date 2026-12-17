@@ -18,6 +18,7 @@ pub use properties::StyleProperties;
 pub mod raster;
 pub mod snapshot;
 pub mod style;
+mod table_structure;
 
 pub use box_model::{LayoutTree, Rect};
 pub use image_decoder::{

@@ -73,6 +73,9 @@ pub enum Display {
     Grid,
     Table,
     TableRow,
+    TableRowGroup,
+    TableHeaderGroup,
+    TableFooterGroup,
     TableCell,
     TableCaption,
     None,
@@ -88,6 +91,9 @@ impl Display {
             "grid" | "inline-grid" => Some(Self::Grid),
             "table" => Some(Self::Table),
             "table-row" => Some(Self::TableRow),
+            "table-row-group" => Some(Self::TableRowGroup),
+            "table-header-group" => Some(Self::TableHeaderGroup),
+            "table-footer-group" => Some(Self::TableFooterGroup),
             "table-cell" => Some(Self::TableCell),
             "table-caption" => Some(Self::TableCaption),
             "none" => Some(Self::None),
@@ -273,6 +279,9 @@ impl ComputedStyle {
                     Display::Grid => "grid".to_owned(),
                     Display::Table => "table".to_owned(),
                     Display::TableRow => "table-row".to_owned(),
+                    Display::TableRowGroup => "table-row-group".to_owned(),
+                    Display::TableHeaderGroup => "table-header-group".to_owned(),
+                    Display::TableFooterGroup => "table-footer-group".to_owned(),
                     Display::TableCell => "table-cell".to_owned(),
                     Display::TableCaption => "table-caption".to_owned(),
                     Display::None => "none".to_owned(),
@@ -341,6 +350,9 @@ impl ComputedStyle {
                 Display::Grid => "grid".to_owned(),
                 Display::Table => "table".to_owned(),
                 Display::TableRow => "table-row".to_owned(),
+                Display::TableRowGroup => "table-row-group".to_owned(),
+                Display::TableHeaderGroup => "table-header-group".to_owned(),
+                Display::TableFooterGroup => "table-footer-group".to_owned(),
                 Display::TableCell => "table-cell".to_owned(),
                 Display::TableCaption => "table-caption".to_owned(),
                 Display::None => "none".to_owned(),
@@ -2025,7 +2037,10 @@ fn compute_node_style_recursive(
     }
 }
 
-fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> ComputedStyle {
+pub(crate) fn default_style_for_tag(
+    tag: &str,
+    parent_style: Option<&ComputedStyle>,
+) -> ComputedStyle {
     let mut style = ComputedStyle::default();
     if let Some(parent) = parent_style {
         style.visibility = parent.visibility;
@@ -2046,6 +2061,9 @@ fn default_style_for_tag(tag: &str, parent_style: Option<&ComputedStyle>) -> Com
         "button" | "input" | "select" | "textarea" | "img" => Display::InlineBlock,
         "table" => Display::Table,
         "tr" => Display::TableRow,
+        "tbody" => Display::TableRowGroup,
+        "thead" => Display::TableHeaderGroup,
+        "tfoot" => Display::TableFooterGroup,
         "td" | "th" => Display::TableCell,
         "caption" => Display::TableCaption,
         _ => Display::Block,

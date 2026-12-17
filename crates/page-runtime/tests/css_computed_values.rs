@@ -225,3 +225,30 @@ fn caption_side_size_and_display_changes_update_geometry_and_hits() {
     "#,
     );
 }
+
+#[test]
+fn anonymous_tables_regroup_after_display_changes_without_dom_mutations() {
+    check(
+        r#"
+        document.body.style.margin='0';
+        p.innerHTML='<style>#t{display:block;width:240px;border-spacing:10px 7px}.row{display:table-row}.cell{display:table-cell;width:40px;height:20px;padding:0}</style><div id=t><div id=r class=row><div id=a class=cell></div><div class=cell></div></div><div id=sep style="height:5px"></div><div id=s class=row><div id=b class=cell style="width:80px"></div><div class=cell style="width:20px"></div></div></div>';
+        const t=document.getElementById('t'),a=document.getElementById('a'),b=document.getElementById('b'),sep=document.getElementById('sep');
+        const observer=new MutationObserver(()=>{});observer.observe(t,{childList:true,subtree:true});
+        const before=t.innerHTML;
+        check(a.getBoundingClientRect().width===40 && b.getBoundingClientRect().width===80,'separate anonymous grids');
+        check(t.getBoundingClientRect().height===73 && b.getBoundingClientRect().y===46,'separate grid heights');
+        check(t.innerHTML===before && observer.takeRecords().length===0,'layout leaves DOM unchanged');
+        sep.style.display='none';
+        check(a.getBoundingClientRect().width===80 && b.getBoundingClientRect().width===80,'hidden separator merges grid tracks');
+        check(t.getBoundingClientRect().height===61 && b.getBoundingClientRect().y===34,'merged grid height');
+        check(document.elementFromPoint(11,35)===b,'merged grid hit');
+        t.style.direction='rtl';
+        check(a.getBoundingClientRect().right===230 && b.getBoundingClientRect().right===230,'anonymous grid aligns right in RTL');
+        t.style.display='table';
+        check(getComputedStyle(t).display==='table' && a.getBoundingClientRect().right===230,'explicit table retains RTL geometry');
+        t.style.display='block';t.style.direction='ltr';sep.style.display='block';
+        check(a.getBoundingClientRect().width===40 && t.getBoundingClientRect().height===73,'anonymous grids split again');
+        check(observer.takeRecords().length===0,'display changes create no DOM wrappers');
+    "#,
+    );
+}
