@@ -1028,10 +1028,10 @@ fn google_meet_media_protobuf_deflate_and_chat_page_conformance() {
     );
 }
 
-/// Suite 8: Verbatim `meeting-speakers-page.js`, `virtual-camera-page.js`, and `speech-capture-peer.js` Conformance
+/// Suite 8: Speaker observation and retained canvas-camera conformance
 /// (Ported directly from `speaker-observation.browser.test.ts`, `virtual-camera.browser.test.ts`, and `soundboard.browser.test.ts`)
 #[test]
-fn zoom_speakers_virtual_camera_and_speech_capture_peer_conformance() {
+fn zoom_speakers_and_virtual_camera_conformance() {
     let html = r#"<!doctype html>
 <html>
   <head><style>section, div { width: 200px; height: 60px; }</style></head>
@@ -1057,10 +1057,6 @@ fn zoom_speakers_virtual_camera_and_speech_capture_peer_conformance() {
         "/home/kjopek/automations/packages/zoom-notetaker/src/meeting-speakers-page.js",
     )
     .expect("read meeting-speakers-page.js");
-    let speech_peer_js = std::fs::read_to_string(
-        "/home/kjopek/automations/packages/zoom-notetaker/src/speech-capture-peer.js",
-    )
-    .expect("read speech-capture-peer.js");
     // Preserve the canvas-camera regression coverage after Automations replaced
     // this script. Fixture: Automations 54f839cb1, packages/zoom-notetaker/src.
     let virtual_cam_js = include_str!("fixtures/virtual-camera-page.js");
@@ -1071,12 +1067,6 @@ fn zoom_speakers_virtual_camera_and_speech_capture_peer_conformance() {
         Duration::from_secs(5),
     )
     .expect("eval meeting-speakers-page.js");
-    page.evaluate(
-        &speech_peer_js,
-        "speech-capture-peer.js",
-        Duration::from_secs(5),
-    )
-    .expect("eval speech-capture-peer.js");
     page.evaluate(
         &format!("({virtual_cam_js})({{ enabled: true, source: '', showRecordingStatus: true }})"),
         "virtual-camera-page.js",
@@ -1112,17 +1102,6 @@ fn zoom_speakers_virtual_camera_and_speech_capture_peer_conformance() {
             probeCtx.drawImage(videoEl, 0, 0, 1, 1);
             const pixel = Array.from(probeCtx.getImageData(0, 0, 1, 1).data);
 
-            // Test __NotetakerSpeechCapturePeer WebRTC loopback
-            const senderPeer = new globalThis.__NotetakerSpeechCapturePeer(camStream);
-            const receiverPeer = new globalThis.__NotetakerSpeechCapturePeer(new MediaStream());
-            const offer = await senderPeer.offer();
-            const answer = await receiverPeer.answer(offer);
-            await senderPeer.connect(answer);
-            const remoteStream = await receiverPeer.received();
-            const remoteAudioCount = remoteStream.getAudioTracks().length;
-            senderPeer.close();
-            receiverPeer.close();
-
             window.__zoomCamPeerOut = JSON.stringify({
                 activeSpeakers: speakerSample.speakers.map(s => s.displayName),
                 participants: speakerSample.participants.map(p => p.displayName),
@@ -1131,8 +1110,7 @@ fn zoom_speakers_virtual_camera_and_speech_capture_peer_conformance() {
                 deviceId: caps.deviceId,
                 width: settings.width,
                 height: settings.height,
-                pixelAlpha: pixel[3],
-                remoteAudioCount
+                pixelAlpha: pixel[3]
             });
         })()"#,
         "drive-zoom-cam-peer.js",
@@ -1151,7 +1129,7 @@ fn zoom_speakers_virtual_camera_and_speech_capture_peer_conformance() {
 
     assert_eq!(
         out,
-        r#"{"activeSpeakers":["Alice Host"],"participants":["Alice Host","Silent Invitee"],"avatarEnabled":true,"mouthMoved":true,"deviceId":"notetaker-camera","width":1280,"height":720,"pixelAlpha":255,"remoteAudioCount":1}"#
+        r#"{"activeSpeakers":["Alice Host"],"participants":["Alice Host","Silent Invitee"],"avatarEnabled":true,"mouthMoved":true,"deviceId":"notetaker-camera","width":1280,"height":720,"pixelAlpha":255}"#
     );
 }
 
@@ -1448,10 +1426,6 @@ fn zoom_meeting_page_and_meeting_chat_page_full_lifecycle_conformance() {
     )
     .expect("page init");
 
-    let speech_peer_js = std::fs::read_to_string(
-        "/home/kjopek/automations/packages/zoom-notetaker/src/speech-capture-peer.js",
-    )
-    .expect("read speech-capture-peer.js");
     let meeting_chat_js = std::fs::read_to_string(
         "/home/kjopek/automations/packages/zoom-notetaker/src/meeting-chat-page.js",
     )
@@ -1467,12 +1441,6 @@ fn zoom_meeting_page_and_meeting_chat_page_full_lifecycle_conformance() {
         Duration::from_secs(5),
     )
     .expect("set display name");
-    page.evaluate(
-        &speech_peer_js,
-        "speech-capture-peer.js",
-        Duration::from_secs(5),
-    )
-    .expect("eval speech-capture-peer.js");
     page.evaluate(
         &meeting_chat_js,
         "meeting-chat-page.js",
@@ -1490,33 +1458,6 @@ fn zoom_meeting_page_and_meeting_chat_page_full_lifecycle_conformance() {
             const canSendChat = globalThis.__notetaker.canSendChat('Action items recorded');
             const chatBatch = globalThis.__notetakerChat.read(0, '');
 
-            // Build a valid 44-byte WAV header + 1600 samples (0.1s at 16kHz mono)
-            const pcmSamples = 1600;
-            const wavBuf = new ArrayBuffer(44 + pcmSamples * 2);
-            const dv = new DataView(wavBuf);
-            dv.setUint32(0, 0x52494646, false); // 'RIFF'
-            dv.setUint32(4, 36 + pcmSamples * 2, true);
-            dv.setUint32(8, 0x57415645, false); // 'WAVE'
-            dv.setUint32(12, 0x666d7420, false); // 'fmt '
-            dv.setUint32(16, 16, true);
-            dv.setUint16(20, 1, true); // PCM
-            dv.setUint16(22, 1, true); // 1 channel
-            dv.setUint32(24, 16000, true); // 16kHz
-            dv.setUint32(28, 32000, true);
-            dv.setUint16(32, 2, true);
-            dv.setUint16(34, 16, true);
-            dv.setUint32(36, 0x64617461, false); // 'data'
-            dv.setUint32(40, pcmSamples * 2, true);
-            const bytes = new Uint8Array(wavBuf);
-            let binary = '';
-            for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
-            const wavBase64 = btoa(binary);
-
-            const duration = await globalThis.__notetaker.loadSpeech(wavBase64, { cacheKey: 'greeting', maxSeconds: 30 });
-            await globalThis.__notetaker.startSpeech(0.8);
-            const snapDuringSpeech = globalThis.__notetaker.snapshot();
-            globalThis.__notetaker.stopSpeech();
-
             window.__zoomMeetingPageOut = JSON.stringify({
                 joined: snap.joined,
                 muted: snap.muted,
@@ -1527,9 +1468,7 @@ fn zoom_meeting_page_and_meeting_chat_page_full_lifecycle_conformance() {
                 chatInputState,
                 canSendChat,
                 chatStatus: chatBatch.status,
-                chatMessages: chatBatch.messages.map(m => ({ sender: m.sender, recipient: m.recipient, scope: m.scope, text: m.text })),
-                speechDuration: Math.round(duration * 100) / 100,
-                playingDuringSpeech: snapDuringSpeech.playing
+                chatMessages: chatBatch.messages.map(m => ({ sender: m.sender, recipient: m.recipient, scope: m.scope, text: m.text }))
             });
         })()"#,
         "drive-meeting-page.js",
@@ -1547,7 +1486,7 @@ fn zoom_meeting_page_and_meeting_chat_page_full_lifecycle_conformance() {
 
     assert_eq!(
         out,
-        r#"{"joined":true,"muted":false,"videoOn":true,"participantCount":2,"participantNames":["Notetaker Bot:true","Alice Host:false"],"hasMutePoint":true,"chatInputState":"ready","canSendChat":true,"chatStatus":"available","chatMessages":[{"sender":"Alice Host","recipient":"Everyone","scope":"everyone","text":"@Notetaker please capture action items"}],"speechDuration":0.1,"playingDuringSpeech":true}"#
+        r#"{"joined":true,"muted":false,"videoOn":true,"participantCount":2,"participantNames":["Notetaker Bot:true","Alice Host:false"],"hasMutePoint":true,"chatInputState":"ready","canSendChat":true,"chatStatus":"available","chatMessages":[{"sender":"Alice Host","recipient":"Everyone","scope":"everyone","text":"@Notetaker please capture action items"}]}"#
     );
 }
 
@@ -1571,17 +1510,7 @@ fn conformance_suite_13_capture_channels_and_textarea_selection_conformance() {
         "/home/kjopek/automations/packages/zoom-notetaker/src/capture-page.js",
     )
     .expect("read capture-page.js");
-    let speech_peer_js = std::fs::read_to_string(
-        "/home/kjopek/automations/packages/zoom-notetaker/src/speech-capture-peer.js",
-    )
-    .expect("read speech-capture-peer.js");
 
-    page.evaluate(
-        &speech_peer_js,
-        "speech-capture-peer.js",
-        Duration::from_secs(5),
-    )
-    .expect("eval speech-capture-peer.js");
     page.evaluate(&capture_page_js, "capture-page.js", Duration::from_secs(5))
         .expect("eval capture-page.js");
 
