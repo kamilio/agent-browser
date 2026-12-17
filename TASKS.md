@@ -58,13 +58,15 @@ prototype results do not establish support in the deployed browser.
   10,000 changing-string measurements at 45.541 → 45.840 ms (+0.237 ms paired).
   Preserve comment-aware parsing and unitless line-height calculations.
   Before promoting the CSSOM font changes, resolve the remaining costs against
-  `1a783d55`: nine paired release runs measured 1,000 writes rotating through
-  24 fonts (exceeding the 16-entry cache) at 5.527 → 7.538 ms
-  (+2.010 ms paired), and 100 font-styled nodes at 0.990 → 1.068 ms
-  (+0.074 ms paired). Recheck changing-text measurements too: 1,000 calls
-  measured 4.740 → 4.794 ms (+0.021 ms paired). Preserve the passing
-  replacement/removal, variant, priority, readback and canvas-pixel fixtures;
-  repeated, alternating and mixed style edits must retain their improvements.
+  `1a783d55`: nine paired release runs measured 1,000 unique font writes at
+  5.391 → 5.565 ms (+0.167 ms paired), and 1,000 writes rotating through
+  24 complex shorthands (italic, small caps, bold, line height and a family list)
+  at 5.855 → 6.485 ms (+0.574 ms paired). The 100-node font-styled layout
+  workload measured 0.960 → 0.992 ms (+0.032 ms paired); 10,000 changing-text
+  measurements took 45.081 → 45.388 ms (+0.373 ms paired). Preserve the
+  passing replacement/removal, variant, priority, readback, cache-independence
+  and canvas-pixel fixtures. Repeated, alternating, ordinary cache-evicting and
+  mixed style edits must retain their improvements.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit

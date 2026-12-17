@@ -33,6 +33,10 @@ fn font_assignment_replaces_all_controlled_longhands_and_preserves_other_propert
         const ctx=c.getContext('2d');ctx.font='2em Arial';check(ctx.font==='48px Arial','canvas observes new size');
         s.font={toString(){s.fontSize='50px';return '26px Arial'}};
         check(s.fontSize==='26px' && getComputedStyle(c).fontSize==='26px','conversion callback');
+        let conversions=0;
+        const name={toString(){conversions++;return 'font-size'}};
+        s.setProperty(name,'28px');check(conversions===1,'convert property name once');
+        conversions=0;check(s.getPropertyValue(name)==='28px' && conversions===1,'read converts property name once');
     "#,
     );
 }
@@ -79,6 +83,9 @@ fn font_removal_and_invalid_assignments_preserve_the_right_declarations() {
         check(s.fontSize==='' && s.fontWeight==='' && s.color==='red','remove separate longhands');
         const other=document.createElement('div');other.style.removeProperty('font');
         check(!other.hasAttribute('style'),'absent removal has no side effect');
+        other.style.cssText='';check(other.hasAttribute('style'),'empty cssText creates attribute');
+        other.style.cssText='font: 20px Arial;';check(other.style.fontSize==='20px','canonical cssText updates attribute');
+        other.style.cssText='';check(other.getAttribute('style')==='','empty cssText removes declarations');
     "#,
     );
 }
@@ -111,6 +118,10 @@ fn font_shorthand_resets_inherited_and_stylesheet_font_features() {
         check(computed.fontKerning==='auto' && computed.fontOpticalSizing==='auto' && computed.fontFeatureSettings==='normal','cascade resets');
         s.font='inherit';computed=getComputedStyle(c);
         check(computed.fontOpticalSizing==='none','explicit inheritance');
+        sheet.textContent='canvas { font-feature-settings:"liga" 0 !important }';
+        s.font='24px Arial';check(getComputedStyle(c).fontFeatureSettings==='"liga" 0','important feature survives ordinary reset');
+        s.setProperty('font','26px Arial','important');
+        check(getComputedStyle(c).fontFeatureSettings==='normal','important shorthand resets feature');
     "#,
     );
 }
@@ -182,6 +193,28 @@ fn font_variants_expand_normalize_and_reject_conflicting_values() {
         check(s.fontVariant==='' && getComputedStyle(c).fontVariant==='','unrepresentable variant');
         check(getComputedStyle(c).fontVariantCaps==='small-caps' && getComputedStyle(c).fontVariantLigatures==='none','unrepresentable variant retains components');
         s.font='24px Arial';check(s.fontVariant==='normal' && getComputedStyle(c).fontVariantNumeric==='normal','font resets variants');
+    "#,
+    );
+}
+
+#[test]
+fn font_defaults_remain_independent_across_elements_and_cache_eviction() {
+    check(
+        r#"
+        const elements=Array.from({length:32},()=>document.createElement('div'));
+        for(let i=0;i<elements.length;i++) {
+            elements[i].style.font=(16+i)+'px Arial';
+            check(elements[i].style.fontStyle==='normal' && elements[i].style.fontKerning==='auto' && elements[i].style.fontSizeAdjust==='none','initial components');
+        }
+        elements[0].style.fontStyle='italic';elements[0].style.fontKerning='none';
+        for(let i=1;i<elements.length;i++) {
+            check(elements[i].style.fontStyle==='normal' && elements[i].style.fontKerning==='auto','independent defaults');
+            check(elements[i].style.fontSize===(16+i)+'px','independent parsed sizes');
+        }
+        s.font='16px Arial';check(s.fontStyle==='normal' && s.fontKerning==='auto','reparsed defaults');
+        elements[0].style.font='16px Arial';
+        check(elements[0].style.fontStyle==='normal' && elements[0].style.fontKerning==='auto','cached defaults');
+        s.cssText='/* property */ font:20px Arial';check(s.fontSize==='20px','commented property name');
     "#,
     );
 }

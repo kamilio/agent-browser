@@ -1024,7 +1024,11 @@ pub fn parse_declarations(decl_text: &str) -> Vec<(String, String, bool)> {
         let Some((name, value)) = decl_text[begin..important.unwrap_or(end)].split_once(':') else {
             return;
         };
-        let name = strip_css_comments(name);
+        let name = if name.contains("/*") {
+            std::borrow::Cow::Owned(strip_css_comments(name))
+        } else {
+            std::borrow::Cow::Borrowed(name)
+        };
         let name = name.trim();
         if !name.is_empty() {
             out.push((
@@ -1784,7 +1788,16 @@ fn apply_cascaded_declaration(
             // System fonts use the browser's existing default face.
             values = crate::font_components("16px Arial").unwrap();
         }
-        for (name, value) in crate::FONT_LONGHANDS.into_iter().zip(values) {
+        for (i, (name, value)) in crate::FONT_LONGHANDS.into_iter().zip(values).enumerate() {
+            // Ordinary font shorthands reset these longhands to their initial
+            // values. Avoid reapplying defaults absent from the inherited style.
+            if (2..14).contains(&i)
+                && !important
+                && matches!(value.as_ref(), "normal" | "none" | "auto")
+                && !style.properties.contains_key(name)
+            {
+                continue;
+            }
             apply_cascaded_declaration(
                 style,
                 parent,

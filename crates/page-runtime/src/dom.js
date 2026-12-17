@@ -1571,11 +1571,12 @@
     const fontLonghands=host.fontLonghands, fontLonghandSet=new Set(fontLonghands);
     const fontWideLonghands=[0,2,1,3,4,5,12,13,14,15,16,17,18,9,6,8,10,11,7].map(i=>fontLonghands[i]);
     const fontVariants=fontWideLonghands.filter(k=>k.startsWith('font-variant-'));
+    const fontDefaults=fontLonghands.map((_,i)=>i===6?'none':i===8||i===9?'auto':'normal');
     const parsedFonts=new Map();
     function parseFont(value) {
         let parsed=parsedFonts.get(value);
         if(parsed)return parsed;
-        parsed=host.fontComponents(value);
+        parsed=host.fontComponents(value,fontDefaults);
         if(parsed) {
             if(parsedFonts.size===16)parsedFonts.delete(parsedFonts.keys().next().value);
             parsedFonts.set(value,parsed);
@@ -1667,9 +1668,10 @@
         return true;
     }
     function createStyleDeclaration(element) {
-        const toKebab = prop => String(prop).startsWith('--')
-            ? String(prop)
-            : String(prop).replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+        const toKebab = prop => {
+            const key=String(prop);
+            return key.startsWith('--')?key:key.replace(/[A-Z]/g, m => '-' + m.toLowerCase());
+        };
         let cachedText,cachedMap;
         const parseMap = (raw=element.getAttribute('style') || '') => {
             if(raw===cachedText && cachedMap) return cachedMap;
@@ -1681,7 +1683,9 @@
             return map;
         };
         const serialize = map => {
-            const parts=[],font=map.has('font')?'':fontValue(map),variant=map.has('font')?'':fontVariantValue(map);
+            const stored=map.get('font');
+            if(stored && map.size===1)return `font: ${stored.value}${stored.priority?' !important':''};`;
+            const parts=[],font=stored?'':fontValue(map),variant=stored?'':fontVariantValue(map);
             let emittedFont=false,emittedVariant=false;
             for(const [k,entry] of map) {
                 if(font && fontLonghandSet.has(k)) {
@@ -1696,9 +1700,9 @@
             }
             return parts.join(' ');
         };
-        const writeMap=map=>{
+        const writeMap=(map,previous=cachedText)=>{
             const next=serialize(map);
-            if(element.getAttribute('style')!==next) element.setAttribute('style',next);
+            if(previous!==next) element.setAttribute('style',next);
             cachedText=next;cachedMap=map;
         };
         const remove=(map,k)=>{
@@ -1723,7 +1727,7 @@
         };
         const base = {
             get cssText() { return serialize(parseMap()); },
-            set cssText(v) { const raw=String(v??'');writeMap(parseMap(raw)); },
+            set cssText(v) { const raw=String(v??''),previous=element.getAttribute('style');writeMap(parseMap(raw),previous); },
             get length() {return names().length;},
             item(index) {return names()[Number(index)>>>0]??'';},
             getPropertyValue(prop) {
@@ -1779,7 +1783,7 @@
                 }
                 if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop)) return names()[Number(prop)];
                 if (typeof prop === 'string') {
-                    return target.getPropertyValue(toKebab(prop));
+                    return target.getPropertyValue(prop);
                 }
                 return undefined;
             },
@@ -1789,7 +1793,7 @@
                     return true;
                 }
                 if (typeof prop === 'string') {
-                    target.setProperty(toKebab(prop), value);
+                    target.setProperty(prop, value);
                     return true;
                 }
                 return false;

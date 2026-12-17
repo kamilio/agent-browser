@@ -5127,11 +5127,18 @@ pub fn install_dom_bindings<'js>(
         })?,
     )?;
     host.set("fontLonghands", agent_browser_layout::FONT_LONGHANDS.to_vec())?;
-    host.set("fontComponents", Function::new(ctx.clone(), |source: String| {
-        agent_browser_layout::font_components(&source).map(|parts| {
-            let value = agent_browser_layout::serialize_font(&parts).unwrap_or(source);
-            rquickjs::convert::List((parts, value))
-        })
+    host.set("fontComponents", Function::new(ctx.clone(), |ctx: Ctx<'js>, source: String, defaults: Object<'js>| -> JsResult<_> {
+        let Some(parts) = agent_browser_layout::font_components(&source) else { return Ok(None) };
+        let value = agent_browser_layout::serialize_font(&parts).unwrap_or(source);
+        // Keep reset components in one JS-owned prototype; each parsed font stores
+        // only the values that differ. No JS context is retained by this closure.
+        let components = Object::new_proto(ctx, (!parts.is_empty()).then_some(&defaults))?;
+        components.set("length", parts.len())?;
+        for (i, part) in parts.iter().enumerate() {
+            let initial = match i { 6 => "none", 8 | 9 => "auto", _ => "normal" };
+            if part != initial { components.set(i as u32, part.as_ref())?; }
+        }
+        Ok(Some(rquickjs::convert::List((components, value))))
     })?)?;
     host.set("fontVariantComponents", Function::new(ctx.clone(), |value: String| {
         agent_browser_layout::font_variant_components(&value)

@@ -1,4 +1,5 @@
 //! CSS font shorthand syntax shared by canvas font selection and CSS callers.
+use std::borrow::Cow;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CssFontShorthand {
     pub font_style: String,
@@ -34,12 +35,12 @@ pub const FONT_LONGHANDS: [&str; 19] = [
 ];
 
 /// An empty list represents a system font or a value awaiting variable substitution.
-pub fn font_components(source: &str) -> Option<Vec<String>> {
+pub fn font_components(source: &str) -> Option<Vec<Cow<'static, str>>> {
     let parts = tokens(source)?;
     if let [Token::Word(word, _)] = parts.as_slice() {
         let word = word.to_ascii_lowercase();
         if wide(&word) && word != "default" {
-            return Some(vec![word; FONT_LONGHANDS.len()]);
+            return Some(vec![Cow::Owned(word); FONT_LONGHANDS.len()]);
         }
         if matches!(
             word.as_str(),
@@ -52,17 +53,17 @@ pub fn font_components(source: &str) -> Option<Vec<String>> {
         return Some(Vec::new());
     }
     let font = parse_font_tokens(parts)?;
-    let mut values = vec!["normal".to_owned(); FONT_LONGHANDS.len()];
-    values[0] = font.font_style;
+    let mut values = vec![Cow::Borrowed("normal"); FONT_LONGHANDS.len()];
+    values[0] = font.font_style.into();
     if font.small_caps {
         values[1] = "small-caps".into();
     }
     values[6] = "none".into();
     values[8] = "auto".into();
     values[9] = "auto".into();
-    values[14] = font.font_weight;
-    values[15] = font.font_stretch;
-    values[16] = font.font_size;
+    values[14] = font.font_weight.into();
+    values[15] = font.font_stretch.into();
+    values[16] = font.font_size.into();
     if values[16].contains('(') {
         if let Some(px) = resolve_font_size(&values[16], |unit| match unit {
             "px" => Some(1.),
@@ -74,13 +75,13 @@ pub fn font_components(source: &str) -> Option<Vec<String>> {
             "q" => Some(96. / 101.6),
             _ => None,
         }) {
-            values[16] = format!("calc({px}px)");
+            values[16] = format!("calc({px}px)").into();
         }
     } else if values[16] == "0" {
         values[16] = "0px".into();
     }
-    values[17] = font.line_height;
-    values[18] = font.font_family;
+    values[17] = font.line_height.into();
+    values[18] = font.font_family.into();
     Some(values)
 }
 
@@ -312,12 +313,16 @@ pub fn font_longhand(name: &str, source: &str) -> Option<String> {
     }
 }
 
-pub fn serialize_font(values: &[String]) -> Option<String> {
-    if values.len() != FONT_LONGHANDS.len() || values.iter().any(String::is_empty) {
+pub fn serialize_font(values: &[impl AsRef<str>]) -> Option<String> {
+    if values.len() != FONT_LONGHANDS.len() {
         return None;
     }
-    if wide(&values[0]) && values.iter().all(|v| v == &values[0]) {
-        return Some(values[0].clone());
+    let values: [&str; 19] = std::array::from_fn(|i| values[i].as_ref());
+    if values.iter().any(|v| v.is_empty()) {
+        return None;
+    }
+    if wide(values[0]) && values.iter().all(|v| v == &values[0]) {
+        return Some(values[0].to_owned());
     }
     if values.iter().any(|v| wide(v)) {
         return None;
@@ -328,27 +333,27 @@ pub fn serialize_font(values: &[String]) -> Option<String> {
             8 | 9 => "auto",
             _ => "normal",
         };
-        if value != initial {
+        if *value != initial {
             return None;
         }
     }
-    if !matches!(values[1].as_str(), "normal" | "small-caps") || values[15].ends_with('%') {
+    if !matches!(values[1], "normal" | "small-caps") || values[15].ends_with('%') {
         return None;
     }
     let mut out = String::new();
     for i in [0, 1, 14, 15] {
         if values[i] != "normal" {
-            out.push_str(&values[i]);
+            out.push_str(values[i]);
             out.push(' ');
         }
     }
-    out.push_str(&values[16]);
+    out.push_str(values[16]);
     if values[17] != "normal" {
         out.push_str(" / ");
-        out.push_str(&values[17]);
+        out.push_str(values[17]);
     }
     out.push(' ');
-    out.push_str(&values[18]);
+    out.push_str(values[18]);
     if values.iter().any(|v| v.contains('(')) {
         parse_css_font_shorthand(&out)?;
     }
