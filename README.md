@@ -146,8 +146,10 @@ flow above is live-tested. General web compatibility is still in progress;
 
 Ordinary HTTPS redirects and reloads work without a prior click. Cross-origin
 iframes expose restricted window objects while protecting their documents.
-Separate cross-origin child execution remains incomplete. Bitmap text, dynamic
-stylesheets, CSS imports, and webfonts also have outstanding limitations.
+Separate cross-origin child execution remains incomplete. Canvas text uses
+poe-code's bundled fonts, Rustybuzz shaping, and native antialiased glyph painting.
+Document text still uses bitmap glyphs; dynamic stylesheets, CSS imports, webfonts,
+and complete canvas font/style behavior have outstanding limitations.
 
 Zoom audio/video transport, participant capture, and playout diagnostics have
 separate test gates. A successful login or meeting admission does not establish

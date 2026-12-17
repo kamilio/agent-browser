@@ -31,8 +31,12 @@ prototype results do not establish support in the deployed browser.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
-- [ ] Finish font shaping and painting and replace approximate bitmap text where
-  needed. Verify dynamic font/style changes in both document and worker contexts.
+- [ ] Replace document bitmap text with font shaping and painting. Finish webfont
+  loading, canvas font units/state, script segmentation and fallback coverage.
+  Verify dynamic font/style changes in both document and worker contexts, and
+  compare shaped text metrics and rendered pixels with upstream references.
+  Reduce the remaining canvas measurement and drawing overhead before expanding
+  font rendering to documents; check repeated and changing text separately.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit
@@ -41,6 +45,9 @@ prototype results do not establish support in the deployed browser.
 - [ ] Close remaining canvas text, shadows, filters, smoothing, float/wide-gamut
   storage, dashed-stroke hit testing and SVG-path parsing gaps. Run worker and
   reference-image coverage as well as Window assertions.
+- [ ] Make canvas `toDataURL()` and `toBlob()` export actual PNG/JPEG image bytes
+  instead of the internal `VID0` placeholder. Verify decoding outside the page,
+  transparency and dimensions against the canvas backing pixels.
 - [ ] Finish Web Audio automation-rate selection, graph/parameter changes during
   offline suspension, feedback cycles and decoding beyond PCM16 WAV. Verify
   output samples and preserve Zoom PCM continuity.

@@ -3670,6 +3670,14 @@
                     }
                 }
             };
+            let cachedTextRun;
+            const textRun = (text,font,paint) => {
+                if(cachedTextRun?.text===text && cachedTextRun.font===font &&
+                    (!paint || cachedTextRun.run.glyphs)) return cachedTextRun.run;
+                const run=host.canvasText(text,font,paint);
+                cachedTextRun={text,font,run};
+                return run;
+            };
             this._ctx2d = Object.assign(new PageContext2D(host,space),{
                 canvas,
                 font: '10px sans-serif',
@@ -3678,23 +3686,29 @@
                 strokeRect() {},
                 fillText(text, x, y, maxWidth) {
                     x=Number(x); y=Number(y); text=String(text);
-                    const fontSize=Number(/([0-9.]+)px/.exec(this.font)?.[1]) || 10;
                     if (!text || !Number.isFinite(x) || !Number.isFinite(y) || (maxWidth!==undefined && !(Number(maxWidth)>0))) return;
-                    const glyph=host.canvasTextMask(text), scale=fontSize/8;
-                    const width=Math.max(1,Math.round(Math.min((glyph.width-1)*scale,maxWidth===undefined?Infinity:Number(maxWidth))));
-                    const height=Math.max(1,Math.round(7*scale));
+                    const run=textRun(text,String(this.font),true);
+                    const scale=maxWidth===undefined || run.width===0 ? 1 : Math.min(1,Number(maxWidth)/run.width);
+                    const width=run.width*scale;
                     if(this.textAlign==='center') x-=width/2;
                     else if(this.textAlign==='right' || this.textAlign==='end') x-=width;
-                    if(this.textBaseline==='middle') y-=height/2;
-                    else if(this.textBaseline!=='top' && this.textBaseline!=='hanging') y-=height;
+                    if(this.textBaseline==='top') y+=run.ascent;
+                    else if(this.textBaseline==='hanging') y+=run.ascent*0.8;
+                    else if(this.textBaseline==='middle') y+=(run.ascent-run.descent)/2;
+                    else if(this.textBaseline==='bottom' || this.textBaseline==='ideographic') y-=run.descent;
                     const buf=ensurePixels(),words=new Uint32Array(buf.buffer),bytes=new Uint8Array(buf.buffer),cw=canvas.width,ch=canvas.height;
-                    const color=fill[1],a=Math.round((color>>>24)*alpha);
-                    const left=Math.floor(x),top=Math.floor(y);
-                    for(let py=Math.max(0,top);py<Math.min(ch,top+height);py++) {
-                        const row=Math.min(6,Math.floor((py-top)*7/height))*glyph.width;
-                        for(let px=Math.max(0,left);px<Math.min(cw,left+width);px++) {
-                            const column=Math.floor((px-left)*(glyph.width-1)/width);
-                            if(glyph.mask[row+column]) {
+                    const color=fill[1],opacity=(color>>>24)*alpha/255;
+                    for(const [advance,offsetY,glyph] of run.glyphs) {
+                        const left=x+(advance+glyph.left)*scale,top=y+offsetY+glyph.top;
+                        const right=left+glyph.width*scale,bottom=top+glyph.height;
+                        for(let py=Math.max(0,Math.floor(top));py<Math.min(ch,Math.ceil(bottom));py++) {
+                            const sourceY=Math.floor(py+0.5-top);
+                            if(sourceY<0 || sourceY>=glyph.height) continue;
+                            const row=sourceY*glyph.width;
+                            for(let px=Math.max(0,Math.floor(left));px<Math.min(cw,Math.ceil(right));px++) {
+                                const column=Math.floor((px+0.5-left)/scale);
+                                if(column<0 || column>=glyph.width) continue;
+                                const a=Math.round(glyph.mask[row+column]*opacity);
                                 if(a===255) words[py*cw+px]=color;
                                 else if(a) host.canvasBlendRect(bytes,cw,[px,py,px+1,py+1],((color&0xffffff)|(a<<24))>>>0);
                             }
@@ -3703,10 +3717,19 @@
                 },
                 strokeText() {},
                 measureText(text) {
+                    const run=textRun(String(text),String(this.font),false);
+                    const x=this.textAlign==='center' ? run.width/2 : this.textAlign==='right' || this.textAlign==='end' ? run.width : 0;
+                    const y=this.textBaseline==='top' ? run.ascent : this.textBaseline==='hanging' ? run.ascent*0.8 :
+                        this.textBaseline==='middle' ? (run.ascent-run.descent)/2 :
+                        this.textBaseline==='bottom' || this.textBaseline==='ideographic' ? -run.descent : 0;
                     return {
-                        width: String(text ?? '').length * 8,
-                        actualBoundingBoxAscent: 10,
-                        actualBoundingBoxDescent: 2,
+                        width: run.width,
+                        actualBoundingBoxLeft: x-run.left,
+                        actualBoundingBoxRight: run.right-x,
+                        actualBoundingBoxAscent: -run.top-y,
+                        actualBoundingBoxDescent: run.bottom+y,
+                        fontBoundingBoxAscent: run.ascent-y,
+                        fontBoundingBoxDescent: run.descent+y,
                     };
                 },
                 beginPath() { this._pathShapes = []; },

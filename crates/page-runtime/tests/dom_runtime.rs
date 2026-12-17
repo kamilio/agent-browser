@@ -3821,9 +3821,11 @@ fn canvas_text_labels_render_pixels_with_alignment_and_width_limit() {
       const ctx=document.getElementById('c').getContext('2d');
       ctx.fillStyle='#cbd5e1';ctx.font='18px sans-serif';ctx.textAlign='center';
       ctx.fillText('Camera off',100,40,100);
+      const metrics=ctx.measureText('Camera off');
       const pixels=ctx.getImageData(0,0,200,80).data;let count=0;
       for(let y=0;y<80;y++)for(let x=0;x<200;x++)if(pixels[(y*200+x)*4+3]){
-        count++;if(x<50||x>=150||y<24||y>=40)throw Error('label bounds');
+        count++;if(x<50||x>=150||y<Math.floor(40-metrics.actualBoundingBoxAscent)||
+          y>=Math.ceil(40+metrics.actualBoundingBoxDescent))throw Error('label bounds '+x+','+y);
       }
       if(count<40)throw Error('label pixels missing');
     "#,

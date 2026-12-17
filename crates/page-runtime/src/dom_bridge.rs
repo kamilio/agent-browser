@@ -1476,18 +1476,6 @@ fn decode_data_url_pixels<'js>(ctx: Ctx<'js>, url: String) -> JsResult<Option<Ob
     Ok(Some(object))
 }
 
-fn canvas_text_mask<'js>(ctx: Ctx<'js>, text: String) -> JsResult<Object<'js>> {
-    let text: String = text.chars().take(4096).collect();
-    let width = (text.chars().count() * 6 + 1) as u32;
-    let mut bitmap = agent_browser_layout::Framebuffer::new(width, 7, [0, 0, 0, 0]);
-    bitmap.draw_text(0, 0, &text, [255, 255, 255, 255]);
-    let mask: Vec<u8> = bitmap.pixels.into_iter().map(|pixel| pixel[3]).collect();
-    let result = Object::new(ctx.clone())?;
-    result.set("width", width)?;
-    result.set("mask", rquickjs::TypedArray::<u8>::new(ctx, mask)?)?;
-    Ok(result)
-}
-
 // Store the resulting strings in QuickJS so retained URLs count against the page heap.
 fn parse_page_url<'js>(
     ctx: Ctx<'js>,
@@ -4972,8 +4960,8 @@ pub fn install_dom_bindings<'js>(
         })?,
     )?;
     host.set(
-        "canvasTextMask",
-        Function::new(ctx.clone(), canvas_text_mask)?,
+        "canvasText",
+        Function::new(ctx.clone(), crate::canvas_text::text)?,
     )?;
     host.set(
         "decodeDataUrlPixels",

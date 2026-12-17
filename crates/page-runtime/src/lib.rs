@@ -3,6 +3,7 @@
 
 mod async_fetch;
 mod canvas_pixels;
+mod canvas_text;
 pub mod dom_bridge;
 mod form_data;
 mod script_cache;

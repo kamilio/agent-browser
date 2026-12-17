@@ -9,6 +9,11 @@ agent-browser-dom = { workspace = true }
 agent-browser-layout = { workspace = true }
 agent-browser-media = { workspace = true }
 agent-browser-net = { workspace = true }
+pdf-ast-rust = { git = "https://github.com/poe-platform/poe-code.git", rev = "aa4580b4cf639dfe73497f4cf5e5796549f9e156" }
+terminal-png-rust = { git = "https://github.com/poe-platform/poe-code.git", rev = "aa4580b4cf639dfe73497f4cf5e5796549f9e156" }
+rustybuzz = "=0.20.1"
+unicode-bidi = "=0.3.18"
+unicode-segmentation = "=1.12.0"
 color = "0.3.3"
 data-url = "0.3.2"
 encoding_rs = "0.8"
