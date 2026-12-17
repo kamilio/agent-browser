@@ -76,6 +76,9 @@ adapter; raw vault JSON is not the worker's input format.
 The worker has a 90-second login deadline. Its supervisor must also enforce an
 external deadline for blocked transports and credential input. Password rejection
 is not retried inside the worker; the caller owns retry policy and backoff.
+Timer callbacks share the remaining login budget. Fixed stderr codes identify
+the failed operation, such as `LOGIN_NAVIGATION_FAILED`, `LOGIN_SUBMIT_FAILED`
+or `HUB_REQUEST_FAILED`, without including page content or credential values.
 
 </details>
 

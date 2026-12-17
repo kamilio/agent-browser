@@ -122,6 +122,8 @@ prototype results do not establish support in the deployed browser.
   Finish border corner color joins and non-solid styles: a 40×30px box with a
   3px red top and 5px blue right border differs from Chromium at 10 corner
   pixels; dotted/dashed/double styles still paint solid rectangles.
+  Honor `border:0; appearance:none` on inputs: the slow-form reference fixture
+  still paints a thin native outline around otherwise matching green controls.
   Verify shadow-slot geometry and paint with upstream reference images;
   direction-value comparisons alone do not establish pixel parity.
 - [ ] Close remaining canvas transforms, line styles and compositing state,
@@ -252,13 +254,16 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
-- [ ] Investigate the unclassified fresh Okta login probe failure before claiming
-  unattended reliability. That probe discarded the worker's diagnostics and did
-  not distinguish worker failure from output validation. The instrumented rerun
-  passed fresh password/passkey login and separate-process Zoom Hub renewal,
-  matching configured identity and finite future token expiry. Retain only
-  sanitized worker error codes and phase results in further probes; distinguish
-  worker exit, output shape, identity and expiry failures without logging secrets.
+- [ ] Classify the intermittent native Okta worker failure before claiming
+  unattended reliability. A three-attempt campaign reproduced worker exit 1
+  with `LOGIN_FAILED` after two successful logins and renewals. Instrumented
+  attempts also reached the 90-second deadline under CPU contention before the
+  shared startup fixes. Local fixtures reproduced early script and timer
+  interruption; initialization and polling now honor the supplied timeout.
+  Those fixes do not retrospectively classify the original generic failure.
+  Continue bounded fresh-login and separate-process Hub renewal checks,
+  recording only fixed worker codes and output-shape, identity and expiry
+  pass/fail results; never log credential values.
 - [ ] Run the full upstream WPT suite with its required HTTP/HTTPS, worker,
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
   timeouts and pages producing no assertions remain coverage gaps. In the
@@ -277,5 +282,6 @@ prototype results do not establish support in the deployed browser.
 - [ ] Add application-specific acceptance to the viewer campaign: navigation,
   extraction, forms/search, interaction, screenshots, Back, reconnect and
   sustained resource use. Recheck retail search, map interaction, slow or denied
-  navigation and the loader's early script cutoff; shell rendering alone is
-  insufficient.
+  navigation and initialization across slow script/timer callbacks. The five
+  local slow-initialization fixtures now complete, but the full live-page
+  campaign remains open; shell rendering alone is insufficient.

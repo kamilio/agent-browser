@@ -1999,12 +1999,7 @@ impl BrowserSession {
                 fallback_page
             }
         };
-        let init_timer_timeout = if is_strict_local_test {
-            self.default_timeout
-        } else {
-            Duration::from_millis(400)
-        };
-        let _ = page.advance_timers(Duration::from_millis(200), init_timer_timeout);
+        let _ = page.advance_timers(Duration::from_millis(200), self.default_timeout);
         if !is_strict_local_test && html.matches("<a ").count() >= 5 {
             let remaining_controls = page
                 .evaluate_to_string(
@@ -3559,7 +3554,7 @@ Object.defineProperty(navigator, "languages", {{ value: Object.freeze([{langs_js
     }
 
     pub fn advance_timers(&mut self, millis: u64) -> Result<usize, RuntimeError> {
-        let timeout = self.default_timeout.min(Duration::from_millis(300));
+        let timeout = self.default_timeout;
         self.page_mut()?
             .advance_timers(Duration::from_millis(millis), timeout)
     }

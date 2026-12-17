@@ -1,6 +1,55 @@
 use agent_browser::BrowserSession;
 
 #[test]
+fn live_navigation_keeps_initialization_scripts_within_the_session_budget() {
+    for delays in [vec![900], vec![650, 650, 650]] {
+        let mut transport = agent_browser_net::InMemoryTransport::new();
+        let url = "https://login.vendor.invalid/start";
+        let mut html = String::from("<!doctype html><body><script>globalThis.steps=0</script>");
+        for delay in &delays {
+            html.push_str(&format!("<script>{{const end=Date.now()+{delay};while(Date.now()<end){{}};steps++}}</script>"));
+        }
+        html.push_str("<script>document.body.innerHTML='<input name=identifier>'</script>");
+        transport.register(url, 200, vec![], html.into_bytes());
+        let mut browser = BrowserSession::default();
+        browser.navigate_via_http(&mut transport, url).unwrap();
+        assert_eq!(
+            browser.evaluate_to_string("steps").unwrap(),
+            delays.len().to_string()
+        );
+        assert_eq!(
+            browser
+                .evaluate_to_string("!!document.querySelector('input[name=identifier]')")
+                .unwrap(),
+            "true"
+        );
+    }
+}
+
+#[test]
+fn live_navigation_and_timer_polls_finish_form_initialization_within_the_session_deadline() {
+    for delay in [1, 100, 350] {
+        let mut transport = agent_browser_net::InMemoryTransport::new();
+        let url = "https://login.vendor.invalid/start";
+        transport.register(url, 200, vec![], format!(r#"<!doctype html><body><script>
+            setTimeout(() => {{
+                const end = Date.now() + 450;
+                while (Date.now() < end) {{}}
+                document.body.innerHTML = '<form><input name="identifier"><input name="password" type="password"></form>';
+            }}, {delay});
+        </script>"#).into_bytes());
+        let mut browser = BrowserSession::default();
+        browser.navigate_via_http(&mut transport, url).unwrap();
+        browser.advance_timers(500).unwrap();
+        assert_eq!(
+            browser.evaluate_to_string("!!document.querySelector('input[name=identifier]') && !!document.querySelector('input[type=password]')").unwrap(),
+            "true",
+            "form initialization at {delay} ms was interrupted"
+        );
+    }
+}
+
+#[test]
 fn public_https_login_redirects_do_not_require_a_click() {
     for (script, method, target, replace) in [
         (

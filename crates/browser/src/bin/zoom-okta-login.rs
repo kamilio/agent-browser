@@ -4,6 +4,7 @@
 //! Hub token as JSON. No credentials are written to files or diagnostics.
 use agent_browser::{BrowserSession, ImportedPasskey};
 use agent_browser_net::{CookieJar, HttpClient, LiveSocketTransport, NetworkPolicy, ParsedUrl};
+use agent_browser_page_runtime::RuntimeError;
 use std::{
     io::{self, IsTerminal, Read, Write},
     rc::Rc,
@@ -47,6 +48,25 @@ fn now() -> Result<u64, &'static str> {
         .map_err(|_| "CLOCK_FAILED")?
         .as_millis() as u64)
 }
+fn advance_login_timers(
+    browser: &mut BrowserSession,
+    deadline: Instant,
+) -> Result<(), &'static str> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err("LOGIN_TIMEOUT");
+    }
+    // Timer callbacks and pending scripts share the remaining login budget.
+    browser
+        .page_mut()
+        .map_err(|_| "LOGIN_TIMERS_FAILED")?
+        .advance_timers(Duration::from_millis(50), remaining)
+        .map_err(|error| match error {
+            RuntimeError::TimedOut => "LOGIN_TIMEOUT",
+            _ => "LOGIN_TIMERS_FAILED",
+        })?;
+    Ok(())
+}
 fn login(input: &mut impl Read) -> Result<(CookieJar, String), &'static str> {
     let username = text(input)?;
     let password = text(input)?;
@@ -67,46 +87,59 @@ fn login(input: &mut impl Read) -> Result<(CookieJar, String), &'static str> {
     if input.read(&mut end).map_err(|_| "INVALID_CREDENTIAL")? != 0 {
         return Err("INVALID_CREDENTIAL");
     }
-    let started = Instant::now();
+    let deadline = Instant::now() + Duration::from_secs(90);
     let mut browser = BrowserSession::default();
     browser
         .set_passkey_provider(Rc::new(provider))
-        .map_err(|_| "LOGIN_FAILED")?;
+        .map_err(|_| "LOGIN_PROVIDER_FAILED")?;
     browser
         .navigate_live_socket("https://quora.zoom.us/signin")
-        .map_err(|_| "LOGIN_FAILED")?;
+        .map_err(|_| "LOGIN_NAVIGATION_FAILED")?;
     let mut submitted = false;
     loop {
-        if started.elapsed() > Duration::from_secs(90) {
-            return Err("LOGIN_TIMEOUT");
+        let timeout_code = if submitted {
+            "LOGIN_REDIRECT_TIMEOUT"
+        } else {
+            "LOGIN_FORM_TIMEOUT"
+        };
+        if Instant::now() >= deadline {
+            return Err(timeout_code);
         }
-        let url = ParsedUrl::parse(browser.current_url().ok_or("LOGIN_FAILED")?)
-            .map_err(|_| "LOGIN_FAILED")?;
+        let url = ParsedUrl::parse(browser.current_url().ok_or("LOGIN_LOCATION_FAILED")?)
+            .map_err(|_| "LOGIN_LOCATION_FAILED")?;
         if url.scheme != "https" {
-            return Err("LOGIN_FAILED");
+            return Err("LOGIN_LOCATION_FAILED");
         }
         if submitted && url.host == "app.zoom.us" && url.path == "/wc/home" {
             break;
         }
         if !submitted && url.host == "quora.okta.com" &&
             browser.evaluate_to_string("!!document.querySelector('input[name=identifier]') && !!document.querySelector(\"input[name='credentials.passcode']\")")
-                .map_err(|_| "LOGIN_FAILED")? == "true" {
-            browser.fill("input[name=identifier]", &username).map_err(|_| "LOGIN_FAILED")?;
-            browser.fill("input[name='credentials.passcode']", &password).map_err(|_| "LOGIN_FAILED")?;
-            browser.activate_control("input[type=submit]").map_err(|_| "LOGIN_FAILED")?;
+                .map_err(|_| "LOGIN_FORM_FAILED")? == "true" {
+            browser.fill("input[name=identifier]", &username).map_err(|_| "LOGIN_USERNAME_FAILED")?;
+            browser.fill("input[name='credentials.passcode']", &password).map_err(|_| "LOGIN_PASSWORD_FAILED")?;
+            browser.activate_control("input[type=submit]").map_err(|_| "LOGIN_SUBMIT_FAILED")?;
             submitted = true;
+            // Activation can navigate; inspect the destination on the next turn.
+            continue;
         }
         // Never retry a rejected password/passkey. The scheduler owns backoff.
         if submitted && url.host == "quora.okta.com" &&
             browser.evaluate_to_string("Array.from(document.querySelectorAll('.o-form-error-container')).some(x=>x.textContent.trim())")
-                .map_err(|_| "LOGIN_FAILED")? == "true" {
+                .map_err(|_| "LOGIN_REJECTION_CHECK_FAILED")? == "true" {
             return Err("AUTH_REQUIRED");
         }
         std::thread::sleep(Duration::from_millis(50));
-        browser.advance_timers(50).map_err(|_| "LOGIN_FAILED")?;
+        advance_login_timers(&mut browser, deadline).map_err(|code| {
+            if code == "LOGIN_TIMEOUT" {
+                timeout_code
+            } else {
+                code
+            }
+        })?;
         browser
             .follow_pending_navigation(&mut LiveSocketTransport::default())
-            .map_err(|_| "LOGIN_FAILED")?;
+            .map_err(|_| "LOGIN_REDIRECT_FAILED")?;
     }
     let mut cookies = browser.cookie_jar();
     drop(browser);
@@ -131,7 +164,7 @@ fn login(input: &mut impl Read) -> Result<(CookieJar, String), &'static str> {
             None,
             now()?,
         )
-        .map_err(|_| "HUB_AUTH_FAILED")?;
+        .map_err(|_| "HUB_REQUEST_FAILED")?;
     let token = String::from_utf8(response.body)
         .map_err(|_| "HUB_AUTH_FAILED")?
         .trim()
@@ -180,6 +213,47 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn login_timer_work_can_finish_within_the_login_deadline() {
+        let mut browser = BrowserSession::default();
+        browser
+            .navigate_html("https://login.test/", "<body>")
+            .unwrap();
+        browser
+            .page_mut()
+            .unwrap()
+            .set_live_socket_enabled(true)
+            .unwrap();
+        browser.evaluate("globalThis.completed=false;setTimeout(()=>{const end=Date.now()+450;while(Date.now()<end){};completed=true},1)").unwrap();
+        advance_login_timers(&mut browser, Instant::now() + Duration::from_secs(3)).unwrap();
+        assert_eq!(browser.evaluate_to_string("completed").unwrap(), "true");
+    }
+
+    #[test]
+    fn login_deadline_stops_timer_work_and_expired_polls_do_not_start_it() {
+        let mut browser = BrowserSession::default();
+        browser
+            .navigate_html("https://login.test/", "<body>")
+            .unwrap();
+        browser
+            .page_mut()
+            .unwrap()
+            .set_live_socket_enabled(true)
+            .unwrap();
+        browser.evaluate("globalThis.entered=false;globalThis.completed=false;setTimeout(()=>{entered=true;const end=Date.now()+100;while(Date.now()<end){};completed=true},1)").unwrap();
+        assert_eq!(
+            advance_login_timers(&mut browser, Instant::now()),
+            Err("LOGIN_TIMEOUT")
+        );
+        assert_eq!(browser.evaluate_to_string("entered").unwrap(), "false");
+        assert_eq!(
+            advance_login_timers(&mut browser, Instant::now() + Duration::from_millis(20)),
+            Err("LOGIN_TIMEOUT")
+        );
+        assert_eq!(browser.evaluate_to_string("entered").unwrap(), "true");
+        assert_eq!(browser.evaluate_to_string("completed").unwrap(), "false");
+    }
+
     #[test]
     fn invalid_input_is_rejected_before_network_access() {
         for input in [

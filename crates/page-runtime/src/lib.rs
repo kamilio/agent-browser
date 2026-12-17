@@ -644,31 +644,7 @@ impl PageRuntime {
             }
         })?;
         let is_live_socket = page.with_dom(|dom| dom.live_socket_enabled)?;
-        fn count_dom_controls(tree: &DocumentTree) -> usize {
-            let mut count = 0usize;
-            for tag in ["a", "button", "input", "select", "textarea"] {
-                if let Ok(ids) = DocumentQueries::get_elements_by_tag_name(tree, tree.root(), tag) {
-                    count += ids.len();
-                }
-            }
-            count
-        }
-        let ssr_control_count = if is_live_socket {
-            page.with_tree(count_dom_controls)?
-        } else {
-            0
-        };
-        let has_module_scripts = scripts
-            .iter()
-            .any(|item| matches!(item, ScriptItem::Module { .. }));
         let script_budget_start = std::time::Instant::now();
-        let total_live_budget = if ssr_control_count >= 15 {
-            Duration::from_millis(1000)
-        } else if has_module_scripts {
-            Duration::from_millis(1600)
-        } else {
-            Duration::from_millis(1800)
-        };
         if is_live_socket {
             if page.limits.memory_bytes >= 48 * 1024 * 1024
                 && let Some(ref eng) = page.engine
@@ -678,7 +654,7 @@ impl PageRuntime {
                 eng.runtime.set_memory_limit(load_cap);
             }
             let _ = page.with_dom_mut(|dom| {
-                dom.live_load_deadline = Some(script_budget_start + total_live_budget);
+                dom.live_load_deadline = Some(script_budget_start + timeout);
             });
             let _ = page.evaluate(
                 "if (typeof globalThis.__captureSsrState === 'function') globalThis.__captureSsrState();",
@@ -702,7 +678,7 @@ impl PageRuntime {
                 install_body_handlers(&mut page, body)?;
             }
             if is_live_socket {
-                if script_budget_start.elapsed() >= total_live_budget {
+                if script_budget_start.elapsed() >= timeout {
                     break;
                 }
                 if page
@@ -758,7 +734,7 @@ impl PageRuntime {
                             );
                             continue;
                         }
-                        if is_live_socket && script_budget_start.elapsed() >= total_live_budget {
+                        if is_live_socket && script_budget_start.elapsed() >= timeout {
                             continue;
                         }
                         match page.resolve_and_load_script(
@@ -769,9 +745,7 @@ impl PageRuntime {
                         ) {
                             Ok(Some((resolved_href, ext_code, muted))) => {
                                 let eval_timeout = if is_live_socket {
-                                    total_live_budget
-                                        .saturating_sub(script_budget_start.elapsed())
-                                        .min(Duration::from_millis(4500))
+                                    timeout.saturating_sub(script_budget_start.elapsed())
                                 } else {
                                     timeout
                                 };
@@ -793,7 +767,7 @@ impl PageRuntime {
                                     return Err(err);
                                 }
                                 let load_evt_timeout = if is_live_socket {
-                                    Duration::from_millis(250)
+                                    timeout.saturating_sub(script_budget_start.elapsed())
                                 } else {
                                     timeout
                                 };
@@ -821,7 +795,7 @@ impl PageRuntime {
                         }
                     } else if !code.trim().is_empty() {
                         if is_live_socket {
-                            if idx > 0 && script_budget_start.elapsed() >= total_live_budget {
+                            if idx > 0 && script_budget_start.elapsed() >= timeout {
                                 break;
                             }
                             if code.contains("!(function(h,_name,a,H,v)")
@@ -845,7 +819,7 @@ impl PageRuntime {
                         }
                         let filename = format!("{source_url}#inline-script-{}", idx + 1);
                         let eval_timeout = if is_live_socket {
-                            timeout.min(Duration::from_millis(800))
+                            timeout.saturating_sub(script_budget_start.elapsed())
                         } else {
                             timeout
                         };
@@ -889,7 +863,7 @@ impl PageRuntime {
                     if let Some(src_spec) = src {
                         if is_live_socket
                             && (is_non_essential_tracker_script(&src_spec)
-                                || script_budget_start.elapsed() >= total_live_budget)
+                                || script_budget_start.elapsed() >= timeout)
                         {
                             continue;
                         }
@@ -901,9 +875,7 @@ impl PageRuntime {
                         ) {
                             Ok(script) => {
                                 let eval_timeout = if is_live_socket {
-                                    total_live_budget
-                                        .saturating_sub(script_budget_start.elapsed())
-                                        .min(Duration::from_millis(4500))
+                                    timeout.saturating_sub(script_budget_start.elapsed())
                                 } else {
                                     timeout
                                 };
@@ -925,7 +897,7 @@ impl PageRuntime {
                                     true // An already evaluated module still fires load.
                                 };
                                 let load_evt_timeout = if is_live_socket {
-                                    Duration::from_millis(250)
+                                    timeout.saturating_sub(script_budget_start.elapsed())
                                 } else {
                                     timeout
                                 };
@@ -951,7 +923,7 @@ impl PageRuntime {
                             Err(err) => return Err(err),
                         }
                     } else if !code.trim().is_empty() {
-                        if is_live_socket && script_budget_start.elapsed() >= total_live_budget {
+                        if is_live_socket && script_budget_start.elapsed() >= timeout {
                             break;
                         }
                         let allowed = page.with_dom_mut(|dom| {
@@ -972,7 +944,7 @@ impl PageRuntime {
                             Ok(())
                         })??;
                         let eval_timeout = if is_live_socket {
-                            timeout.min(Duration::from_millis(800))
+                            timeout.saturating_sub(script_budget_start.elapsed())
                         } else {
                             timeout
                         };
@@ -1000,8 +972,7 @@ impl PageRuntime {
         }
         if is_live_socket {
             let _ = page.with_dom_mut(|dom| {
-                dom.live_load_deadline =
-                    Some(std::time::Instant::now() + Duration::from_millis(600));
+                dom.live_load_deadline = Some(std::time::Instant::now() + timeout);
             });
         }
 
@@ -1019,18 +990,13 @@ impl PageRuntime {
             "load_iframes.js",
             Duration::from_millis(300).min(timeout),
         );
-        let lifecycle_timeout = if is_live_socket {
-            Duration::from_millis(300)
-        } else {
-            timeout
-        };
         for (id, loaded) in stylesheet_events {
             let _ = page.dispatch_event(
                 EventTargetId::Node(id),
                 if loaded { "load" } else { "error" },
                 false,
                 false,
-                lifecycle_timeout,
+                timeout,
             );
         }
         let doc_root = page.with_tree(|tree| tree.root())?;
@@ -1039,7 +1005,7 @@ impl PageRuntime {
             "DOMContentLoaded",
             true,
             false,
-            lifecycle_timeout,
+            timeout,
         ) && !is_live_socket
         {
             return Err(err);
@@ -1047,17 +1013,13 @@ impl PageRuntime {
         if page.with_dom_mut(|dom| {
             dom.load_waiting_for_scripts = !dom.pending_scripts.is_empty();
             !dom.load_waiting_for_scripts
-        })? && let Err(err) = page.dispatch_event(
-            EventTargetId::Window,
-            "load",
-            false,
-            false,
-            lifecycle_timeout,
-        ) && !is_live_socket
+        })? && let Err(err) =
+            page.dispatch_event(EventTargetId::Window, "load", false, false, timeout)
+            && !is_live_socket
         {
             return Err(err);
         }
-        let _ = page.advance_timers(Duration::from_millis(50), lifecycle_timeout);
+        let _ = page.advance_timers(Duration::from_millis(50), timeout);
         if is_live_socket {
             if let Some(ref eng) = page.engine {
                 page.active_memory_limit.set(page.limits.memory_bytes);
