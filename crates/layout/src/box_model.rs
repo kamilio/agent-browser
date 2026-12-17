@@ -496,7 +496,14 @@ fn layout_node(
             } else {
                 node.children.as_slice()
             };
-            let style = styles.get(&node_id).cloned().unwrap_or_default();
+            let default_style;
+            let style = match styles.get(&node_id) {
+                Some(style) => style,
+                None => {
+                    default_style = ComputedStyle::default();
+                    &default_style
+                }
+            };
             let has_zero_scale = style.properties.get("transform").is_some_and(|raw| {
                 let lower = raw.to_ascii_lowercase().replace(' ', "");
                 lower.contains("scale(0)")
@@ -699,7 +706,7 @@ fn layout_node(
                 && style.display == Display::Flex
                 && style.flex_direction == FlexDirection::Row
             {
-                let lines = resolve_rows(tree, node_id, &style, inner_avail_w, styles, intrinsic);
+                let lines = resolve_rows(tree, node_id, style, inner_avail_w, styles, intrinsic);
                 for &child in children {
                     let cs = styles.get(&child);
                     if cs
@@ -762,7 +769,7 @@ fn layout_node(
                 let mut cursor = 0.0;
                 let mut extra_gap = 0.0;
                 let mut extra_height = 0.0;
-                if !wraps(&style) && lines.len() == 1 {
+                if !wraps(style) && lines.len() == 1 {
                     extra_height = free;
                 } else if count > 0.0 {
                     match style
@@ -803,7 +810,7 @@ fn layout_node(
                         let dy = target_y - original_y
                             + flex_cross_offset(
                                 styles.get(child),
-                                &style,
+                                style,
                                 rect.height,
                                 height,
                                 reverse,
@@ -828,7 +835,7 @@ fn layout_node(
                         continue;
                     }
                     let rect = boxes.get(child).copied().unwrap_or_default();
-                    let dy = flex_cross_offset(Some(cs), &style, rect.height, cross_size, reverse);
+                    let dy = flex_cross_offset(Some(cs), style, rect.height, cross_size, reverse);
                     if dy != 0.0 {
                         shift_subtree(tree, *child, 0.0, dy, styles, boxes, true);
                     }

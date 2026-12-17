@@ -146,9 +146,9 @@ prototype results do not establish support in the deployed browser.
 
 - [ ] Resolve the remaining border-computation costs against `3a3862ba` before
   promotion. Nine paired release CDP runs at 400×300 measured 100 bordered
-  layout nodes at 2.284 → 2.415 ms (+0.072 ms paired), 100 unique functional-color
-  borders at 2.334 → 2.455 ms (+0.109 ms paired), and 20 stylesheet replacements
-  affecting 100 bordered nodes at 5.474 → 6.519 ms (+1.035 ms paired).
+  layout nodes at 2.335 → 2.399 ms (+0.064 ms paired), 100 unique functional-color
+  borders at 2.384 → 2.480 ms (+0.058 ms paired), and 20 stylesheet replacements
+  affecting 100 bordered nodes at 5.606 → 5.737 ms (+0.089 ms paired).
   Build archived baselines in isolated target directories: the shared Cargo
   target reused a newer layout library when archive timestamps were older than
   cached artifacts. Verify baseline behavior before using its measurements.
@@ -161,6 +161,13 @@ prototype results do not establish support in the deployed browser.
   and final-color changes consistent in computed values and paint. Recheck
   ordinary style edits/layout, rotating and complex fonts, and screenshots
   alongside the remaining bordered-layout costs.
+  Against `70fe54c1`, recheck the small increases observed in 18 paired release
+  runs after removing layout's computed-style copies: 100 color edits/readbacks
+  took 1.169 → 1.194 ms (+0.021 ms paired), 100 border edits/readbacks took
+  1.739 → 1.743 ms (+0.003 ms paired), 1,000 rotating font writes took
+  5.596 → 5.622 ms (+0.057 ms paired), and ten screenshots took
+  11.886 → 11.932 ms (+0.045 ms paired). Bordered layout, unique borders and
+  stylesheet replacement improved in this comparison.
 - [ ] Resolve remaining costs from XHTML navigation against `f2d2eb1d`.
   Nine paired release CDP runs at a 400×300 viewport measured 1,000 new
   elements with text at 4.987 → 4.992 ms (+0.022 ms paired), and 100 HTML
@@ -245,6 +252,13 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
+- [ ] Investigate the unclassified fresh Okta login probe failure before claiming
+  unattended reliability. That probe discarded the worker's diagnostics and did
+  not distinguish worker failure from output validation. The instrumented rerun
+  passed fresh password/passkey login and separate-process Zoom Hub renewal,
+  matching configured identity and finite future token expiry. Retain only
+  sanitized worker error codes and phase results in further probes; distinguish
+  worker exit, output shape, identity and expiry failures without logging secrets.
 - [ ] Run the full upstream WPT suite with its required HTTP/HTTPS, worker,
   iframe, WebDriver and reference-rendering support. Missing fixture responses,
   timeouts and pages producing no assertions remain coverage gaps. In the
