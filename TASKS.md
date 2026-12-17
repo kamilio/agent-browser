@@ -347,12 +347,6 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
-- [ ] Make the native prejoin display name agree with the server roster.
-  A unique name entered through the meeting driver appears locally, but both
-  independent Chrome participants still see the startup name `PoeTeamBot`.
-  Propagate name changes to Zoom and verify them from another participant;
-  the live media baseline currently uses the existing startup identity.
-
 - [ ] Attribute the reduced video rate with full-frame animation before claiming
   that load is qualified. After camera warmup, two independent color-changing
   sources each drew 303 frames in ten seconds, but the native receiver decoded

@@ -78,7 +78,7 @@ async function join(backend, index) {
   stage = `join-${backend}-${index}`;
   const peer = {
     backend,
-    name: backend === "agent-browser" ? "PoeTeamBot" : `Browser check ${run} ${index}`,
+    name: `Browser check ${run} ${index}`,
     received: new audio.ReceivedPcmWindow(16000 * 2 * 360),
   };
   peers.push(peer);
@@ -161,6 +161,10 @@ async function chat(sender, receiver) {
     async () => {
       const chat = await receiver.connection.drainChat(abort.signal);
       const matches = chat.messages.filter((message) => message.text === text);
+      assert(
+        matches.every((message) => message.sender === sender.name),
+        "Chat sender name differs from roster",
+      );
       count += matches.length;
       assert(count <= 1, "Duplicate chat delivery");
       if (matches.length) first ||= Date.now();

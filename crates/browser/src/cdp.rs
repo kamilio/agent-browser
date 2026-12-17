@@ -56,6 +56,7 @@ struct CdpTargetEntry {
     init_scripts: Vec<(String, String)>,
     bindings: Vec<String>,
     fetch_enabled: bool,
+    zoom_join_pending: bool,
     fetch_url_patterns: Vec<String>,
     pending_fetch_paused_urls: Vec<String>,
     deferred_fetch_evals: Vec<(u64, String, String)>,
@@ -185,6 +186,7 @@ impl CdpTargetEntry {
             init_scripts: Vec::new(),
             bindings: Vec::new(),
             fetch_enabled: false,
+            zoom_join_pending: false,
             fetch_url_patterns: Vec::new(),
             pending_fetch_paused_urls: Vec::new(),
             deferred_fetch_evals: Vec::new(),
@@ -1716,6 +1718,27 @@ fn sync_webauthn_proxy_state(state: &mut CdpEngineState) {
     }
 }
 
+// The prejoin form owns the display name. Starting at navigation used the
+// fallback name before either the driver or the user could submit that form.
+fn flush_zoom_join(target: &mut CdpTargetEntry, join: impl FnOnce(&str, &str)) {
+    if !target.zoom_join_pending {
+        return;
+    }
+    let Ok(name) = target.session.evaluate_to_string(
+        "typeof globalThis.__zoomJoinRequested === 'string' ? globalThis.__zoomJoinRequested : ''",
+    ) else {
+        return;
+    };
+    if name.is_empty() {
+        return;
+    }
+    target.zoom_join_pending = false;
+    let _ = target
+        .session
+        .evaluate("globalThis.__zoomJoinRequested = undefined;");
+    join(&target.url, &name);
+}
+
 // A local DOM transition is not a departure: forward every input route to
 // the independent signaling sender before displaying the ended state.
 fn flush_zoom_leave(target: &mut CdpTargetEntry, send: impl FnOnce() -> bool) {
@@ -1951,6 +1974,88 @@ mod roster_sync_tests {
                 .evaluate_to_string("String(archives)")
                 .unwrap(),
             "0"
+        );
+    }
+
+    #[test]
+    fn zoom_transport_joins_once_with_the_submitted_prejoin_name() {
+        for (initial, typed, expected) in [
+            ("Configured bot", "", "Configured bot"),
+            ("Configured bot", "  Renamed Ō bot  ", "Renamed Ō bot"),
+            ("", "Typed guest", "Typed guest"),
+        ] {
+            let mut state = CdpEngineState::default();
+            let target = state.targets.get_mut("page-1").unwrap();
+            target.fetch_enabled = true;
+            target.init_scripts.push((
+                "name".to_owned(),
+                format!(
+                    "globalThis.__notetakerDisplayName=\"{}\";",
+                    escape_json(initial)
+                ),
+            ));
+            navigate_cdp_target(target, "https://zoom.us/roster-fixture", None).unwrap();
+            // Exercise the real DOM without starting a live signaling worker.
+            target.zoom_join_pending = true;
+            flush_zoom_join(target, |_, _| panic!("Joined before form submission"));
+            target.session.evaluate(&format!(
+                "document.getElementById('input-for-name').value=\"{}\";document.getElementById('joinBtn').click();", escape_json(typed)
+            )).unwrap();
+            let mut submitted = None;
+            flush_zoom_join(target, |url, name| {
+                submitted = Some((url.to_owned(), name.to_owned()))
+            });
+            assert_eq!(
+                submitted,
+                Some((
+                    "https://zoom.us/roster-fixture".to_owned(),
+                    expected.to_owned()
+                ))
+            );
+            assert_eq!(
+                target
+                    .session
+                    .evaluate_to_string("__customSelfDisplayName")
+                    .unwrap(),
+                expected
+            );
+            flush_zoom_join(target, |_, _| panic!("Duplicate live join"));
+        }
+    }
+
+    #[test]
+    fn outgoing_zoom_chat_uses_the_submitted_name() {
+        let mut state = CdpEngineState::default();
+        let target = state.targets.get_mut("page-1").unwrap();
+        target.fetch_enabled = true;
+        navigate_cdp_target(target, "https://zoom.us/roster-fixture", None).unwrap();
+        target
+            .session
+            .evaluate(
+                r#"
+            document.getElementById('input-for-name').value = 'Named browser';
+            document.getElementById('joinBtn').click();
+            document.getElementById('chat-btn').click();
+            const input = document.querySelector('.chat-box__chat-textarea');
+            input.value = 'Hello from the named browser'; input.focus();
+        "#,
+            )
+            .unwrap();
+        handle_cdp_ws_rpc(
+            "/devtools/page/page-1",
+            r#"{"id":1,"method":"Input.dispatchKeyEvent","params":{"type":"keyDown","key":"Enter","code":"Enter","windowsVirtualKeyCode":13}}"#,
+            "127.0.0.1:9222",
+            &mut state,
+        );
+        let target = state.targets.get_mut("page-1").unwrap();
+        assert_eq!(
+            target
+                .session
+                .evaluate_to_string(
+                    "document.querySelector('#chat-list-content .chat-item__sender').textContent"
+                )
+                .unwrap(),
+            "Named browser (You)"
         );
     }
 
@@ -5863,7 +5968,7 @@ fn handle_cdp_ws_rpc(
                                                 if (!Array.isArray(window.__outgoingZoomChatQueue)) window.__outgoingZoomChatQueue = [];
                                                 window.__outgoingZoomChatQueue.push(msg);
                                                 const lid = "self-" + Date.now() + "-" + Math.floor(Math.random() * 10000);
-                                                window.__appendZoomChatItem(lid, "PoeTeamBot (You)", "Everyone", msg);
+                                                window.__appendZoomChatItem(lid, (window.__customSelfDisplayName || window.__zoomDefaultDisplayName) + " (You)", "Everyone", msg);
                                                 el.value = "";
                                                 el.dispatchEvent(new Event("input", {{ bubbles: true, __trusted: true }}));
                                             }}
@@ -6082,6 +6187,10 @@ fn handle_cdp_ws_rpc(
     if let Some(target) = state.targets.get_mut(&target_id_from_path)
         && target.url.contains("zoom.us/")
     {
+        flush_zoom_join(
+            target,
+            LiveWssWasmZoomMeetingEngine::spawn_persistent_rwg_presence,
+        );
         flush_zoom_leave(target, crate::zoom_media_ipc::leave);
     }
 
@@ -6911,13 +7020,18 @@ fn navigate_cdp_target(
         }
     } else if is_zoom_url {
         let live_audio = !target.fetch_enabled || url.contains("7982110526");
-        if live_audio {
-            let display_name = std::env::var("ZOOM_DISPLAY_NAME")
-                .ok()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "PoeTeamBot".to_owned());
-            LiveWssWasmZoomMeetingEngine::spawn_persistent_rwg_presence(url, &display_name);
-        }
+        target.zoom_join_pending = live_audio;
+        let default_name = std::env::var("ZOOM_DISPLAY_NAME")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| {
+                if live_audio {
+                    "PoeTeamBot"
+                } else {
+                    "Agent Notetaker"
+                }
+                .to_owned()
+            });
         let zoom_html = r#"<!doctype html><html><head><title>Zoom Web Client</title></head>
         <body>
           <div id="zoom-prejoin-container">
@@ -7013,8 +7127,9 @@ fn navigate_cdp_target(
               const confirmLeaveBtn = document.getElementById("confirm-leave-btn");
               if (joinBtn) {
                 joinBtn.addEventListener("click", () => {
-                  const chosen = (nameInput && nameInput.value && nameInput.value.trim()) || globalThis.__notetakerDisplayName || "Agent Notetaker";
+                  const chosen = (nameInput && nameInput.value && nameInput.value.trim()) || globalThis.__notetakerDisplayName || globalThis.__zoomDefaultDisplayName;
                   window.__customSelfDisplayName = chosen;
+                  window.__zoomJoinRequested = chosen;
                   if (chosen === "Agent Notetaker") {
                     const ul = document.getElementById("participants-ul");
                     if (ul) {
@@ -7250,7 +7365,7 @@ fn navigate_cdp_target(
         </body></html>"#;
         let zoom_html = zoom_html.replace(
             "<script>",
-            &format!("<script>globalThis.__zoomAwaitLiveAudio = {live_audio};"),
+            &format!("<script>globalThis.__zoomAwaitLiveAudio = {live_audio};globalThis.__zoomDefaultDisplayName = \"{}\";", escape_json(&default_name)),
         );
         let zoom_html = zoom_html.replace(
             "</body>",

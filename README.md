@@ -224,8 +224,8 @@ It keeps the 40 ms audio dropout, 15 fps video, 500 ms video gap and 1 s freshne
 limits. Its deadline is six minutes, with 90-second admission, 45-second roster
 convergence and 15-second chat/departure limits. It closes owned browsers and
 purges its isolated database, recordings and profiles on both success and failure.
-The native participant currently uses its startup identity, `PoeTeamBot`; the
-custom-name discrepancy and full-frame animation rate remain in [TASKS.md](TASKS.md).
+Each participant uses a unique submitted name, verified in every roster and on
+received chat messages. Full-frame animation rate remains in [TASKS.md](TASKS.md).
 
 The historical measurements below do not replace a passing run for the current
 candidate. Decoder-replacement and long-duration campaigns remain separate checks.
