@@ -201,10 +201,34 @@ blocked diagnostic writes, worker transport and the bundled Rust/JS handoff.
 The old 40 ms audio buffer is a fault-injection control which must reproduce gaps.
 Live websites, SafeJS, sockets and TTY/PTY checks are separate acceptance gates.
 
-The Automations live verifier `scripts/test-agent-browser-zoom.ts` was removed
-with the retired voice/avatar features. Restoring its checks for the remaining
-meeting features is pending in [TASKS.md](TASKS.md); the historical measurements
-below do not replace fresh verification of a candidate.
+Run the independent live check in the authorized Zoom room with:
+
+```bash
+NODE_ENV=test AGENT_BROWSER_TEST_BINARY=/absolute/path/to/candidate \
+  bun scripts/zoom-acceptance.mjs
+```
+
+The verifier uses the adjacent Automations checkout (`AUTOMATIONS_REPO` overrides
+its location), its existing Zoom cookie file, and its Rust recording/media checks.
+Build its test codec once with `bun run frame-stamp:build` in Automations.
+Two independent Chrome participants supply test-only tones and a color grid with
+a moving patch;
+the candidate receives media, records through the real meeting connection, and
+exchanges chat. No retired Live, voice or avatar feature is required.
+
+The check requires exact roster agreement, chat received exactly once in both
+directions, fresh video from both sources, camera pixels in a meeting photo,
+continuous mixed and isolated audio, retriable participant receipts, durable ACKs,
+partial final audio chunks, and stored PCM matching the capture callback.
+It keeps the 40 ms audio dropout, 15 fps video, 500 ms video gap and 1 s freshness
+limits. Its deadline is six minutes, with 90-second admission, 45-second roster
+convergence and 15-second chat/departure limits. It closes owned browsers and
+purges its isolated database, recordings and profiles on both success and failure.
+The native participant currently uses its startup identity, `PoeTeamBot`; the
+custom-name discrepancy and full-frame animation rate remain in [TASKS.md](TASKS.md).
+
+The historical measurements below do not replace a passing run for the current
+candidate. Decoder-replacement and long-duration campaigns remain separate checks.
 
 Independent Zoom receivers on Ubuntu hosts with restricted user namespaces use
 the installed Chrome covered by its AppArmor profile. Candidate tests must use

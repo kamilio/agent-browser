@@ -347,14 +347,19 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
-- [ ] Restore a runnable independent live Zoom verifier for the remaining
-  recording, participant audio, video and chat features. Automations removed
-  `scripts/test-agent-browser-zoom.ts` in `fd5c2975b` with the retired voice/avatar
-  features; its README references no longer identify an executable check.
-  Keep removed Live/voice/avatar controls out of acceptance. Use the authorized
-  room and a separate candidate binary, verify admission, received audio/video,
-  chat, recording continuity, departure and cleanup, and preserve the existing
-  timing limits. Fresh Okta login and Hub renewal do not cover this gate.
+- [ ] Make the native prejoin display name agree with the server roster.
+  A unique name entered through the meeting driver appears locally, but both
+  independent Chrome participants still see the startup name `PoeTeamBot`.
+  Propagate name changes to Zoom and verify them from another participant;
+  the live media baseline currently uses the existing startup identity.
+
+- [ ] Attribute the reduced video rate with full-frame animation before claiming
+  that load is qualified. After camera warmup, two independent color-changing
+  sources each drew 303 frames in ten seconds, but the native receiver decoded
+  only 136 frames from the second source in one run (below the 150-frame gate).
+  Measure the reference encoder's actual output to distinguish sender adaptation
+  from native reception loss. The restored live baseline uses a stable color grid
+  with a moving patch; its passes do not close this full-motion coverage gap.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1
   with `LOGIN_FAILED` after two successful logins and renewals. Instrumented
