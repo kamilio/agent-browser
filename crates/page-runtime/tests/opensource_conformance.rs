@@ -2012,6 +2012,10 @@ fn suite_16_bitmap_renderer_client_rects_dialog_focus_and_css_is_media_layout() 
     )
     .expect("run suite 16");
 
+    // Blob serialization completes in a task, after the script's microtasks.
+    page.advance_timers(Duration::from_millis(10), Duration::from_secs(5))
+        .expect("complete canvas blob serialization");
+
     let out = page
         .evaluate_to_string(
             "window.__suite16Out",

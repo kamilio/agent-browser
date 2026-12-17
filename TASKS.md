@@ -45,9 +45,6 @@ prototype results do not establish support in the deployed browser.
 - [ ] Close remaining canvas text, shadows, filters, smoothing, float/wide-gamut
   storage, dashed-stroke hit testing and SVG-path parsing gaps. Run worker and
   reference-image coverage as well as Window assertions.
-- [ ] Make canvas `toDataURL()` and `toBlob()` export actual PNG/JPEG image bytes
-  instead of the internal `VID0` placeholder. Verify decoding outside the page,
-  transparency and dimensions against the canvas backing pixels.
 - [ ] Finish Web Audio automation-rate selection, graph/parameter changes during
   offline suspension, feedback cycles and decoding beyond PCM16 WAV. Verify
   output samples and preserve Zoom PCM continuity.

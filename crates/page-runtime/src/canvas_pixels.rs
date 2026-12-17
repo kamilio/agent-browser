@@ -1,6 +1,47 @@
 //! Draw unpremultiplied RGBA samples onto the canvas backing store.
 use rquickjs::{TypedArray, convert::List};
 
+pub(crate) fn encode<'js>(
+    ctx: rquickjs::Ctx<'js>,
+    width: u32,
+    height: u32,
+    pixels: Option<rquickjs::Object<'js>>,
+    jpeg: bool,
+    quality: Option<f64>,
+) -> rquickjs::Result<Option<TypedArray<'js, u8>>> {
+    if width == 0 || height == 0 {
+        return Ok(None);
+    }
+    let Some(size) = (width as usize)
+        .checked_mul(height as usize)
+        .and_then(|n| n.checked_mul(4))
+    else {
+        return Ok(None);
+    };
+    let blank;
+    // The backing store is borrowed only during native encoding; no JS runs.
+    let source = pixels.as_ref().and_then(|p| {
+        p.as_typed_array::<u8>()
+            .and_then(|p| unsafe { p.as_bytes() })
+            .or_else(|| {
+                p.as_typed_array::<rquickjs::U8Clamped>()
+                    .and_then(|p| unsafe { p.as_bytes() })
+            })
+    });
+    let source = if let Some(source) = source.filter(|p| p.len() == size) {
+        source
+    } else {
+        blank = TypedArray::<u8>::new(ctx.clone(), vec![0; size])?;
+        unsafe { blank.as_bytes() }.unwrap()
+    };
+    let Ok(bytes) = agent_browser_layout::image_encoder::encode_canvas_image(
+        width, height, source, jpeg, quality,
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(TypedArray::new(ctx, bytes)?))
+}
+
 pub(crate) fn style(raw: String, p3: bool) -> Option<List<(String, u32, u32)>> {
     use color::{ColorSpaceTag, DisplayP3, Srgb, parse_color_prefix};
     let raw = raw.trim_matches([' ', '\t', '\n', '\r', '\x0c']);

@@ -3306,6 +3306,12 @@
         }
         _materializeDecodedPixels(parsed) {
             if (!parsed) return null;
+            if (parsed.jpeg && !parsed.pixels) {
+                const decoded=host.decodeJpegPixels(parsed.jpeg);
+                if(!decoded) return null;
+                parsed.pixels=decoded.pixels;
+                delete parsed.jpeg;
+            }
             if (parsed.pixels instanceof Uint8ClampedArray) return parsed;
             if (parsed.pixels instanceof Uint8Array) {
                 parsed.pixels = new Uint8ClampedArray(parsed.pixels.buffer, parsed.pixels.byteOffset, parsed.pixels.byteLength);
@@ -3421,16 +3427,6 @@
             }
             if (this._decodedSrc === srcAttr && this._decodedImage && !this._decodedImage.frames) {
                 return needPixels ? this._materializeDecodedPixels(this._decodedImage) : this._decodedImage;
-            }
-            if (globalThis.__dataUrlPixels && globalThis.__dataUrlPixels.has(srcAttr)) {
-                const cached = globalThis.__dataUrlPixels.get(srcAttr);
-                this._decodedSrc = srcAttr;
-                this._decodedImage = cached;
-                this.setAttribute('data-natural-width', String(cached.width));
-                this.setAttribute('data-natural-height', String(cached.height));
-                this.setAttribute('data-video-width', String(cached.width));
-                this.setAttribute('data-video-height', String(cached.height));
-                return cached;
             }
             const commaIdx = srcAttr.indexOf(',');
             if (!srcAttr.startsWith('data:image/png') && commaIdx !== -1 && srcAttr.slice(0, commaIdx).includes(';base64')) {
@@ -3911,61 +3907,19 @@
             });
             return this._ctx2d;
         }
-        toBlob(callback, type = 'image/png') {
-            const w = this.width;
-            const h = this.height;
-            if (w <= 0 || h <= 0) {
-                Promise.resolve().then(() => callback && callback(null));
-                return;
-            }
-            const source = this._pixelColorSpace === 'display-p3' ? host.imagePixels(this) : this._pixels;
-            const pixels = source && source.length === w * h * 4
-                ? new Uint8ClampedArray(source)
-                : new Uint8ClampedArray(w * h * 4);
-            const idNum = (globalThis.__nextPngBlobSeq = (globalThis.__nextPngBlobSeq || 0) + 1);
-            const pngBytes = new Uint8Array([
-                137, 80, 78, 71, 13, 10, 26, 10,
-                0, 0, 0, 13, 73, 72, 68, 82,
-                (w >> 24) & 255, (w >> 16) & 255, (w >> 8) & 255, w & 255,
-                (h >> 24) & 255, (h >> 16) & 255, (h >> 8) & 255, h & 255,
-                8, 6, 0, 0, 0,
-                (idNum >> 8) & 255, idNum & 255, pixels[0] || 0, pixels[1] || 0, pixels[2] || 0, pixels[3] || 0
-            ]);
-            const b64 = globalThis.btoa(String.fromCharCode(...pngBytes));
-            if (!globalThis.__blobPixelsByB64) globalThis.__blobPixelsByB64 = new Map();
-            globalThis.__blobPixelsByB64.set(b64, { width: w, height: h, pixels });
-            const blob = new globalThis.Blob([pngBytes], { type });
-            blob._pixels = pixels;
-            blob._width = w;
-            blob._height = h;
-            Promise.resolve().then(() => callback && callback(blob));
+        toBlob(callback, type = 'image/png', quality) {
+            if(typeof callback!=='function') throw new TypeError('Expected a blob callback');
+            const mime=(type+'').toLowerCase()==='image/jpeg'?'image/jpeg':'image/png';
+            const bytes=host.encodeCanvas(this.width,this.height,host.imagePixels(this),mime==='image/jpeg',
+                typeof quality==='number'?quality:undefined);
+            const blob=bytes ? new globalThis.Blob([bytes],{type:mime}) : null;
+            setTimeout(()=>callback(blob),0);
         }
-        toDataURL(type = 'image/png') {
-            if (this.width === 0 || this.height === 0) return 'data:,';
-            const w = this.width || 1;
-            const h = this.height || 1;
-            const source = this._pixelColorSpace === 'display-p3' ? host.imagePixels(this) : this._pixels;
-            let r = 0, g = 0, b = 0, a = 0;
-            if (source && source.length >= 4) {
-                const cx = Math.floor(w / 2);
-                const cy = Math.floor(h / 2);
-                const idx = (cy * w + cx) * 4;
-                r = source[idx] || 0;
-                g = source[idx + 1] || 0;
-                b = source[idx + 2] || 0;
-                a = source[idx + 3] ?? 255;
-            }
-            const vidBytes = new Uint8Array([0x56, 0x49, 0x44, 0x30, (w >> 8) & 0xff, w & 0xff, (h >> 8) & 0xff, h & 0xff, r, g, b, a, r, g, b, a]);
-            const url = `data:${type};base64,` + globalThis.btoa(String.fromCharCode(...vidBytes));
-            if (source) {
-                if (!globalThis.__dataUrlPixels) globalThis.__dataUrlPixels = new Map();
-                globalThis.__dataUrlPixels.set(url, {
-                    width: w,
-                    height: h,
-                    pixels: new Uint8ClampedArray(source),
-                });
-            }
-            return url;
+        toDataURL(type = 'image/png', quality) {
+            const mime=(type+'').toLowerCase()==='image/jpeg'?'image/jpeg':'image/png';
+            const bytes=host.encodeCanvas(this.width,this.height,host.imagePixels(this),mime==='image/jpeg',
+                typeof quality==='number'?quality:undefined);
+            return bytes ? `data:${mime};base64,${host.encodeBase64(bytes)}` : 'data:,';
         }
         click() {
             if (this.disabled) return;

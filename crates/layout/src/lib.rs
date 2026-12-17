@@ -1,6 +1,7 @@
 pub mod box_model;
 mod flex_layout;
 pub mod image_decoder;
+pub mod image_encoder;
 mod properties;
 mod translation;
 pub use properties::StyleProperties;

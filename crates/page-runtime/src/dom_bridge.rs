@@ -1462,10 +1462,49 @@ fn encode_target_id(target: EventTargetId) -> i64 {
     }
 }
 
+fn decode_jpeg_pixels<'js>(ctx: Ctx<'js>, bytes: &[u8]) -> JsResult<Option<Object<'js>>> {
+    let Ok(header) = terminal_png_rust::image_header::jpeg(bytes) else {
+        return Ok(None);
+    };
+    let Some(size) = (header.width as usize)
+        .checked_mul(header.height as usize)
+        .and_then(|n| n.checked_mul(4))
+    else {
+        return Ok(None);
+    };
+    let Ok(image) = terminal_png_rust::jpeg::decode(bytes, size) else {
+        return Ok(None);
+    };
+    let object = Object::new(ctx.clone())?;
+    object.set("width", image.width)?;
+    object.set("height", image.height)?;
+    object.set(
+        "pixels",
+        rquickjs::TypedArray::new(ctx, image.pixels.into_flattened())?,
+    )?;
+    Ok(Some(object))
+}
+
 // Transfer decoded pixels directly. Run-length JSON capped at 10,000 runs
 // truncated ordinary photos, and JS base64 scans stalled the page's media tasks.
 fn decode_data_url_pixels<'js>(ctx: Ctx<'js>, url: String) -> JsResult<Option<Object<'js>>> {
-    let Ok(decoded) = agent_browser_layout::decode_data_url_image(&url) else {
+    let Ok(data) = data_url::DataUrl::process(&url) else {
+        return Ok(None);
+    };
+    let Ok((bytes, _)) = data.decode_to_vec() else {
+        return Ok(None);
+    };
+    if bytes.starts_with(b"\xff\xd8\xff") {
+        let Ok(header) = terminal_png_rust::image_header::jpeg(&bytes) else {
+            return Ok(None);
+        };
+        let object = Object::new(ctx.clone())?;
+        object.set("width", header.width)?;
+        object.set("height", header.height)?;
+        object.set("jpeg", rquickjs::TypedArray::new(ctx, bytes)?)?;
+        return Ok(Some(object));
+    }
+    let Ok(decoded) = agent_browser_layout::decode_image(&bytes, None) else {
         return Ok(None);
     };
     let object = Object::new(ctx.clone())?;
@@ -2057,6 +2096,13 @@ pub fn install_dom_bindings<'js>(
     )?;
     host.set("forbiddenXhrHeaders", crate::FORBIDDEN_XHR_HEADERS.to_vec())?;
     host.set("encodeUTF8", Function::new(ctx.clone(), text_encoder)?)?;
+    host.set(
+        "encodeBase64",
+        Function::new(ctx.clone(), |bytes: rquickjs::TypedArray<'_, u8>| {
+            // No JS executes while the encoder reads the backing bytes.
+            unsafe { bytes.as_bytes() }.map(b64_encode)
+        })?,
+    )?;
     host.set("textDecoder", Function::new(ctx.clone(), text_decoder)?)?;
     host.set("parseURL", Function::new(ctx.clone(), parse_page_url)?)?;
     host.set(
@@ -4877,6 +4923,22 @@ pub fn install_dom_bindings<'js>(
     host.set(
         "canvasStyle",
         Function::new(ctx.clone(), crate::canvas_pixels::style)?,
+    )?;
+    host.set(
+        "encodeCanvas",
+        Function::new(ctx.clone(), crate::canvas_pixels::encode)?,
+    )?;
+    host.set(
+        "decodeJpegPixels",
+        Function::new(
+            ctx.clone(),
+            |ctx: Ctx<'js>, bytes: rquickjs::TypedArray<'js, u8>| {
+                let Some(bytes) = (unsafe { bytes.as_bytes() }) else {
+                    return Ok(None);
+                };
+                decode_jpeg_pixels(ctx, bytes)
+            },
+        )?,
     )?;
     host.set(
         "canvasBlendRect",
@@ -14979,7 +15041,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             return bitmap;
         }
         convertToBlob(options = {}) {
-            return new Promise((resolve) => this.#el.toBlob(resolve, options.type || 'image/png'));
+            return new Promise((resolve, reject) => {
+                if(!this.#el || !this.#hasContext) throw new DOMException('Canvas has no rendering context','InvalidStateError');
+                if(!this.width || !this.height) throw new DOMException('Empty canvas','IndexSizeError');
+                this.#el.toBlob(blob => blob ? resolve(blob) : reject(new DOMException('Image encoding failed','EncodingError')),
+                    options.type ?? 'image/png',options.quality===undefined?undefined:Number(options.quality));
+            });
         }
     };
     globalThis.__decodeImageBlobSync = function(blob) {
@@ -14988,49 +15055,8 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
             return { width: blob._width, height: blob._height, pixels: new Uint8ClampedArray(blob._pixels) };
         }
         const bytes = blob._bytes || new Uint8Array(0);
-        if (bytes.length > 0 && globalThis.__blobPixelsByB64) {
-            try {
-                const b64 = globalThis.btoa(String.fromCharCode(...bytes));
-                if (globalThis.__blobPixelsByB64.has(b64)) {
-                    const cached = globalThis.__blobPixelsByB64.get(b64);
-                    return { width: cached.width, height: cached.height, pixels: new Uint8ClampedArray(cached.pixels) };
-                }
-            } catch (_) {}
-        }
-        if (bytes.length >= 4 && bytes[0] === 0xff && bytes[1] === 0xd8) {
-            let w = 0, h = 0;
-            let i = 2;
-            while (i + 8 < bytes.length) {
-                if (bytes[i] !== 0xff) { i++; continue; }
-                while (i < bytes.length && bytes[i] === 0xff) i++;
-                if (i >= bytes.length) break;
-                const marker = bytes[i++];
-                if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) continue;
-                if (i + 1 >= bytes.length) break;
-                const segLen = (bytes[i] << 8) | bytes[i + 1];
-                if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc && i + 6 < bytes.length) {
-                    h = (bytes[i + 3] << 8) | bytes[i + 4];
-                    w = (bytes[i + 5] << 8) | bytes[i + 6];
-                    break;
-                }
-                if (segLen < 2) break;
-                i += segLen;
-            }
-            if (w > 0 && h > 0 && w <= 16384 && h <= 16384) {
-                const pixels = new Uint8ClampedArray(w * h * 4);
-                new Uint32Array(pixels.buffer).fill(((255 << 24) | (170 << 16) | (90 << 8) | 20) >>> 0);
-                try {
-                    let bin = "";
-                    const chunk = 8192;
-                    for (let j = 0; j < bytes.length; j += chunk) {
-                        bin += String.fromCharCode.apply(null, bytes.subarray(j, j + chunk));
-                    }
-                    const parsed = host.decodeDataUrlPixels("data:image/jpeg;base64," + globalThis.btoa(bin));
-                    if (parsed && parsed.width===w && parsed.height===h) pixels.set(parsed.pixels);
-                } catch (_) {}
-                return { width: w, height: h, pixels };
-            }
-        }
+        if(bytes.length>=3 && bytes[0]===0xff && bytes[1]===0xd8 && bytes[2]===0xff)
+            return host.decodeJpegPixels(bytes);
         const hasEbml = bytes.length >= 16 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
         const vidOff = hasEbml ? 4 : 0;
         if (bytes.length >= vidOff + 12 && bytes[vidOff] === 0x56 && bytes[vidOff + 1] === 0x49 && bytes[vidOff + 2] === 0x44 && bytes[vidOff + 3] === 0x30) {

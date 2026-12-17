@@ -3453,13 +3453,12 @@ fn reddit_faceplate_login_hydration_submission_and_worker_isolation() {
 
 #[test]
 fn large_non_abr1_jpeg_images_do_not_exhaust_quickjs_heap() {
-    // Minimal valid JPEG with SOF0 dimensions 4000x3000 (12 MP, 48 MB raw RGBA if uncapped)
-    // FF D8 (SOI), FF C0 (SOF0) len=00 0B, precision=08, height=0B B8 (3000), width=0F A0 (4000), 1 component, FF D9 (EOI)
-    let jpeg_b64 = "/9j/wAALCAu4D6ABAREA/9k=";
+    // Real 12 MP grayscale JPEG: dimensions must not allocate 48 MiB of pixels.
+    let jpeg_url = include_str!("fixtures/large-solid.jpeg.data-url").trim();
     let mut img_tags = String::new();
     for i in 0..8 {
         img_tags.push_str(&format!(
-            r#"<img id="img-{i}" src="data:image/jpeg;base64,{jpeg_b64}">"#
+            r#"<img id="img-{i}" src="{jpeg_url}">"#
         ));
     }
     let html = format!("<!doctype html><html><body>{img_tags}</body></html>");
@@ -3476,7 +3475,7 @@ fn large_non_abr1_jpeg_images_do_not_exhaust_quickjs_heap() {
         .evaluate_to_string(
             r#"(() => {
                 const imgs = [...document.querySelectorAll("img")];
-                return imgs.map(img => `${img.naturalWidth}x${img.naturalHeight}:${!img._decodedPixels}`).join(",");
+                return imgs.map(img => `${img.naturalWidth}x${img.naturalHeight}:${!img._decodedImage?.pixels}`).join(",");
             })()"#,
             "check_jpeg_dims.js",
             Duration::from_secs(2),
