@@ -105,7 +105,13 @@ impl Framebuffer {
             for y in y0..y1 {
                 let start = (sy as usize + (y - y0) as usize) * width as usize + sx as usize;
                 let row = &pixels[start..start + (x1 - x0) as usize];
-                if row.iter().all(|pixel| pixel[3] == 255) {
+                let alpha = u32::from_ne_bytes([0, 0, 0, 255]);
+                if row
+                    .iter()
+                    .fold(u32::MAX, |a, &pixel| a & u32::from_ne_bytes(pixel))
+                    & alpha
+                    == alpha
+                {
                     let dest = y as usize * self.width as usize + x0 as usize;
                     self.pixels[dest..dest + row.len()].copy_from_slice(row);
                 } else {
@@ -292,6 +298,12 @@ impl Framebuffer {
             raw_scanlines.push(0); // filter type None
             let sy = ((y * src_h) / th).min(src_h - 1) as usize;
             let row_start = sy * (src_w as usize);
+            if tw == src_w
+                && let Some(row) = self.pixels.get(row_start..row_start + src_w as usize)
+            {
+                raw_scanlines.extend_from_slice(row.as_flattened());
+                continue;
+            }
             for x in 0..tw {
                 let sx = ((x * src_w) / tw).min(src_w - 1) as usize;
                 if let Some(px) = self.pixels.get(row_start + sx) {

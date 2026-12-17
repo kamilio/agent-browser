@@ -254,3 +254,29 @@ fn block_fallback_does_not_break_the_canvas_inline_line() {
     "#,
     );
 }
+
+#[test]
+fn full_image_draws_blend_partial_alpha_at_word_and_row_boundaries() {
+    let mut page = page();
+    evaluate(
+        &mut page,
+        r#"
+        for(const width of [1,3,4,7,8,15,16,17,63,64,65]) {
+            const source=new OffscreenCanvas(width,2),sx=source.getContext('2d');
+            const dest=new OffscreenCanvas(width,2),dx=dest.getContext('2d');
+            for(const index of [0,width-1,width,2*width-1]) for(const alpha of [0,1,127,128,254,255]) {
+                const image=new ImageData(width,2);
+                for(let i=0;i<image.data.length;i+=4){image.data[i]=255;image.data[i+3]=255}
+                image.data[index*4+3]=alpha;sx.putImageData(image,0,0);
+                dx.fillStyle='blue';dx.fillRect(0,0,width,2);dx.drawImage(source,0,0);
+                const actual=dx.getImageData(0,0,width,2).data;
+                for(let i=0;i<actual.length;i+=4) {
+                    const a=i/4===index?alpha:255;
+                    if(actual[i]!==a || actual[i+1]!==0 || actual[i+2]!==255-a || actual[i+3]!==255)
+                        throw Error(`alpha mismatch width=${width} index=${index} alpha=${alpha} pixel=${i/4}`);
+                }
+            }
+        }
+    "#,
+    );
+}

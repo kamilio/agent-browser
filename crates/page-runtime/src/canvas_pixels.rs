@@ -289,8 +289,18 @@ pub(crate) fn draw(
         && w == cw
         && h == ch
     {
-        // The AND reduction vectorizes. Common opaque draws remain a bulk copy.
-        if opacity == 1. && src.chunks_exact(4).fold(255, |a, p| a & p[3]) == 255 {
+        // Reduce whole pixels so the compiler can scan contiguous words. Mask
+        // only the alpha byte; RGB values never decide whether a draw is opaque.
+        let alpha = u32::from_ne_bytes([0, 0, 0, 255]);
+        if opacity == 1.
+            && src
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .fold(u32::MAX, |a, &p| a & u32::from_ne_bytes(p))
+                & alpha
+                == alpha
+        {
             dst.copy_from_slice(src);
             return true;
         }

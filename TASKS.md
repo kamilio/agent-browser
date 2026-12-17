@@ -78,13 +78,6 @@ prototype results do not establish support in the deployed browser.
 
 ## Performance and prototype promotion
 
-- [ ] Remove the remaining ordinary canvas publication and paint overhead.
-  Against `ccce685a`, nine paired release runs measured 100 `drawImage()` calls
-  at 640×360 at 7.59 → 7.69 ms (median paired +0.19 ms), and a 640×360 canvas
-  PNG screenshot at 2.49 → 2.58 ms (+0.09 ms paired). Preserve actual pixel
-  publication, transparent compositing, clipped row copying, immediate HTML
-  resizing and transferred offscreen timing. Recheck drawing, readback,
-  screenshots, text measurement and ordinary layout together.
 - [ ] Resolve the shallow scoped-clone slowdown on `wpt/deferred-frame-realms`.
   Check the column-reverse lanes reference mismatch against the final candidate.
 - [ ] Remove the remaining private frame-state creation overhead before
