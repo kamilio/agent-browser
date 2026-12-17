@@ -917,12 +917,19 @@
         const childId = child[ID], refId = ref == null ? 0 : ref[ID];
         if (nodeCache.get(childId) !== child || (ref != null && ref !== child && nodeCache.get(refId) !== ref))
             throw new TypeError('Expected a DOM Node');
-        let added, position;
+        let added, position, moved, root, backing=parent;
+        if(shadowHosts) {
+            backing=shadowHosts.get(parent)??parent;
+            root=backing!==parent?parent:parent._shadowRootOwner;
+            if(root || child._shadowRootOwner)
+                moved=child instanceof DocumentFragment?host.navList(childId,'childNodes').map(wrapNode):[child];
+        }
         if (host.childListObservers) {
             added = child instanceof DocumentFragment ? host.navList(childId, 'childNodes').map(wrapNode) : [child];
-            position = host.mutationPosition(parent[ID], childId, refId, op === host.replaceChild);
+            position = host.mutationPosition(backing[ID], childId, refId, op === host.replaceChild);
         }
-        const inserted = op(parent[ID], childId, refId);
+        const inserted = op(backing[ID], childId, refId);
+        if(moved) for(const node of moved) setShadowOwner(node,root??null);
         if (added) {
             const source = child instanceof DocumentFragment && added.length ? child : mutationNode(position?.[0]);
             if (source) globalThis.__notifyMutation('childList', source, {
@@ -980,6 +987,7 @@
             return cur;
         }
         get textContent() {
+            if(shadowHosts?.has(this)) return this.childNodes.filter(n=>n instanceof Element || n instanceof Text).map(n=>n.textContent).join('');
             const nt = this.nodeType;
             if (nt === 9 || nt === 10) return null;
             if (nt === 3 || nt === 4 || nt === 7 || nt === 8) return host.getData(this[ID]);
@@ -987,6 +995,10 @@
         }
         set textContent(val) {
             const text = typeof val === 'string' ? val : val == null ? '' : `${val}`;
+            if(shadowHosts?.has(this)) {
+                if(text) replaceChildren.call(this,text);else replaceChildren.call(this);
+                return;
+            }
             const nt = this.nodeType;
             if (nt === 9 || nt === 10) return;
             if (nt === 3 || nt === 4 || nt === 7 || nt === 8) {
@@ -1781,10 +1793,8 @@
     const offscreenHosts = new WeakMap(), canvasPlaceholders = new WeakMap();
     host.canvasImageSize = canvas => canvasPlaceholders.get(canvas);
     host.offscreenHost = (width, height, info) => {
-        const id=host.createElement('canvas');
         // This new backing canvas has no context, pixels or observers to reset.
-        host.setAttr(id,'width',String(width>>>0));
-        host.setAttr(id,'height',String(height>>>0));
+        const id=host.createCanvas(width>>>0,height>>>0);
         const canvas=wrapNode(id,'canvas');
         offscreenHosts.set(canvas,info);
         return canvas;
@@ -2175,8 +2185,13 @@
         set id(v) { this.setAttribute('id', String(v)); }
         get className() { return this.getAttribute('class') ?? ''; }
         set className(v) { this.setAttribute('class', String(v)); }
-        get dir() { return this.getAttribute('dir') ?? ''; }
-        set dir(v) { this.setAttribute('dir', String(v ?? '')); }
+        get dir() {
+            const dir=(this.getAttribute('dir')??'').toLowerCase();
+            return dir==='ltr' || dir==='rtl' || dir==='auto' ? dir : '';
+        }
+        set dir(v) { this.setAttribute('dir', v); }
+        get slot() { return this.getAttribute('slot')??''; }
+        set slot(v) { this.setAttribute('slot',v); }
         get lang() { return this.getAttribute('lang') ?? ''; }
         set lang(v) { this.setAttribute('lang', String(v ?? '')); }
         get classList() {
@@ -2189,6 +2204,8 @@
             if (!init || (init.mode !== 'open' && init.mode !== 'closed')) {
                 throw new TypeError("Failed to execute 'attachShadow': mode must be 'open' or 'closed'");
             }
+            const slotAssignment=String(init.slotAssignment??'named');
+            if(slotAssignment!=='named' && slotAssignment!=='manual') throw new TypeError('Invalid slot assignment');
             if (this._attachedShadow) {
                 if (this.hasAttribute('data-shadowrootmode')) {
                     this.removeAttribute('data-shadowrootmode');
@@ -2204,45 +2221,26 @@
             frag.host = hostEl;
             frag.mode = init.mode;
             frag.delegatesFocus = Boolean(init.delegatesFocus);
+            Object.defineProperty(frag,'slotAssignment',{value:slotAssignment,enumerable:true});
+            if(slotAssignment==='manual') host.setManualSlotAssignment(hostEl[ID]);
             const markShadowOwner = node => setShadowOwner(node, frag);
             if (this.hasAttribute('data-shadowrootmode')) {
-                for (const existing of Array.from(hostEl.childNodes)) {
-                    markShadowOwner(existing);
+                for (const id of host.shadowChildren(hostEl[ID])) {
+                    markShadowOwner(wrapNode(id));
                 }
             }
-            frag.appendChild = function(child) {
-                markShadowOwner(child);
-                return hostEl.appendChild(child);
-            };
-            // Convert strings to Text before recording shadow ownership.
-            frag.append = DocumentFragment.prototype.append;
-            frag.prepend = function(...nodes) {
-                const children = nodes.map(node => {
-                    const child = typeof node === 'object' && node !== null && ID in node ? node : new Text(String(node));
-                    markShadowOwner(child);
-                    return child;
-                });
-                hostEl.prepend(...children);
-            };
-            frag.insertBefore = function(newNode, refNode) {
-                markShadowOwner(newNode);
-                return hostEl.insertBefore(newNode, refNode);
-            };
+            frag.prepend = Element.prototype.prepend;
             frag.removeChild = function(child) {
                 return hostEl.removeChild(child);
             };
-            frag.replaceChild = function(newChild, oldChild) {
-                markShadowOwner(newChild);
-                return hostEl.replaceChild(newChild, oldChild);
-            };
             Object.defineProperties(frag, {
-                childNodes: { get() { return hostEl.childNodes; }, configurable: true },
-                children: { get() { return hostEl.children; }, configurable: true },
-                firstChild: { get() { return hostEl.firstChild; }, configurable: true },
-                lastChild: { get() { return hostEl.lastChild; }, configurable: true },
-                firstElementChild: { get() { return hostEl.firstElementChild; }, configurable: true },
-                lastElementChild: { get() { return hostEl.lastElementChild; }, configurable: true },
-                childElementCount: { get() { return hostEl.childElementCount; }, configurable: true },
+                childNodes: { get() { return host.shadowChildren(hostEl[ID]).map(wrapNode); }, configurable: true },
+                children: { get() { return this.childNodes.filter(n=>n instanceof Element); }, configurable: true },
+                firstChild: { get() { return this.childNodes[0]??null; }, configurable: true },
+                lastChild: { get() { return this.childNodes.at(-1)??null; }, configurable: true },
+                firstElementChild: { get() { return this.children[0]??null; }, configurable: true },
+                lastElementChild: { get() { return this.children.at(-1)??null; }, configurable: true },
+                childElementCount: { get() { return this.children.length; }, configurable: true },
             });
             frag.querySelector = (s) => hostEl.querySelector(s);
             frag.querySelectorAll = (s) => hostEl.querySelectorAll(s);
@@ -2278,14 +2276,12 @@
                     const head = wrapped.querySelector('head');
                     if (head) {
                         for (const child of Array.from(head.childNodes)) {
-                            markShadowOwner(child);
-                            hostEl.appendChild(child);
+                            frag.appendChild(child);
                         }
                     }
                     const body = wrapped.querySelector('body') || wrapped;
                     for (const child of Array.from(body.childNodes)) {
-                        markShadowOwner(child);
-                        hostEl.appendChild(child);
+                        frag.appendChild(child);
                     }
                 },
                 configurable: true,
@@ -2315,21 +2311,7 @@
         }
         assignedNodes() {
             if (this.localName !== 'slot') return [];
-            let sr = this._shadowRootOwner;
-            let cur = this;
-            while (!sr && cur) {
-                if (cur._shadowRootOwner) { sr = cur._shadowRootOwner; break; }
-                if (cur.host) { sr = cur; break; }
-                cur = cur.parentNode;
-            }
-            const hostEl = (sr && sr.host) || (this.getRootNode() && this.getRootNode().host);
-            if (!hostEl) return [];
-            const slotName = this.getAttribute('name') || '';
-            return Array.from(hostEl.childNodes).filter(n => {
-                if (n && n._shadowRootOwner) return false;
-                const attr = (n && typeof n.getAttribute === 'function') ? (n.getAttribute('slot') || '') : '';
-                return attr === slotName;
-            });
+            return host.assignedNodes(this[ID]).map(wrapNode);
         }
         assignedElements() {
             return this.assignedNodes().filter(n => n && n.nodeType === 1);
@@ -2382,6 +2364,7 @@
         }
         insertAdjacentHTML(pos, html) {
             host.setContent(this[ID], 'insertAdjacentHTML', String(pos), String(html ?? ''));
+            globalThis.__syncNamedWindowIds?.();
             if (typeof globalThis.__notifyMutation === 'function') {
                 globalThis.__notifyMutation('childList', this, { addedNodes: this.childNodes });
             }
@@ -4678,12 +4661,12 @@
             }
         }
         get dir() {
-            return (this.documentElement && this.documentElement.getAttribute('dir')) || '';
+            const root=this.documentElement;
+            return root instanceof HTMLHtmlElement ? root.dir : '';
         }
         set dir(v) {
-            if (this.documentElement) {
-                this.documentElement.setAttribute('dir', String(v ?? ''));
-            }
+            const root=this.documentElement;
+            if (root instanceof HTMLHtmlElement) root.dir=v;
         }
         get rootElement() {
             const root = this.documentElement;
@@ -4879,8 +4862,16 @@
         set version(value) { this.setAttribute('version', value); }
     }
     class HTMLLinkElement extends HTMLElement {}
+    class HTMLSlotElement extends HTMLElement {
+        assign(...nodes) {
+            for(const node of nodes) if(!(node instanceof Element || node instanceof Text))
+                throw new TypeError('Expected an Element or Text');
+            host.assignSlot(this[ID],nodes.map(requireNodeId));
+        }
+    }
     function setShadowOwner(node, root) {
         if (!node || typeof node !== 'object') return;
+        host.setShadowParent(node[ID],root?.host?.[ID]??0);
         node._shadowRootOwner = root;
         if (typeof node.querySelectorAll === 'function')
             for (const desc of node.querySelectorAll('*')) desc._shadowRootOwner = root;
@@ -5661,6 +5652,7 @@
                 case 'form': proto = HTMLFormElement.prototype; break;
                 case 'iframe': proto = HTMLIFrameElement.prototype; break;
                 case 'canvas': proto = typeof HTMLCanvasElement === 'function' ? HTMLCanvasElement.prototype : HTMLElement.prototype; break;
+                case 'slot': proto = HTMLSlotElement.prototype; break;
                 default: proto = /[A-Z]/.test(local) ? HTMLUnknownElement.prototype : HTMLElement.prototype;
                 }
             }
@@ -5807,6 +5799,7 @@
     globalThis.HTMLSelectElement = HTMLSelectElement;
     globalThis.HTMLFormElement = HTMLFormElement;
     globalThis.HTMLCanvasElement = HTMLCanvasElement;
+    globalThis.HTMLSlotElement = HTMLSlotElement;
     globalThis.HTMLIFrameElement = HTMLIFrameElement;
     globalThis.SVGElement = SVGElement;
     globalThis.SVGScriptElement = SVGScriptElement;

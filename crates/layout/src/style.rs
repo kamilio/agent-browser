@@ -522,7 +522,8 @@ pub fn compute_style_for_node_with_viewport(
     let mut cur = Some(node_id);
     while let Some(id) = cur {
         chain.push(id);
-        cur = tree.get(id).ok().and_then(|n| n.parent);
+        let node = tree.get(id).ok()?;
+        cur = tree.assigned_slot(node).or(node.parent);
     }
     if chain.last().copied() != Some(tree.root()) {
         return None;
@@ -533,6 +534,14 @@ pub fn compute_style_for_node_with_viewport(
     for (idx, &id) in chain.iter().enumerate() {
         let node = tree.get(id).ok()?;
         let is_target = idx + 1 == chain.len();
+        if !is_target
+            && node.tag_name == "slot"
+            && node.is_html_element()
+            && tree.get(chain[idx + 1]).ok()?.parent == Some(id)
+            && !tree.assigned_nodes(id).is_empty()
+        {
+            return None;
+        }
         if node.kind == NodeKind::Element {
             let (style, skip_children) = compute_single_element_style(
                 tree,
@@ -1036,11 +1045,8 @@ fn compute_single_element_style(
         }
 
         let mut style = default_style_for_tag(&tag, parent_style);
-        if let Some(dir) = node.get_attribute("dir") {
-            let dir = dir.to_ascii_lowercase();
-            if matches!(dir.as_str(), "ltr" | "rtl") {
-                style.properties.insert("direction".to_owned(), dir);
-            }
+        if let Some(dir) = tree.html_direction(node, false) {
+            style.properties.insert("direction".to_owned(), dir.to_owned());
         }
 
         let is_hidden_wiki_menu = node.get_attribute("id").is_some_and(|id| {
@@ -1463,6 +1469,10 @@ fn compute_node_style_recursive(
     let Ok(node) = tree.get(node_id) else {
         return;
     };
+    let slotted_parent = tree
+        .assigned_slot(node)
+        .and_then(|slot| compute_style_for_node_with_viewport(tree, slot, viewport_w, viewport_h));
+    let parent_style = slotted_parent.as_ref().or(parent_style);
 
     if node.kind == NodeKind::Element {
         let (style, skip_children) = compute_single_element_style(
@@ -1474,7 +1484,11 @@ fn compute_node_style_recursive(
             viewport_w,
             viewport_h,
         );
-        if skip_children {
+        if skip_children
+            || (node.tag_name == "slot"
+                && node.is_html_element()
+                && !tree.assigned_nodes(node_id).is_empty())
+        {
             out.insert(node_id, style);
             return;
         }

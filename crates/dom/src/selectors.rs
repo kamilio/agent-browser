@@ -106,6 +106,7 @@ pub enum SimpleSelector {
         case_insensitive: Option<bool>,
     },
     Pseudo(String),
+    Dir(Option<bool>),
     Lang(Vec<String>),
     Nth {
         step: i32,
@@ -162,6 +163,7 @@ impl CompoundSelector {
                 SimpleSelector::Class(_)
                 | SimpleSelector::Attribute { .. }
                 | SimpleSelector::Pseudo(_)
+                | SimpleSelector::Dir(_)
                 | SimpleSelector::Lang(_) => [0, 1, 0],
                 SimpleSelector::Nth { of_selectors, .. } => {
                     let mut base: Specificity = [0, 1, 0];
@@ -629,6 +631,43 @@ impl<'a> SelectorParser<'a> {
                 let list = sub.parse_relative_list()?;
                 self.components = sub.components;
                 Ok(SimpleSelector::Has(list))
+            }
+            "dir" => {
+                let mut args = SelectorParser::new(&inner_raw, self.nesting + 1);
+                args.skip_whitespace();
+                let mut start = args.input[args.pos..].chars();
+                let first = start.next();
+                let leading = if first == Some('-') {
+                    start.next()
+                } else {
+                    first
+                };
+                if !leading.is_some_and(|c| {
+                    c.is_ascii_alphabetic()
+                        || c == '_'
+                        || c == '\\'
+                        || !c.is_ascii()
+                        || (first == Some('-') && c == '-')
+                }) {
+                    return Err(DomError::SyntaxError(
+                        ":dir() requires one identifier".to_owned(),
+                    ));
+                }
+                let value = args.parse_identifier()?;
+                args.skip_whitespace();
+                if !args.is_eof() {
+                    return Err(DomError::SyntaxError(
+                        ":dir() requires one identifier".to_owned(),
+                    ));
+                }
+                let rtl = if value.eq_ignore_ascii_case("rtl") {
+                    Some(true)
+                } else if value.eq_ignore_ascii_case("ltr") {
+                    Some(false)
+                } else {
+                    None
+                };
+                Ok(SimpleSelector::Dir(rtl))
             }
             "lang" => {
                 let langs: Vec<String> = inner_raw
@@ -1285,6 +1324,11 @@ fn matches_simple(
             }
             _ => false,
         },
+        SimpleSelector::Dir(rtl) => rtl.is_some_and(|rtl| {
+            tree.get(element).is_ok_and(|node| {
+                tree.html_direction(node, true) == Some(if rtl { "rtl" } else { "ltr" })
+            })
+        }),
         SimpleSelector::Lang(ranges) => {
             let Some(lang) = inherited_lang(tree, element) else {
                 return false;

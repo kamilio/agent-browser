@@ -32,10 +32,9 @@ prototype results do not establish support in the deployed browser.
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
-  loading, canvas font units and validation, automatic HTML directionality,
-  script segmentation, fallback coverage and font-provided baseline tables.
-  Reconcile inherited canvas
-  direction with HTML directionality, including `dir=auto`; the current inherited
+  loading, canvas font units and validation, script segmentation, fallback
+  coverage and font-provided baseline tables. Reconcile inherited canvas
+  direction with HTML directionality when CSS overrides it; the current inherited
   direction follows computed CSS, matching Chromium's rendering behavior.
   Verify dynamic font/style changes in both document and worker contexts, and
   compare shaped text metrics and rendered pixels with upstream references.
@@ -61,10 +60,17 @@ prototype results do not establish support in the deployed browser.
   borders, offset parents, absolute flex children and CSS zoom. Include hit
   testing and reference images, not only computed values. Vertical-grid overflow
   references still differ in block sizes and outline thickness.
+  Verify shadow-slot geometry and paint with upstream reference images;
+  direction-value comparisons alone do not establish pixel parity.
 - [ ] Close remaining canvas transforms, line styles and compositing state,
   advanced text options, shadows, filters, smoothing, float/wide-gamut storage,
   dashed-stroke hit testing and SVG-path parsing gaps. Run worker and
   reference-image coverage as well as Window assertions.
+- [ ] Publish ordinary HTML canvas pixels to the native page renderer and hide
+  canvas fallback children. `fillText()` currently appears in pixel exports but
+  is missing from ordinary canvas page screenshots, which paint recorded
+  rectangle operations. Compare native screenshots with Chromium and preserve
+  transferred offscreen canvas publication.
 - [ ] Finish Web Audio automation-rate selection, graph/parameter changes during
   offline suspension, feedback cycles and decoding beyond PCM16 WAV. Verify
   output samples and preserve Zoom PCM continuity.

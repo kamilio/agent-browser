@@ -49,6 +49,7 @@ dependencies = [
  "color",
  "encoding_rs",
  "memchr",
+ "unicode-bidi",
  "web_atoms",
  "xml",
 ]

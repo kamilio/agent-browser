@@ -8,6 +8,7 @@ publish = false
 [dependencies]
 encoding_rs = "0.8"
 memchr = "2"
+unicode-bidi = "=0.3.18"
 color = "0.3.3"
 web_atoms = "0.3.0"
 xml = "1.4.0"

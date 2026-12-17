@@ -150,6 +150,9 @@ Separate cross-origin child execution remains incomplete. Canvas text uses
 poe-code's bundled fonts, Rustybuzz shaping, and native antialiased glyph painting.
 Canvas text supports left-to-right and right-to-left base directions, start/end
 alignment, and saved direction state in pages and workers.
+HTML `dir="auto"` resolves Unicode text direction and follows changes to text,
+form values, and slot assignments. `:dir()` follows HTML directionality; computed CSS
+and inherited canvas direction also account for CSS overrides and slot inheritance.
 Transferred offscreen canvases retain their captured direction across worker
 handoffs and publish bitmap updates to the native page renderer.
 Canvas exports produce standard PNG/JPEG files with asynchronous blob snapshots.

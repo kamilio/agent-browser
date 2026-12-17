@@ -1694,6 +1694,7 @@ fn build_tree(
                                     .unwrap_or_default();
                                 for child_id in children {
                                     let _ = tree.append(host_id, child_id);
+                                    let _ = tree.set_shadow_parent(child_id, Some(host_id));
                                 }
                                 let _ = tree.remove(popped_id);
                             }

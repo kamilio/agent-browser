@@ -1298,6 +1298,7 @@ fn throw_dom_err(ctx: &Ctx<'_>, err: DomError) -> JsError {
         DomError::Namespace(msg) => Exception::throw_dom(ctx, "NamespaceError", &msg),
         DomError::HierarchyRequest(msg) => Exception::throw_dom(ctx, "HierarchyRequestError", &msg),
         DomError::NotFound(msg) => Exception::throw_dom(ctx, "NotFoundError", &msg),
+        DomError::SyntaxError(msg) => Exception::throw_dom(ctx, "SyntaxError", &msg),
         other => Exception::throw_message(ctx, &other.to_string()),
     }
 }
@@ -3039,6 +3040,26 @@ pub fn install_dom_bindings<'js>(
     {
         let st = state.clone();
         host.set(
+            "createCanvas",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, width: u32, height: u32| {
+                let mut dom = st.borrow_mut();
+                let id = dom
+                    .tree
+                    .create_element("canvas")
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                dom.tree
+                    .set_attribute(id, "width", &width.to_string())
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                dom.tree
+                    .set_attribute(id, "height", &height.to_string())
+                    .map_err(|e| throw_dom_err(&ctx, e))?;
+                Ok::<_, JsError>(id.0)
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
             "canvasSize",
             Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: i64| {
                 let dom = st.borrow();
@@ -3056,6 +3077,68 @@ pub fn install_dom_bindings<'js>(
                         dimension("height"),
                     ),
                 ))
+            })?,
+        )?;
+    }
+
+    {
+        let st = state.clone();
+        host.set(
+            "setShadowParent",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64, parent: u64| {
+                st.borrow_mut()
+                    .tree
+                    .set_shadow_parent(NodeId(id), (parent != 0).then_some(NodeId(parent)))
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+    }
+    {
+        let st = state.clone();
+        host.set(
+            "setManualSlotAssignment",
+            Function::new(ctx.clone(), move |ctx: Ctx<'_>, id: u64| {
+                st.borrow_mut()
+                    .tree
+                    .set_manual_slot_assignment(NodeId(id))
+                    .map_err(|e| throw_dom_err(&ctx, e))
+            })?,
+        )?;
+        let st = state.clone();
+        host.set(
+            "assignSlot",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, id: u64, nodes: Vec<u64>| {
+                    st.borrow_mut()
+                        .tree
+                        .assign_slot(NodeId(id), nodes.into_iter().map(NodeId).collect())
+                        .map_err(|e| throw_dom_err(&ctx, e))
+                },
+            )?,
+        )?;
+        let st = state.clone();
+        host.set(
+            "assignedNodes",
+            Function::new(ctx.clone(), move |id: u64| {
+                st.borrow()
+                    .tree
+                    .assigned_nodes(NodeId(id))
+                    .into_iter()
+                    .map(|id| id.0)
+                    .collect::<Vec<_>>()
+            })?,
+        )?;
+        let st = state.clone();
+        host.set(
+            "shadowChildren",
+            Function::new(ctx.clone(), move |id: u64| {
+                st.borrow()
+                    .tree
+                    .shadow_children(NodeId(id))
+                    .into_iter()
+                    .map(|id| id.0)
+                    .collect::<Vec<_>>()
             })?,
         )?;
     }

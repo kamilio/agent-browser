@@ -3543,7 +3543,8 @@ fn forbes_swiper_dir_reflection_noop_attributes_and_single_node_computed_styles(
                 const initialRtl = el.dir.toLowerCase() === 'rtl';
                 const docInitialDir = document.dir;
                 document.dir = 'RTL';
-                const docUpdatedRtl = document.dir.toLowerCase() === 'rtl' && document.documentElement.dir === 'RTL';
+                const docUpdatedRtl = document.dir === 'rtl' && document.documentElement.dir === 'rtl'
+                    && document.documentElement.getAttribute('dir') === 'RTL';
                 el.dir = 'ltr';
                 const slides = [...el.querySelectorAll('.swiper-slide')];
                 const visibleWidths = [];

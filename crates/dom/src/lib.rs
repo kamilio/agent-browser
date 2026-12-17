@@ -1,6 +1,7 @@
 //! Rust-owned DOM tree, HTML parser, CSS selector queries, and DOM Event model.
 
 mod doctype;
+mod direction;
 pub use doctype::{HtmlDoctypeToken, read_html_doctype, resolve_doctype_mode};
 mod encoding;
 pub mod entities;

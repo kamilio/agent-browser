@@ -2,7 +2,7 @@
 
 use std::{
     cell::Cell,
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fmt,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -425,6 +425,11 @@ pub struct DocumentTree {
     nodes: BTreeMap<NodeId, DocumentNode>,
     linked_stylesheets: BTreeMap<NodeId, (String, String)>,
     canvas_placeholders: BTreeMap<NodeId, CanvasBitmap>,
+    // The runtime currently stores shadow children beside light children.
+    pub(crate) shadow_children: BTreeMap<NodeId, NodeId>,
+    pub(crate) shadow_hosts: BTreeSet<NodeId>,
+    pub(crate) manual_shadow_hosts: BTreeSet<NodeId>,
+    pub(crate) manual_slot_nodes: BTreeMap<NodeId, Vec<NodeId>>,
     // Native rendering uses scalar text; the DOM also preserves unpaired UTF-16 units.
     unpaired_data: BTreeMap<NodeId, Vec<u16>>,
     // Retain original DOMStrings only where the scalar attribute value lost a surrogate.
@@ -521,6 +526,10 @@ impl DocumentTree {
             nodes,
             linked_stylesheets: BTreeMap::new(),
             canvas_placeholders: BTreeMap::new(),
+            shadow_children: BTreeMap::new(),
+            shadow_hosts: BTreeSet::new(),
+            manual_shadow_hosts: BTreeSet::new(),
+            manual_slot_nodes: BTreeMap::new(),
             unpaired_data: BTreeMap::new(),
             unpaired_attributes: BTreeMap::new(),
             iterators: Vec::new(),
@@ -670,6 +679,51 @@ impl DocumentTree {
         self.mode = mode;
     }
 
+    pub fn set_shadow_parent(&mut self, id: NodeId, host: Option<NodeId>) -> Result<(), DomError> {
+        self.get(id)?;
+        if let Some(host) = host {
+            self.get(host)?;
+            self.shadow_children.insert(id, host);
+            self.shadow_hosts.insert(host);
+        } else {
+            self.shadow_children.remove(&id);
+        }
+        // Invalidate computed style even when marking follows native insertion.
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn set_manual_slot_assignment(&mut self, host: NodeId) -> Result<(), DomError> {
+        self.get(host)?;
+        self.manual_shadow_hosts.insert(host);
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn assign_slot(&mut self, slot: NodeId, nodes: Vec<NodeId>) -> Result<(), DomError> {
+        self.get(slot)?;
+        for id in &nodes {
+            let node = self.get(*id)?;
+            if node.kind != NodeKind::Element && !node.kind.is_text() {
+                return Err(DomError::InvalidInput(
+                    "Expected an Element or Text".to_owned(),
+                ));
+            }
+        }
+        let mut assigned = Vec::new();
+        for id in nodes {
+            if !assigned.contains(&id) {
+                assigned.push(id);
+            }
+        }
+        for prior in self.manual_slot_nodes.values_mut() {
+            prior.retain(|id| !assigned.contains(id));
+        }
+        self.manual_slot_nodes.insert(slot, assigned);
+        self.revision += 1;
+        Ok(())
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -702,6 +756,10 @@ impl DocumentTree {
         self.nodes.clear();
         self.linked_stylesheets.clear();
         self.canvas_placeholders.clear();
+        self.shadow_children.clear();
+        self.shadow_hosts.clear();
+        self.manual_shadow_hosts.clear();
+        self.manual_slot_nodes.clear();
         *self.order.get_mut() = Default::default();
         self.unpaired_data.clear();
         self.unpaired_attributes.clear();
