@@ -32,11 +32,15 @@ prototype results do not establish support in the deployed browser.
   color-function and container-query failures. Verify parsing, computed values,
   layout and paint independently.
 - [ ] Replace document bitmap text with font shaping and painting. Finish webfont
-  loading, canvas font units/state, script segmentation and fallback coverage.
+  loading, canvas font units, validation and resize reset, text direction, script
+  segmentation and fallback coverage.
   Verify dynamic font/style changes in both document and worker contexts, and
   compare shaped text metrics and rendered pixels with upstream references.
-  Reduce the remaining canvas measurement overhead before expanding
+  Reduce the remaining canvas measurement and state overhead before expanding
   font rendering to documents; check repeated and changing text separately.
+  Nine paired release runs measured 1,000 save/change/restore cycles at
+  0.62 → 0.85 ms and 100 context creations at 1.62 → 1.76 ms with text-state
+  restoration and enum validation; retain that behavior while reducing the cost.
 - [ ] Resolve layout gaps in grid/subgrid baselines and intrinsic tracks,
   orthogonal sizing, percentage spacing, margin trimming, collapsed table
   borders, offset parents, absolute flex children and CSS zoom. Include hit

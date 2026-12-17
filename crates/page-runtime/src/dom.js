@@ -3616,6 +3616,7 @@
             canvas._pixelColorSpace = space;
             const black = ['#000000',0xff000000,0xff000000];
             let fill = black, stroke = black, alpha = 1;
+            let textAlign = 'start', textBaseline = 'alphabetic';
             const parseStyle = (value, previous) => {
                 if (canvasPaints.has(value)) return [value,black[1],black[2]];
                 if (typeof value === 'object' && value !== null && 'r' in value && 'g' in value && 'b' in value)
@@ -3686,12 +3687,12 @@
                     const run=textRun(text,String(this.font),true);
                     const scale=maxWidth===undefined || run.width===0 ? 1 : Math.min(1,Number(maxWidth)/run.width);
                     const width=run.width*scale;
-                    if(this.textAlign==='center') x-=width/2;
-                    else if(this.textAlign==='right' || this.textAlign==='end') x-=width;
-                    if(this.textBaseline==='top') y+=run.ascent;
-                    else if(this.textBaseline==='hanging') y+=run.ascent*0.8;
-                    else if(this.textBaseline==='middle') y+=(run.ascent-run.descent)/2;
-                    else if(this.textBaseline==='bottom' || this.textBaseline==='ideographic') y-=run.descent;
+                    if(textAlign==='center') x-=width/2;
+                    else if(textAlign==='right' || textAlign==='end') x-=width;
+                    if(textBaseline==='top') y+=run.ascent;
+                    else if(textBaseline==='hanging') y+=run.ascent*0.8;
+                    else if(textBaseline==='middle') y+=(run.ascent-run.descent)/2;
+                    else if(textBaseline==='bottom' || textBaseline==='ideographic') y-=run.descent;
                     const buf=ensurePixels(),bytes=new Uint8Array(buf.buffer),cw=canvas.width,ch=canvas.height;
                     const color=fill[1],opacity=(color>>>24)*alpha/255;
                     for(const [advance,offsetY,glyph] of run.glyphs) {
@@ -3702,10 +3703,10 @@
                 strokeText() {},
                 measureText(text) {
                     const run=textRun(String(text),String(this.font),false);
-                    const x=this.textAlign==='center' ? run.width/2 : this.textAlign==='right' || this.textAlign==='end' ? run.width : 0;
-                    const y=this.textBaseline==='top' ? run.ascent : this.textBaseline==='hanging' ? run.ascent*0.8 :
-                        this.textBaseline==='middle' ? (run.ascent-run.descent)/2 :
-                        this.textBaseline==='bottom' || this.textBaseline==='ideographic' ? -run.descent : 0;
+                    const x=textAlign==='center' ? run.width/2 : textAlign==='right' || textAlign==='end' ? run.width : 0;
+                    const y=textBaseline==='top' ? run.ascent : textBaseline==='hanging' ? run.ascent*0.8 :
+                        textBaseline==='middle' ? (run.ascent-run.descent)/2 :
+                        textBaseline==='bottom' || textBaseline==='ideographic' ? -run.descent : 0;
                     return {
                         width: run.width,
                         actualBoundingBoxLeft: x-run.left,
@@ -3754,8 +3755,13 @@
                     }
                 },
                 clip() {},
-                save() { states.push([fill,stroke,alpha]); },
-                restore() { if (states.length) [fill,stroke,alpha]=states.pop(); },
+                save() { states.push([fill,stroke,alpha,this.font,textAlign,textBaseline]); },
+                restore() {
+                    const saved=states.pop();
+                    if (!saved) return;
+                    fill=saved[0];stroke=saved[1];alpha=saved[2];
+                    this.font=saved[3];textAlign=saved[4];textBaseline=saved[5];
+                },
                 scale() {},
                 rotate() {},
                 translate() {},
@@ -3892,6 +3898,8 @@
                 fillStyle: {get:()=>fill[0],set:v=>{fill=parseStyle(v,fill);}},
                 strokeStyle: {get:()=>stroke[0],set:v=>{stroke=parseStyle(v,stroke);}},
                 globalAlpha: {get:()=>alpha,set:v=>{v=Number(v); if (v>=0 && v<=1) alpha=v;}},
+                textAlign: {get:()=>textAlign,set:v=>{v=`${v}`; if (v==='start' || v==='end' || v==='left' || v==='right' || v==='center') textAlign=v;}},
+                textBaseline: {get:()=>textBaseline,set:v=>{v=`${v}`; if (v==='top' || v==='hanging' || v==='middle' || v==='alphabetic' || v==='ideographic' || v==='bottom') textBaseline=v;}},
             });
             return this._ctx2d;
         }

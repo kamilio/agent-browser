@@ -130,6 +130,41 @@ fn canvas_glyph_coverage_composites_over_existing_pixels() {
 }
 
 #[test]
+fn canvas_text_defaults_and_nested_state_restore_metrics_and_pixels() {
+    check(
+        r#"
+        for(const offscreen of [false,true]) {
+            const c=offscreen?new OffscreenCanvas(120,60):document.createElement('canvas');
+            c.width=120;c.height=60;const x=c.getContext('2d');
+            check(x.font==='10px sans-serif' && x.textAlign==='start' && x.textBaseline==='alphabetic','text defaults');
+            x.font='20px Arial';x.textAlign='center';x.textBaseline='middle';x.fillStyle='red';x.globalAlpha=0.5;
+            const metrics=JSON.stringify(x.measureText('Hello'));x.fillText('Hello',60,30);
+            const pixels=Array.from(x.getImageData(0,0,120,60).data);
+            x.save();x.font='bold 32px serif';x.textAlign='right';x.textBaseline='bottom';
+            x.fillStyle='blue';x.globalAlpha=0.25;
+            x.save();x.font='12px monospace';x.textAlign='left';x.textBaseline='top';
+            x.restore();
+            check(x.font==='bold 32px serif' && x.textAlign==='right' && x.textBaseline==='bottom','inner text state');
+            check(x.fillStyle==='#0000ff' && x.globalAlpha===0.25,'inner paint state');
+            x.restore();x.restore();
+            check(x.font==='20px Arial' && x.textAlign==='center' && x.textBaseline==='middle','outer text state');
+            check(x.fillStyle==='#ff0000' && x.globalAlpha===0.5,'outer paint state');
+            check(JSON.stringify(x.measureText('Hello'))===metrics,'restored metrics');
+            x.clearRect(0,0,120,60);x.fillText('Hello',60,30);
+            check(x.getImageData(0,0,120,60).data.every((v,i)=>v===pixels[i]),'restored pixels');
+            for(const value of ['',null,undefined,'CENTER','invalid']) {x.textAlign=value;x.textBaseline=value;}
+            check(x.textAlign==='center' && x.textBaseline==='middle','invalid enum assignment ignored');
+            x.textAlign={toString(){return 'end'}};x.textBaseline={toString(){return 'ideographic'}};
+            check(x.textAlign==='end' && x.textBaseline==='ideographic','string conversion');
+            for(const key of ['textAlign','textBaseline']) {
+                try {x[key]=Symbol();throw Error('accepted symbol')}catch(e){check(e instanceof TypeError,'symbol conversion')}
+            }
+        }
+    "#,
+    );
+}
+
+#[test]
 fn worker_offscreen_text_matches_window_pixels() {
     let mut page = PageRuntime::from_html(
         Limits {
@@ -148,7 +183,9 @@ fn worker_offscreen_text_matches_window_pixels() {
             const c=new OffscreenCanvas(100,60),x=c.getContext('2d');
             x.fillStyle='rgba(10,40,70,0.3)';x.fillRect(0,0,100,60);
             x.fillStyle='red';x.globalAlpha=0.6;x.font='24px Arial';x.fillText('Oégy',-2.25,25.5,45);
+            x.save();x.textAlign='center';x.textBaseline='middle';
             x.font='bold italic 16px Arial';x.fillText('AV 123',45.75,52.25);
+            x.restore();x.fillText('O',75,30);
             return Array.from(x.getImageData(0,0,100,60).data);
         }
         const expected=draw();let actual,workerError;
