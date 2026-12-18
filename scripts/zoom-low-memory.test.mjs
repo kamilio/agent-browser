@@ -13,8 +13,11 @@ for (const trigger of ["camera", "gallery", "unknown camera state"]) test.skipIf
     const read = path => readFile(path, "utf8").catch(() => "");
     let child;
     try {
-        const cache = join(dir, ".cache/agent-browser/zoom-media");
+        const cache = join(dir, ".cache/agent-browser/zoom-media/wbvwjpv");
         await mkdir(cache, { recursive:true });
+        // An older release's unversioned cache must never supply this release's codecs.
+        for (const name of ["net.wasm", "net_thread.min.js", "audio.encode.wasm", "js_audio_process.min.js", "video.decode.wasm", "video_s.min.js"])
+            await writeFile(join(cache, "..", name), "obsolete SDK asset");
         for (const name of ["net.wasm", "net_thread.min.js", "audio.encode.wasm", "js_audio_process.min.js"])
             await symlink(resolve(assets, name), join(cache, name));
         await writeFile(join(dir,"offline.mjs"), `

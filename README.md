@@ -286,7 +286,7 @@ To check codec initialization with already cached Zoom assets, including roster
 updates arriving before WASM finishes loading:
 
 ```bash
-ZOOM_CODEC_ASSETS="$HOME/.cache/agent-browser/zoom-media" bun test scripts/zoom-audio-startup.test.mjs
+ZOOM_CODEC_ASSETS="$HOME/.cache/agent-browser/zoom-media/wbvwjpv" bun test scripts/zoom-audio-startup.test.mjs
 ```
 
 This test runs the actual codec with network access disabled. It is skipped when
@@ -305,7 +305,10 @@ media changes. On Linux, each browser uses a private directory under `/dev/shm`
 for bundled scripts and low-frequency signaling state. Live PCM, video state and
 playout statistics use anonymous stdin/stdout pipes with bounded buffers; they
 do not read, append, or poll media files. Normal shutdown and the publisher's parent watch
-remove it. Zoom's public codec assets are cached in `~/.cache/agent-browser/zoom-media`.
+remove it. Zoom's public codec assets are cached under
+`~/.cache/agent-browser/zoom-media/<SDK_VERSION>/`. Each release pins one SDK
+version for all worker scripts and WASM files; updating that pin cannot reuse
+another version's cached assets. The current pin is `wbvwjpv`.
 
 Microphone signaling starts muted and stays muted while audio initializes.
 Each audio codec receives participant/key updates only after its own session
@@ -364,6 +367,10 @@ For incoming video, `videoReceive.sources` reports validated decoded frames,
 maximum frame gap and last-frame time for each participant. Compare frame counts
 across the test interval and require every expected source to remain fresh.
 These counts include frames omitted from the throttled gallery snapshots.
+`videoReceive.qos` reports the SDK's latest numeric receive bandwidth, rate,
+round-trip time, jitter and loss measurements, with an arrival timestamp `at`.
+Its monitor runs independently of the SDK canvas renderer, since native code
+paints the decoded frames. These diagnostics do not establish uninterrupted video.
 `videoReceive.decoders` adds the SDK's cumulative decoded-frame and received/lost
 packet counters. Each entry includes the participant `id`, stream `ssrc`, report
 arrival time `at` and SDK `timestamp`; use differences across fresh reports to

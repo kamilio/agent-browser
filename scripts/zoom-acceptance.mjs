@@ -536,6 +536,7 @@ try {
     report("source-encoder-counts", {
       fullFrame,
       workers: { before: before.workers, after: after.workers },
+      receiveQos: { before: before.qos, after: after.qos },
       decoders: { before: before.decoders, after: after.decoders },
       sources: encoderAfter.map((sample, index) => {
         const start = encoderBefore[index];

@@ -372,6 +372,17 @@ prototype results do not establish support in the deployed browser.
   receiving transport and decoder progress before claiming the earlier startup
   fix reliable. Retain the unchanged gates of at least 15 fps per source,
   maximum 500 ms gap and 1,000 ms freshness, including both full-frame intervals.
+  Updating the codecs to the live client's `wbvwjpv` SDK did not fix this:
+  native received 15.9/13.5 fps while both senders encoded 26.7 fps. The
+  independent gallery receiver uses a different media transport by default;
+  restricting that receiver to WebSockets reproduced 19.5/13.4 fps with zero
+  reported loss, versus 26.8 fps per source on its normal transport. The
+  WebSocket control received thousands of media socket messages, while the
+  normal receiver received only control traffic on those sockets. Resolve the
+  startup bandwidth behavior on the existing WebSocket transport, or qualify a
+  minimal native data-channel implementation using reusable source. Compare
+  equivalent transports. SDK updates, decoder QoS reporting and occasional
+  passing runs do not close this task.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1
   with `LOGIN_FAILED` after two successful logins and renewals. Instrumented

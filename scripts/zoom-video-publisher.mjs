@@ -19,8 +19,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync } fr
 import { resolve } from "node:path";
 import { homedir } from "node:os";
 
-const CDN_BASE = "https://st1.zoom.us/web-media/ufb8n9u";
-const CACHE_DIR = resolve(homedir(), ".cache/agent-browser/zoom-media");
+const SDK_VERSION = "wbvwjpv";
+const CDN_BASE = `https://st1.zoom.us/web-media/${SDK_VERSION}`;
+const CACHE_DIR = resolve(homedir(), ".cache/agent-browser/zoom-media", SDK_VERSION);
 const LOG_PATH = "/tmp/zoom-video-publisher.log";
 
 const writeLog = mediaLog(LOG_PATH);
@@ -338,7 +339,7 @@ const breakoutState = {
 	const ignoreWorkerErr = name => err => { try { err?.preventDefault?.(); } catch {} log(`${name} error: ${err?.message || err}`); };
 	const videoDecoders = new Map();
 	let videoReceiveReady = false, videoReceiveFrames = 0, videoReceiveErrors = 0, lastReceivedFrameAt = 0;
-	let videoQos, videoEncoderStats, videoCaptureStats;
+	let videoQos, videoReceiveQos, videoEncoderStats, videoCaptureStats;
 	let videoReceiveConfiguration;
 	// The SDK uses separate network, encoder and decoder workers for video.
 	// Both directions share the network worker; each codec starts on first use.
@@ -391,6 +392,8 @@ const breakoutState = {
 			if (videoReceiveWorker) return;
 			videoReceiveWorker = ports.attach(mediaWorker([wrapWorkerCode(videoRaw, "/tmp/video.decode.wasm")]), "video-decode");
 			videoReceiveWorker.onmessage = e => {
+				const qos = readVideoQos(e.data);
+				if (qos) { videoReceiveQos = qos; return; }
 				const decoder = readVideoDecoderStats(e.data);
 				if (decoder && rosterState.has(decoder.id)) { videoDecoders.set(decoder.id, decoder); return; }
 				if (e.data?.status === 30) videoReceiveWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: videoWasm });
@@ -404,8 +407,9 @@ const breakoutState = {
 					videoReceiveWorker.postMessage({ command: "RenderInMain" });
 					videoReceiveWorker.postMessage({ command: "VideoPlayStatus", data: { isVideoPlayWork: true } });
 					videoReceiveConfiguration.start();
-					// Without SDK receiver reporting, two full-motion streams lose roughly
-					// half their frames during startup. Keep reporting active from initialization.
+					// RenderInMain does not start the SDK canvas renderer's QoS timer.
+					// Request QoS independently and retain per-source decoder counters.
+					videoReceiveWorker.postMessage({ command: 11, data: { enable: true, pollingInterval: 1000 } });
 					videoReceiveWorker.postMessage({ command: 160, data: { isVideo: true, enable: true } });
 				} else if (e.data?.status === 0 && e.data.data instanceof Uint8Array) {
 					const frame = e.data;
@@ -903,7 +907,7 @@ const breakoutState = {
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false,
 			sourceFailed: speechCommands.failed || audioInputStats?.sourceFailed === true,
 			videoReceive: { frames: videoReceiveFrames, errors: videoReceiveErrors, lastFrameAt: lastReceivedFrameAt,
-				ready: videoReceiveReady, sources: retainVideoFrame.stats(), decoders: [...videoDecoders.values()] },
+				ready: videoReceiveReady, qos: videoReceiveQos, sources: retainVideoFrame.stats(), decoders: [...videoDecoders.values()] },
             video: { ...videoStats, qos: videoQos, encoder: videoEncoderStats, capture: videoCaptureStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,
 				frameRate: videoStats.activeMs > 0 ? videoStats.intervals * 1000 / videoStats.activeMs : 0 } };
 		try {

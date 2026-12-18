@@ -2,10 +2,15 @@ import { createHash, randomUUID } from "node:crypto";
 
 // The CDN worker is versioned, but this packet layout is not a public SDK ABI.
 // Unknown builds still decode the mix; never guess a participant from an offset.
-const codecHash = "45f506785ca8d575c29d171c7b48dd75072f891abda03dc6863bb0561cec3d74";
+const codecCallbacks = {
+	"45f506785ca8d575c29d171c7b48dd75072f891abda03dc6863bb0561cec3d74": "gn", // ufb8n9u
+	"287637f13576343c843baa8e4c58df6550034609acb3f0de884e962c0dbb3409": "kn", // wbvwjpv
+};
 export function tapParticipantAudio(raw) {
-	if (createHash("sha256").update(raw).digest("hex") !== codecHash) return raw;
-	return raw.replace("function gn(e,t){", "function gn(e,t){if([102,146,9].includes(e[0]))self.postMessage({trackConfig:e});else if(self.__trackCapture&&e[0]===107&&e.length>=35)self.postMessage({trackPacket:e});")
+	const callback = codecCallbacks[createHash("sha256").update(raw).digest("hex")];
+	if (!callback) return raw;
+	const declaration = `function ${callback}(e,t){`;
+	return raw.replace(declaration, declaration + "if([102,146,9].includes(e[0]))self.postMessage({trackConfig:e});else if(self.__trackCapture&&e[0]===107&&e.length>=35)self.postMessage({trackPacket:e});")
 		+ '\nself.addEventListener("message",({data})=>{if(typeof data.trackCapture==="boolean")self.__trackCapture=data.trackCapture;});';
 }
 
