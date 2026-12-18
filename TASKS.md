@@ -369,24 +369,33 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
-- [ ] Fix intermittent forced Zoom video-channel recovery continuity failures.
-  The current candidate reconnected in 608 ms on a slower endpoint but still
-  produced 863/877 ms decoded-frame gaps. The first native packet arrived at
-  529 ms; offer preparation took 2 ms, while ICE, DTLS and SCTP each consumed
-  one or more roughly 70 ms network round trips. The same candidate passed a
-  full live run on a faster endpoint, including three restarts in 305, 307 and
-  104 ms, gaps below 276 ms, photo, participant audio and stored PCM. The separate
-  receive-batch race that discarded a handshake after a successful ICE response
-  is fixed and has a failing-before/passing-after regression; it does not explain
-  these measured handshake times. Restore continuity through slow handshakes,
-  not just eventual reconnection. A two-second retry delay let WebSocket video
-  resume only after roughly a second and still produced 958/981 ms gaps; that
-  delay was reverted. Diagnostics now retain per-attempt phase timings, source
-  progress and socket counters; a continuity failure still fails the run while
-  allowing later restarts and independent media checks to complete. Socket
-  counters include the legacy synthetic
-  control events, so use actual decoded frames to establish fallback progress.
-  Preserve the 15-second reconnect deadline and existing video/audio limits.
+- [ ] Fix forced Zoom video-channel recovery continuity on slower endpoints.
+  With simultaneous SCTP initiation fixed, the latest campaign passed all three
+  normal two-source video intervals, photo, participant audio and stored PCM,
+  but recovery still failed. Reconnects took 623, 831 and 718 ms; first native
+  packets arrived at 484, 516 and 505 ms. The campaign's maximum decoded-frame
+  gaps reached 1,150/927 ms. Offer preparation took 2–3 ms; signaling, ICE,
+  DTLS, SCTP and channel opening consumed the remaining handshake time.
+  Restore continuity during these handshakes. The SDK receives the channel-close
+  notification and selects its fallback, but that alone does not establish
+  continuous video. A previous two-second retry delay produced 958/981 ms gaps
+  and was reverted; preserve immediate retry after an opened helper dies.
+  Socket counters now exclude fabricated subscription replies. Use decoded
+  frames to establish fallback progress, retain phase/source/socket diagnostics,
+  and preserve the 15-second reconnect deadline and existing video/audio limits.
+- [ ] Classify intermittent Zoom source startup stalls. In one live run, the
+  first reference participant's canvas drew 303 frames during ten seconds,
+  while its Zoom encoder sent no new frames and the native decoder received
+  none. The second source continued normally. Trace capture, encoder and
+  subscription state; canvas draws alone do not establish transmitted video.
+  That run failed before the restart checks. The next run with the identical
+  candidate passed all three normal video intervals; retain the failed case.
+- [ ] Resolve intermittent received-audio continuity failures. One live run's
+  8.23-second tones had received spans of 8.44/8.69 seconds and maximum gaps
+  of 40/50 ms; isolated participant spans were 8.43/8.72 seconds. The later
+  candidate run passed mixed audio, isolated audio and stored PCM with no
+  measured gaps. Classify the earlier stretching/dropout and preserve the
+  limits: at most 200 ms lost audio, 40 ms interior gaps and 150 ms stretching.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1
   with `LOGIN_FAILED` after two successful logins and renewals. Instrumented

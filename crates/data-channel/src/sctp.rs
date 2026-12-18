@@ -1,22 +1,20 @@
 use crate::dcep::{DcepAck, DcepOpen};
 use bytes::Bytes;
 use sctp_proto::{
-    Association, AssociationHandle, ClientConfig, DatagramEvent, Endpoint, EndpointConfig, Event,
-    Payload, PayloadProtocolIdentifier as Ppi, ReliabilityType, ServerConfig, StreamEvent,
-    TransportConfig,
+    Association, ClientConfig, Endpoint, EndpointConfig, Event, Payload,
+    PayloadProtocolIdentifier as Ppi, ReliabilityType, StreamEvent, TransportConfig,
 };
-use std::{net::SocketAddr, sync::Arc, time::Instant};
+use std::{sync::Arc, time::Instant};
 
 pub struct Sctp {
-    endpoint: Endpoint,
-    association: Option<(AssociationHandle, Association)>,
-    remote: SocketAddr,
+    association: Association,
     pub connected: bool,
     pub opened: Vec<u16>,
     pub messages: Vec<(u16, Ppi, Vec<u8>)>,
 }
+
 impl Sctp {
-    pub fn new(client: bool) -> Self {
+    pub fn new() -> Self {
         let transport = Arc::new(
             TransportConfig::default()
                 .with_max_init_retransmits(None)
@@ -25,57 +23,28 @@ impl Sctp {
         );
         let mut config = EndpointConfig::default();
         config.max_payload_size(1100);
-        let mut server = ServerConfig::default();
-        server.transport = transport.clone();
-        let mut endpoint = Endpoint::new(Arc::new(config), Some(Arc::new(server)));
-        let remote = "127.0.0.1:5000".parse().unwrap();
-        let association = client.then(|| {
-            let mut config = ClientConfig::default();
-            config.transport = transport;
-            endpoint.connect(config, remote).unwrap()
-        });
+        let mut endpoint = Endpoint::new(Arc::new(config), None);
+        let mut config = ClientConfig::default();
+        config.transport = transport;
+        // RFC 8841 section 9.3: both peers initiate SCTP, regardless of DTLS role.
+        let (_, association) = endpoint
+            .connect(config, "127.0.0.1:5000".parse().unwrap())
+            .unwrap();
         Self {
-            endpoint,
             association,
-            remote,
             connected: false,
             opened: vec![],
             messages: vec![],
         }
     }
     pub fn receive(&mut self, data: Vec<u8>, now: Instant) {
-        if let Some((id, event)) =
-            self.endpoint
-                .handle(now, self.remote, None, None, Bytes::from(data))
-        {
-            match event {
-                DatagramEvent::NewAssociation(a) => {
-                    if self.association.is_none() {
-                        self.association = Some((id, a));
-                    }
-                }
-                DatagramEvent::AssociationEvent(e) => {
-                    self.association.as_mut().unwrap().1.handle_event(e)
-                }
-            }
-        }
+        self.association.handle_datagram(now, Bytes::from(data));
     }
     pub fn poll(&mut self, now: Instant) -> Vec<Bytes> {
         let mut packets = vec![];
-        while let Some(t) = self.endpoint.poll_transmit() {
-            if let Payload::RawEncode(p) = t.payload {
-                packets.extend(p);
-            }
-        }
-        let Some((id, a)) = &mut self.association else {
-            return packets;
-        };
+        let a = &mut self.association;
         a.handle_timeout(now);
-        while let Some(e) = a.poll_endpoint_event() {
-            if let Some(e) = self.endpoint.handle_event(*id, e) {
-                a.handle_event(e);
-            }
-        }
+        while a.poll_endpoint_event().is_some() {}
         while let Some(e) = a.poll() {
             match e {
                 Event::Connected => self.connected = true,
@@ -134,23 +103,96 @@ impl Sctp {
         };
         let mut data = [0; 100];
         let len = open.marshal_to(&mut data);
-        let mut stream = self
-            .association
-            .as_mut()
-            .unwrap()
-            .1
-            .open_stream(id, Ppi::Binary)
-            .unwrap();
+        let mut stream = self.association.open_stream(id, Ppi::Binary).unwrap();
         stream.write_with_ppi(&data[..len], Ppi::Dcep).unwrap();
     }
     pub fn write(&mut self, id: u16, ppi: Ppi, data: &[u8]) {
         self.association
-            .as_mut()
-            .unwrap()
-            .1
             .stream(id)
             .unwrap()
             .write_with_ppi(data, ppi)
             .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delayed_initial_packet_does_not_close_an_established_channel() {
+        let mut left = Sctp::new();
+        let mut right = Sctp::new();
+        let now = Instant::now();
+        let delayed_init = right.poll(now);
+        assert_eq!(delayed_init.len(), 1);
+        for _ in 0..8 {
+            for packet in left.poll(now) {
+                right.receive(packet.to_vec(), now);
+            }
+            for packet in right.poll(now) {
+                left.receive(packet.to_vec(), now);
+            }
+        }
+        assert!(left.connected && right.connected);
+        for packet in delayed_init {
+            left.receive(packet.to_vec(), now);
+        }
+        left.open(0, "delayed");
+        for _ in 0..8 {
+            for packet in left.poll(now) {
+                right.receive(packet.to_vec(), now);
+            }
+            for packet in right.poll(now) {
+                left.receive(packet.to_vec(), now);
+            }
+        }
+        assert!(left.opened.contains(&0) && right.opened.contains(&0));
+    }
+
+    #[test]
+    fn simultaneous_initiators_open_channels_and_exchange_messages() {
+        let mut left = Sctp::new();
+        let mut right = Sctp::new();
+        let now = Instant::now();
+        // Poll both before delivery so their INIT packets cross in flight.
+        for _ in 0..8 {
+            let a = left.poll(now);
+            let b = right.poll(now);
+            for packet in a {
+                right.receive(packet.to_vec(), now);
+            }
+            for packet in b {
+                left.receive(packet.to_vec(), now);
+            }
+        }
+        assert!(
+            left.connected && right.connected,
+            "simultaneous INIT stalled"
+        );
+        left.open(0, "even");
+        right.open(1, "odd");
+        for _ in 0..8 {
+            for packet in left.poll(now) {
+                right.receive(packet.to_vec(), now);
+            }
+            for packet in right.poll(now) {
+                left.receive(packet.to_vec(), now);
+            }
+        }
+        assert!(left.opened.contains(&0) && left.opened.contains(&1));
+        assert!(right.opened.contains(&0) && right.opened.contains(&1));
+        left.write(0, Ppi::Binary, b"left");
+        right.write(1, Ppi::Binary, b"right");
+        for _ in 0..8 {
+            for packet in left.poll(now) {
+                right.receive(packet.to_vec(), now);
+            }
+            for packet in right.poll(now) {
+                left.receive(packet.to_vec(), now);
+            }
+        }
+        assert_eq!(left.messages, [(1, Ppi::Binary, b"right".to_vec())]);
+        assert_eq!(right.messages, [(0, Ppi::Binary, b"left".to_vec())]);
     }
 }

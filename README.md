@@ -334,6 +334,10 @@ spawning the helper; `timing.native` measures route lookup, offer, answer, ICE,
 DTLS, SCTP, channel opening and first packet from the helper's entry point.
 Both sets reset on each connection attempt. The transport runs as an owned
 browser subprocess and reconnects without replacing the audio publisher.
+Both peers initiate SCTP independently of their DTLS role; channel numbers
+still follow that role. Incoming SCTP packets go to the association owned by
+the DTLS connection, including simultaneous startup packets. The WebSocket
+adapter delivers actual server messages without fabricating subscription replies.
 This is Zoom's video packet transport, not a general `RTCPeerConnection` page
 API. It currently uses IPv4 UDP candidates, SHA-256 fingerprints and SCTP port
 5000. Networks that cannot establish that UDP path retain the SDK's WebSocket

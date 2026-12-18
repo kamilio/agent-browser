@@ -232,7 +232,7 @@ pub fn run(gateway: &str) -> io::Result<()> {
                 if sctp.is_none() {
                     dtls.check_peer(fingerprint);
                     phase(4, started)?;
-                    sctp = Some(sctp::Sctp::new(active));
+                    sctp = Some(sctp::Sctp::new());
                 }
                 let s = sctp.as_mut().unwrap();
                 while let Some(packet) = dtls.read() {
@@ -365,8 +365,8 @@ mod tests {
         assert!(client.ready() && server.ready());
         client.check_peer(server.fingerprint);
         server.check_peer(client.fingerprint);
-        let mut send = sctp::Sctp::new(true);
-        let mut recv = sctp::Sctp::new(false);
+        let mut send = sctp::Sctp::new();
+        let mut recv = sctp::Sctp::new();
         let mut requested = false;
         let mut wrote = false;
         let mut lengths = vec![];
