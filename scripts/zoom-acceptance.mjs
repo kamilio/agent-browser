@@ -623,8 +623,11 @@ try {
           sockets: stats.workers.find(row => row.worker === "video-network")?.health.sockets,
         });
       }
+      // A late packet from the old child can increase the lifetime counter.
+      // firstData resets on every attempt and proves the new channel received.
       return stats.transport?.reconnects === recoveryBefore.transport.reconnects + 1 &&
-        stats.transport.state === "open" && stats.transport.received > recoveryBefore.transport.received;
+        stats.transport.state === "open" && Number.isFinite(stats.transport.timing?.firstData) &&
+        stats.transport.received > recoveryBefore.transport.received;
     }, 15000, "Native transport did not recover");
     const recoveredMs = Date.now() - recoveryBegan;
     stage = "native-channel-continuity";

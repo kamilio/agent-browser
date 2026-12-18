@@ -370,22 +370,27 @@ prototype results do not establish support in the deployed browser.
 ## Full-suite and live-site coverage
 
 - [ ] Fix forced Zoom video-channel recovery continuity on slower endpoints.
-  With simultaneous SCTP initiation fixed, the latest campaign passed all three
-  normal two-source video intervals, photo, participant audio and stored PCM,
-  but recovery still failed. Reconnects took 623, 831 and 718 ms; first native
-  packets arrived at 484, 516 and 505 ms. The campaign's maximum decoded-frame
-  gaps reached 1,150/927 ms. Offer preparation took 2–3 ms; signaling, ICE,
-  DTLS, SCTP and channel opening consumed the remaining handshake time.
-  Restore continuity during these handshakes. The SDK receives the channel-close
-  notification and selects its fallback, but that alone does not establish
-  continuous video. A previous two-second retry delay produced 958/981 ms gaps
-  and was reverted; preserve immediate retry after an opened helper dies.
-  Reissuing unchanged subscriptions on channel close also failed the gate:
-  the first two restarts produced gaps up to 941/1,012 ms. Later measurements
-  coincided with heavy host contention; that experiment was reverted.
-  Socket counters now exclude fabricated subscription replies. Use decoded
-  frames to establish fallback progress, retain phase/source/socket diagnostics,
-  and preserve the 15-second reconnect deadline and existing video/audio limits.
+  Local channels now open when OPEN is queued, keeping messages ordered until
+  ACK or peer data confirms opening. On a slower endpoint, the candidate opened
+  at 419–453 ms and received its first native packets at 497–533 ms, but decoded
+  frame gaps still reached 1,025/956 ms. Normal two-source video, photo,
+  participant audio and stored PCM passed. A subsequent faster-endpoint campaign
+  passed full acceptance: three reconnects took 214, 311 and 206 ms, with maximum
+  decoded-frame gaps of 262/304 ms. The recovery check now requires the current
+  attempt's first-packet timestamp; a late packet from the previous child can
+  increase lifetime counters and must not establish recovery.
+  Restore continuity during slower handshakes. The captured Zoom client confirms
+  the native close message's flag/type and unchanged-subscription caching; the
+  SDK receives the close notification and selects fallback. Neither that nor
+  socket traffic establishes continuous decoded video. A previous two-second
+  retry delay produced 958/981 ms gaps and was reverted; preserve immediate retry
+  after an opened helper dies. Reissuing unchanged subscriptions on channel close
+  also failed: the first two restarts produced gaps up to 941/1,012 ms. Later
+  measurements coincided with heavy host contention; that experiment was reverted.
+  Socket counters exclude fabricated subscription replies but non-keepalive
+  traffic can still include controls. Use decoded frames to establish fallback
+  progress, retain phase/source/socket diagnostics, and preserve the 15-second
+  reconnect deadline and existing video/audio limits.
 - [ ] Classify intermittent Zoom source startup stalls. In one live run, the
   first reference participant's canvas drew 303 frames during ten seconds,
   while its Zoom encoder sent no new frames and the native decoder received
