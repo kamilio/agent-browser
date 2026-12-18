@@ -321,16 +321,6 @@ async function participantAudio(native, sources) {
       persist(true),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
-    await Bun.sleep(500);
-    for (let i = 0; i < 2; i++) {
-      const stats = audio.mixedToneStats(native.received.since(start), frequencies[i], frequencies[1 - i]);
-      report("received-audio", { index: i, ...stats });
-      try {
-        audio.assertContinuousTone(stats, seconds);
-      } catch (error) {
-        audioFailure ??= error;
-      }
-    }
     const tailResults = await Promise.allSettled([
       Promise.all(sources.map((source, i) => play(source, tails[i], 4))),
       (async () => {
@@ -356,6 +346,20 @@ async function participantAudio(native, sources) {
     ]);
     for (const result of tailResults) if (result.status === "rejected") throw result.reason;
     await wait(() => persist(), 15000, "Participant tail did not flush");
+    // Source playback completion does not mean its final PCM has reached the
+    // receiver. The existing following tones establish that both source tails
+    // arrived before measuring loss; a fixed sleep could truncate valid audio.
+    const received = native.received.since(start);
+    for (let i = 0; i < 2; i++) {
+      assert(audio.toneStats(received, tails[i]).audibleSeconds > 0, "Mixed audio tail marker missing");
+      const stats = audio.mixedToneStats(received, frequencies[i], frequencies[1 - i]);
+      report("received-audio", { index: i, ...stats });
+      try {
+        audio.assertContinuousTone(stats, seconds);
+      } catch (error) {
+        audioFailure ??= error;
+      }
+    }
     assert.equal(channels.size, 2);
     assert(partial > 0);
     for (let i = 0; i < 2; i++) {
@@ -653,6 +657,8 @@ try {
       ready: recoveryAfter.ready,
       errors: recoveryAfter.errors,
       transport: recoveryAfter.transport,
+      decoders: recoveryAfter.decoders,
+      workers: recoveryAfter.workers,
       sources: recoveryAfter.sources.map(source => ({
         frames: source.frames - recoveryBefore.sources.find(prior => prior.id === source.id)?.frames,
         maxGapMs: source.maxGapMs,

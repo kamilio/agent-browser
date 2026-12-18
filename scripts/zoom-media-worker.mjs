@@ -41,6 +41,25 @@ const __threadId = (() => {
 	} catch { return null; }
 })();
 const __socketHealth = new Set();
+// Measure output where decoding finishes. Publisher counters alone cannot
+// distinguish a decoder pause from delayed delivery to the publisher.
+const __decodedVideo = new Map();
+const __workerPostMessage = globalThis.postMessage;
+globalThis.postMessage = function(message, ...args) {
+	if (message?.status === 0 && message.data instanceof Uint8Array &&
+		Number.isInteger(message.video_ssrc) && (message.video_ssrc >>> 0) !== 0) {
+		const id = message.video_ssrc >>> 0, tick = __healthClock();
+		let row = __decodedVideo.get(id);
+		if (!row) {
+			if (__decodedVideo.size >= 64) __decodedVideo.delete(__decodedVideo.keys().next().value);
+			row = { id, frames: 0, maxGapMs: 0, lastTick: tick, lastFrameAt: 0 };
+			__decodedVideo.set(id, row);
+		}
+		row.maxGapMs = Math.max(row.maxGapMs, tick - row.lastTick);
+		row.frames++; row.lastTick = tick; row.lastFrameAt = Date.now();
+	}
+	return __workerPostMessage.call(this, message, ...args);
+};
 let __healthTickAt = __healthClock(), __healthReportAt = __healthTickAt;
 let __healthMaxLate = 0, __healthTicks = 0, __healthMaxLateAt = null, __healthLongestTask = null;
 const __threadCpu = () => {
@@ -66,6 +85,7 @@ self.addEventListener("message", event => {
 	__healthMaxLate = __healthTicks = 0;
 	__healthMaxLateAt = __healthLongestTask = null;
 	__healthTickAt = __healthClock();
+	__decodedVideo.clear();
 	for (const row of __intervalHealth.values()) Object.assign(row,
 		{ calls: 0, intervals: 0, elapsedMs: 0, maxGapMs: 0, minGapMs: null, gapsUnder20Ms: 0, taskMs: 0, lastAt: undefined });
 	for (const row of __socketHealth) {
@@ -86,6 +106,7 @@ __origSI(() => {
 	try { postMessage({ __agentBrowserWorkerHealth: {
 		at: Date.now(), threadId: __threadId, ticks: __healthTicks, maxTimerLateMs: __healthMaxLate,
 		maxTimerLateAt: __healthMaxLateAt, longestTask: __healthLongestTask,
+		decodedVideo: [...__decodedVideo.values()].map(({ lastTick, ...row }) => row),
 		intervals: [...__intervalHealth.values()].map(({ lastAt, ...row }) => row),
 		sockets: [...__socketHealth].slice(0, 4).map(({ lastSent, lastReceived, lastMediaReceived, ...row }) => ({ ...row,
 			lastSendAgeMs: lastSent === undefined ? null : now - lastSent,

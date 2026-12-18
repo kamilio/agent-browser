@@ -285,6 +285,8 @@ microphone/avatar controls, photos, remote departure and process/resource cleanu
 Both saved speech recordings transcribed locally with zero word errors. The mixed
 tone detector removes the known peer tone before measuring continuity: the old
 whole-mix dominance check falsely reported gaps in a quieter continuous speaker.
+Mixed-tone acceptance waits for each following-tone marker before measuring
+loss, so audio still in transit cannot be mistaken for missing samples.
 Fresh mixed captures stayed within the unchanged 40 ms gap limit, and isolated
 speaker recordings contained no audible peer tone. Negative controls still reject
 real gaps above that limit. Repeat Zoom/Okta login and refresh checks whenever
@@ -337,7 +339,13 @@ browser subprocess and reconnects without replacing the audio publisher.
 `receivedKinds` counts packets by their first byte and resets on each attempt;
 worker socket health exposes the same counts for WebSockets, resetting with
 worker health. Video packet types 103 and 104 distinguish video traffic from
-keepalives and controls, but only decoded-frame measurements establish continuity.
+keepalives and controls, but only decoded-frame measurements establish continuity. Worker
+health's `decodedVideo` reports frame counts, maximum output gaps and last-frame
+times for each source inside the decoder, resetting with worker health. Compare
+these with `videoReceive.sources` to distinguish decoder pauses from delivery
+or publisher delays; recovery acceptance reports include both sets of counters.
+Worker output gaps include camera-off time. Active-stream acceptance continues
+using the publisher counters, which account for explicit camera pauses.
 Both peers initiate SCTP independently of their DTLS role; channel numbers
 still follow that role. Local channels can send immediately after queuing OPEN;
 messages stay ordered until an acknowledgment or peer data confirms opening.

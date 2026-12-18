@@ -369,29 +369,38 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
-- [ ] Fix forced Zoom video-channel recovery continuity on slower endpoints.
-  Local channels open when OPEN is queued and keep messages ordered until ACK
-  or peer data confirms opening. Slower endpoints still produced decoded-frame
-  gaps up to 1,025 ms with first native packets at 497–533 ms. Adding 30 ms in
-  each UDP direction also reproduced 810/934 ms gaps in a shortened probe;
-  independent Chromium interop passed through that relay in both DTLS roles.
-  After matching the SDK's desktop platform and receive MTU settings, full
-  acceptance on a fast endpoint passed all three normal video intervals, three
-  restarts (307/205/307 ms), photo, participant audio and stored PCM. Maximum
-  decoded-frame gaps were 232/246 ms. A subsequent full delayed run passed
-  normal video but failed recovery with gaps of 1,132/928 ms; reconnects took
-  748/623/760 ms. The configuration correction does not resolve slower recovery.
-  Packet-type counters confirm actual fallback video packets (103), not only
-  keepalives or controls; decoded frames must establish continuity. Native
-  packet-type counts reset per attempt, socket counts with worker health.
-  Recovery must require the current attempt's first-packet timestamp, not lifetime
-  counts.
+- [ ] Fix Zoom video continuity, including forced channel recovery.
+  The latest full normal acceptance passed three video intervals, three restarts
+  (204/305/305 ms), photo, participant audio and stored PCM, with maximum frame
+  gaps of 415/475 ms and no measured audio gaps.
+  A fresh unmodified baseline also failed normal playback and recovery, with
+  2,502/1,239 ms gaps during a contended run; contention alone does not locate
+  those pauses. Preserve source capture/encode timing alongside native counters.
+  Adding 30 ms in each UDP direction still fails recovery. Decoder-boundary
+  probes measured output gaps of 1,215/1,406 ms while per-source packet gaps
+  stayed below 170 ms, decoder-to-publisher delivery stayed within 11 ms and
+  decoder timer lateness stayed below 20 ms. Arriving packets do not prove
+  complete, decodable frames. Matching the SDK's desktop platform and receive
+  MTU settings did not resolve this slower recovery.
+  Replacing only the native transport with an independent Chromium data channel,
+  through the same delay relay and native SDK decoder, reproduced gaps of
+  1,357/1,442 ms. This points toward the shared SDK recovery path rather than a
+  fault unique to the Rust transport; it is not full Chromium receiver acceptance.
+  Trace complete-frame reconstruction and retransmission/keyframe feedback
+  across fallback before changing decoder or transport behavior.
+  Keep per-source decoder-worker output counters separate from publisher frame
+  counters. Recovery reports include worker health and codec counters. Packet
+  types confirm fallback video traffic, but decoded frames must establish
+  continuity. Do not infer loss from unvalidated RTP sequence interpretation;
+  the initial interpretation also reported gaps during uninterrupted playback.
   Preserve immediate retry: a two-second delay, unchanged-subscription replay,
-  delayed SDK routing until the first native packet, and unsubscribe/resubscribe
-  experiments all failed and were reverted. The actual Zoom client sends
-  incremental subscription updates, so do not replace them with whole-list
-  updates. Preserve media workers, the 15-second reconnect deadline and existing
-  video/audio limits while fixing fallback during slower handshakes.
+  delayed SDK routing until the first native packet, unsubscribe/resubscribe,
+  and releasing decoder contexts on fallback all failed and were discarded.
+  The actual Zoom client sends incremental subscription updates; preserve that
+  behavior. Local channels open when OPEN is queued and keep messages ordered
+  until ACK or peer data confirms opening. Recovery must require the current
+  attempt's first-packet timestamp, not lifetime counts. Preserve media workers,
+  the 15-second reconnect deadline and existing video/audio continuity limits.
 - [ ] Resolve the intermittent Zoom source startup stall between capture and
   encoding. With the corrected decoder configuration and delayed transport, the
   first reference participant's SDK capture total rose from 195 to 708 frames,
@@ -414,6 +423,8 @@ prototype results do not establish support in the deployed browser.
   does not classify the cause. A later run with delay applied only to the video
   transport passed mixed/stored audio but reproduced 50 ms isolated dropout and
   160 ms isolated stretching. This does not attribute audio failures to UDP delay.
+  Preserve mixed-tone measurement after both trailing markers arrive: a fixed
+  delay previously truncated a tone that passed in the complete recording.
   Preserve the limits: at most 200 ms lost audio,
   40 ms interior gaps and 150 ms stretching.
 - [ ] Classify the intermittent native Okta worker failure before claiming

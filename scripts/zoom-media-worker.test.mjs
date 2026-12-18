@@ -6,7 +6,7 @@ import { mediaWorkerBootstrap, readVideoQos, readVideoEncoderStats, readVideoDec
 
 function transport({ failDiagnostics = false, threadCpu = true, threadPath, url = "wss://example.test/media?type=a" } = {}) {
 	const packets = [];
-	const diagnostics = [];
+	const diagnostics = [], transfers = [];
 	let now = 0, cpu = 0, threadReads = 0;
 	const timers = [], timeouts = [];
 	const intervals = new Map(); let timerId = 0;
@@ -42,13 +42,14 @@ function transport({ failDiagnostics = false, threadCpu = true, threadPath, url 
 			},
 		},
 		Uint8Array, ArrayBuffer, MessageEvent, URL,
-		postMessage(message) {
+		postMessage(message, ...args) {
 			if (failDiagnostics) throw new Error("diagnostics unavailable");
-			diagnostics.push(message);
+			diagnostics.push(message); transfers.push(args);
 		},
 	});
 	vm.runInContext(mediaWorkerBootstrap, context);
-	return { socket: new context.WebSocket(url), packets, diagnostics,
+	return { socket: new context.WebSocket(url), packets, diagnostics, transfers,
+		postMessage: (message, ...args) => context.postMessage(message, ...args),
 		get threadReads() { return threadReads; },
 		flushTimeouts() { for (const callback of timeouts.splice(0)) callback(); },
 		interval(period, workMs = 0) { return context.setInterval(() => { now += workMs; }, period); },
@@ -87,6 +88,36 @@ test("worker health distinguishes timer stalls, socket gaps, and buffered sends 
 	assert.equal(reset.sockets[0].sendGapMs, 0);
 });
 
+test("decoder timing separates per-source output pauses and preserves frame transfers", () => {
+	const probe = transport();
+	const frame = id => ({ status: 0, video_ssrc: id, data: new Uint8Array(6) });
+	const first = frame(1024), transfer = [first.data.buffer];
+	probe.postMessage(first, transfer);
+	assert.equal(probe.diagnostics.at(-1), first);
+	assert.equal(probe.transfers.at(-1)[0], transfer);
+	probe.postMessage(frame(2048));
+	for (let i = 0; i < 30; i++) { probe.advance(20); probe.postMessage(frame(2048)); }
+	probe.postMessage(frame(1024));
+	// Audio and decoder control messages are not video output.
+	probe.postMessage({ status: 0, data: new Uint8Array(6) });
+	probe.postMessage({ status: 203, video_ssrc: 3072, data: new Uint8Array(6) });
+	probe.advance(260);
+	const health = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
+	assert.deepEqual(JSON.parse(JSON.stringify(health.decodedVideo)), [
+		{ id: 1024, frames: 2, maxGapMs: 600, lastFrameAt: 1600 },
+		{ id: 2048, frames: 31, maxGapMs: 20, lastFrameAt: 1600 },
+	]);
+	assert.equal("data" in health.decodedVideo[0], false);
+	probe.reset();
+	probe.advance(260);
+	assert.equal(probe.diagnostics.at(-1).__agentBrowserWorkerHealth.decodedVideo.length, 0);
+	probe.postMessage(frame(1024));
+	probe.advance(260);
+	const next = probe.diagnostics.at(-1).__agentBrowserWorkerHealth.decodedVideo[0];
+	assert.equal(next.frames, 1);
+	assert.equal(next.maxGapMs, 0);
+});
+
 test("worker scheduling identity is read once and unavailable IDs remain null", () => {
 	for (const threadPath of [undefined, null, "12/task/0", "12/task/-1", "12/task/1.5", "12/task/314"]) {
 		const probe = transport({ threadPath });
@@ -97,16 +128,28 @@ test("worker scheduling identity is read once and unavailable IDs remain null", 
 	}
 });
 
-test("a real media worker reports its Linux scheduling thread", { skip: process.platform !== "linux" || typeof Bun === "undefined" }, async () => {
-	const url = URL.createObjectURL(new Blob([mediaWorkerBootstrap], { type: "application/javascript" }));
+test("a real media worker preserves video transfers and reports its Linux scheduling thread", { skip: process.platform !== "linux" || typeof Bun === "undefined" }, async () => {
+	const url = URL.createObjectURL(new Blob([mediaWorkerBootstrap, `
+		const frame = new Uint8Array([1, 2, 3, 4, 5, 6]);
+		postMessage({ status: 0, video_ssrc: -1024, data: frame }, [frame.buffer]);
+		postMessage({ detached: frame.byteLength === 0 });
+	`], { type: "application/javascript" }));
 	const worker = new Worker(url);
-	let timer;
+	let timer, frame, detached;
 	try {
 		const health = await new Promise((resolve, reject) => {
 			timer = setTimeout(() => reject(Error("Worker health timed out")), 5000);
 			worker.onerror = event => { event.preventDefault(); reject(Error("Worker failed")); };
-			worker.onmessage = ({ data }) => { if (data.__agentBrowserWorkerHealth) resolve(data.__agentBrowserWorkerHealth); };
+			worker.onmessage = ({ data }) => {
+				if (data.status === 0) frame = data.data;
+				if ("detached" in data) detached = data.detached;
+				if (data.__agentBrowserWorkerHealth) resolve(data.__agentBrowserWorkerHealth);
+			};
 		});
+		assert.deepEqual([...frame], [1, 2, 3, 4, 5, 6]);
+		assert.equal(detached, true);
+		assert.equal(health.decodedVideo[0].id, (-1024 >>> 0));
+		assert.equal(health.decodedVideo[0].frames, 1);
 		assert.ok(Number.isSafeInteger(health.threadId) && health.threadId > 0);
 		assert.notEqual(health.threadId, process.pid);
 		assert.ok(existsSync(`/proc/self/task/${health.threadId}/schedstat`));
