@@ -8,6 +8,9 @@ use std::sync::{Arc, Mutex, mpsc};
 const SPEECH: u8 = 1;
 const VIDEO_STATE: u8 = 2;
 const STOP: u8 = 3;
+const RTC_ANSWER: u8 = 5;
+const RTC_OFFER: u8 = 21;
+const RTC_CLOSED: u8 = 22;
 const ENDED: u8 = 19;
 const PCM: u8 = 16;
 const STATS: u8 = 17;
@@ -38,6 +41,8 @@ struct Received {
     capture_delivery_retries: usize,
     independent_capture: bool,
     stats: Option<String>,
+    rtc_offer: Option<String>,
+    rtc_closed: bool,
     failure_kind: Option<&'static str>,
 }
 
@@ -92,6 +97,17 @@ fn receive(input: &mut impl Read, state: &Mutex<Received>) -> io::Result<()> {
         input.read_exact(&mut data)?;
         let mut state = state.lock().map_err(|_| failure())?;
         match header[0] {
+            RTC_CLOSED if data == b"video" => {
+                state.rtc_closed = true;
+                state.rtc_offer = None;
+            }
+            RTC_OFFER if state.rtc_offer.is_none() => {
+                let offer = String::from_utf8(data).map_err(|_| failure())?;
+                if !offer.starts_with('{') || !offer.ends_with('}') {
+                    return Err(failure());
+                }
+                state.rtc_offer = Some(offer);
+            }
             READY if data == b"pipe-v1" && !state.ready => state.ready = true,
             PCM if state.ready && length.is_multiple_of(2) => {
                 state.capture_end += length;
@@ -198,6 +214,28 @@ fn send(kind: u8, bytes: &[u8], require_ready: bool) -> io::Result<()> {
         return Err(failure());
     }
     Ok(())
+}
+
+// Drain close and replacement offer together so a newly arrived offer cannot
+// overtake its close between two separate polls on the signaling thread.
+pub(crate) fn take_rtc_signaling() -> (bool, Option<String>) {
+    let Ok(current) = CURRENT.lock() else {
+        return (false, None);
+    };
+    let Some(pipe) = current.as_ref() else {
+        return (false, None);
+    };
+    let Ok(mut received) = pipe.received.lock() else {
+        return (false, None);
+    };
+    (
+        std::mem::take(&mut received.rtc_closed),
+        received.rtc_offer.take(),
+    )
+}
+
+pub(crate) fn rtc_answer(answer: &str) {
+    let _ = send(RTC_ANSWER, answer.as_bytes(), false);
 }
 
 pub(crate) fn participant_audio(
@@ -684,6 +722,35 @@ pub(crate) fn stats() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transport_restart_discards_stale_offer_and_preserves_audio() {
+        let state = Mutex::new(Received::default());
+        let initial = [
+            packet(READY, b"pipe-v1").unwrap(),
+            packet(RTC_OFFER, br#"{"sdp":"old","type":2}"#).unwrap(),
+            packet(RTC_CLOSED, b"video").unwrap(),
+        ]
+        .concat();
+        assert_eq!(
+            receive(&mut initial.as_slice(), &state).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof,
+        );
+        assert!(state.lock().unwrap().rtc_offer.is_none());
+        let replacement = [
+            packet(RTC_OFFER, br#"{"sdp":"new","type":2}"#).unwrap(),
+            packet(PCM, &[1, 2, 3, 4]).unwrap(),
+        ]
+        .concat();
+        assert_eq!(
+            receive(&mut replacement.as_slice(), &state).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof,
+        );
+        let state = state.lock().unwrap();
+        assert!(state.ready && state.rtc_closed);
+        assert_eq!(state.rtc_offer.as_deref(), Some(r#"{"sdp":"new","type":2}"#));
+        assert_eq!(state.pcm, [1, 2, 3, 4]);
+    }
 
     #[test]
     fn participant_batches_survive_forty_seconds_and_lost_replies() {

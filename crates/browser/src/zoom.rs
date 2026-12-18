@@ -67707,6 +67707,17 @@ impl LiveWssWasmZoomMeetingEngine {
                                 let mut video_subscriptions =
                                     std::collections::BTreeSet::<u32>::new();
                                 while alive_bg.load(std::sync::atomic::Ordering::Relaxed) {
+                                    let (rtc_closed, rtc_offer) =
+                                        crate::zoom_media_pipe::take_rtc_signaling();
+                                    if rtc_closed {
+                                        let seq = seq_bg.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                        let _ = ws_sender.send_text(&format!(r#"{{"evt":24323,"body":{{"flag":1,"type":2}},"seq":{seq}}}"#));
+                                    }
+                                    if let Some(offer) = rtc_offer {
+                                        let seq = seq_bg
+                                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                                        let _ = ws_sender.send_text(&format!(r#"{{"evt":24321,"offer":{offer},"seq":{seq}}}"#));
+                                    }
                                     let controlled_mute = live_microphone_muted();
                                     if let Some(muted) = controlled_mute
                                         && last_microphone_muted != Some(muted)
@@ -67971,6 +67982,10 @@ impl LiveWssWasmZoomMeetingEngine {
                                     if frame.opcode == agent_browser_net::WebSocketOpcode::Text {
                                         let txt =
                                             String::from_utf8_lossy(&frame.payload).into_owned();
+                                        if Self::extract_json_u32_field(&txt, "evt") == Some(24322)
+                                        {
+                                            crate::zoom_media_pipe::rtc_answer(&txt);
+                                        }
                                         if Self::rwg_host_ended_meeting(&txt) {
                                             log("host ended meeting (evt=7939 reason=8)");
                                             host_ended = true;
@@ -68306,6 +68321,10 @@ impl LiveWssWasmZoomMeetingEngine {
                                                         &file_prefix,
                                                         "--speech-protocol",
                                                         "pipe-v1",
+                                                        "--browser-executable",
+                                                        &std::env::current_exe()
+                                                            .unwrap_or_default()
+                                                            .to_string_lossy(),
                                                         "--parent-pid",
                                                         &std::process::id().to_string(),
                                                         "--primary",

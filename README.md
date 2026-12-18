@@ -126,7 +126,9 @@ See the [provider interface](crates/net/src/authenticator.rs),
 ## Build
 
 Requires Rust 1.91 or newer, Cargo, a C compiler for QuickJS, and a C++20 compiler for the bundled
-Ada URL parser. From the repository root:
+Ada URL parser. The native Zoom data-channel helper links system OpenSSL 3
+(`libssl` and `libcrypto`; install the development package when building).
+From the repository root:
 
 ```bash
 # Standalone browser
@@ -189,6 +191,15 @@ cargo build --release --locked -p agent-browser --bin agent-browser
 cargo test --workspace --locked
 ```
 
+The data-channel interoperability check connects a separate native candidate to
+an independent local Chromium peer, using the adjacent Automations browser test
+launcher. It checks both DTLS roles and exact fragmented message echoes:
+
+```bash
+NODE_ENV=test AGENT_BROWSER_TEST_BINARY=/absolute/path/to/candidate \
+  bun scripts/zoom-data-channel-interop.mjs
+```
+
 The Zoom media gate also runs as part of Cargo tests and requires Bun:
 
 ```bash
@@ -217,6 +228,8 @@ and a second full-frame interval. Each interval has a 15-second warmup and a
 10-second measurement. It pairs cumulative encoder counters with the native
 received-frame count for each participant, while keeping the same received-video
 limits. The candidate records through the real meeting connection and exchanges chat. No retired Live, voice or avatar feature is required.
+The Linux live check also terminates the candidate's video transport child and
+requires recovery within the same video limits, with the media workers unchanged.
 
 The check requires exact roster agreement, chat received exactly once in both
 directions, fresh video from both sources, camera pixels in a meeting photo,
@@ -227,7 +240,8 @@ limits. Its deadline is six minutes, with 90-second admission, 45-second roster
 convergence and 15-second chat/departure limits. It closes owned browsers and
 purges its isolated database, recordings and profiles on both success and failure.
 Each participant uses a unique submitted name, verified in every roster and on
-received chat messages. Full-frame animation rate remains in [TASKS.md](TASKS.md).
+received chat messages. Pending compatibility and long-duration work remains in
+[TASKS.md](TASKS.md).
 
 The historical measurements below do not replace a passing run for the current
 candidate. Decoder-replacement and long-duration campaigns remain separate checks.
@@ -309,6 +323,23 @@ remove it. Zoom's public codec assets are cached under
 `~/.cache/agent-browser/zoom-media/<SDK_VERSION>/`. Each release pins one SDK
 version for all worker scripts and WASM files; updating that pin cannot reuse
 another version's cached assets. The current pin is `wbvwjpv`.
+
+Zoom video uses a native unordered data channel with zero retransmissions for
+its existing encoded packets. SDP travels over the authenticated Zoom signaling
+connection. The SDK network worker retains packet routing and bandwidth feedback;
+its WebSocket transport remains the fallback when the data channel closes.
+`stats.videoTransport` reports connection state, packet counts, offer/answer
+counts and reconnects. The transport runs as an owned browser subprocess and
+reconnects without replacing the audio publisher.
+This is Zoom's video packet transport, not a general `RTCPeerConnection` page
+API. It currently uses IPv4 UDP candidates, SHA-256 fingerprints and SCTP port
+5000. Networks that cannot establish that UDP path retain the SDK's WebSocket
+fallback; that fallback has not met the sustained video acceptance gates.
+
+The ICE and SCTP sources are included under `vendor/`, with their upstream tests,
+licenses and source revisions. They come from `str0m` and `sctp-proto`; the full
+`str0m` media engine is not included. DTLS uses system OpenSSL 3. The copied
+sources reuse the registry versions already in this workspace's lockfile.
 
 Microphone signaling starts muted and stays muted while audio initializes.
 Each audio codec receives participant/key updates only after its own session

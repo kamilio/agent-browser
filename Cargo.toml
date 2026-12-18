@@ -1,6 +1,10 @@
 [workspace]
 members = [
     "crates/dom",
+    "crates/data-channel",
+    "vendor/is",
+    "vendor/sctp-proto",
+    "vendor/str0m-proto",
     "crates/svg",
     "crates/net",
     "crates/layout",

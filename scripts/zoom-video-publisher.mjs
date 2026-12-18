@@ -1,3 +1,4 @@
+import { installZoomDataChannel, zoomDataChannel } from "./zoom-data-channel.mjs";
 import { ParticipantAudio, tapParticipantAudio } from "./zoom-participant-audio.mjs";
 import { zoomVideoState } from "./zoom-video-state.mjs";
 import { receivedVideoFrames } from "./received-video-frames.mjs";
@@ -217,7 +218,7 @@ function mediaWorker(parts) {
 		return worker;
 	} catch (error) { URL.revokeObjectURL(url); throw error; }
 }
-let videoInputControl;
+let videoInputControl, videoDataChannel;
 let audioInputCommand, audioInputStats, participantAudio, trackOwner;
 const pipeOutput = speechProtocol === "pipe-v1" ? mediaWriter(process.stdout) : null;
 const audioState = audioReadiness(() => {
@@ -251,6 +252,11 @@ if (pipeOutput) {
                 if (participantAudio) participantAudio.control(owner!=="stop");
                 else if (owner!=="stop") pipeOutput(MediaMessage.TRACK, owner+JSON.stringify({failure:"TRACK_CODEC_UNAVAILABLE"}));
             }
+        }
+        else if (kind === MediaMessage.RTC_ANSWER) {
+            const value = JSON.parse(data.toString());
+            const answer = (value.body ?? value).answer;
+            if (answer?.type === 2 && typeof answer.sdp === "string") videoDataChannel?.answer(answer.sdp);
         }
         else if (kind === MediaMessage.SPEECH) {
             if (!audioInputCommand) throw Error("Audio worker not initialized");
@@ -359,7 +365,7 @@ const breakoutState = {
 	async function startVideo() {
 		const videoWasm = await wasmAsset("video.decode.wasm");
 		const videoRaw = (await ensureAsset("video_s.min.js")).toString("utf8");
-		const netWorker = ports.attach(mediaWorker([wrapWorkerCode(netRaw, "/tmp/net.wasm")]), "video-network");
+		const netWorker = ports.attach(mediaWorker([`(${installZoomDataChannel.toString()})();\n`, wrapWorkerCode(netRaw, "/tmp/net.wasm")]), "video-network");
 		const videoInputModule = `import { installWorkerVideoInput } from ${JSON.stringify(new URL("./worker-video-input.mjs", import.meta.url).href)};\ninstallWorkerVideoInput();\n`;
 		let videoWorker, videoReceiveWorker;
 		let openEncoder;
@@ -534,6 +540,11 @@ const breakoutState = {
 				netWorker.postMessage({ command: "DOWNLOAD_WASM_FROM_MAIN_THREAD_OK", data: netWasm });
 			} else if (e.data?.status === 7) {
 				netReady = true;
+				if (pipeOutput && args["browser-executable"] && !videoDataChannel) {
+					videoDataChannel = zoomDataChannel(args["browser-executable"], new URL(wsUrl).hostname, netWorker,
+						sdp => pipeOutput(MediaMessage.RTC_OFFER, JSON.stringify({ sdp, type: 2 })),
+						() => pipeOutput(MediaMessage.RTC_CLOSED, "video"), log);
+				}
 				netWorker.postMessage({ command: 136, useTransferRTC: false, isSafar: false, qosoptions: { send: true, recv: true } });
 				startMediaSession();
 			} else if (e.data?.status === 35 && typeof e.data.data === "string") {
@@ -906,6 +917,7 @@ const breakoutState = {
 			workerHandoffs: ports.snapshot(),
 			inferredBoundaries: speechCommands.inferredBoundaries ?? false,
 			sourceFailed: speechCommands.failed || audioInputStats?.sourceFailed === true,
+			videoTransport: videoDataChannel?.stats ?? { state: "websocket" },
 			videoReceive: { frames: videoReceiveFrames, errors: videoReceiveErrors, lastFrameAt: lastReceivedFrameAt,
 				ready: videoReceiveReady, qos: videoReceiveQos, sources: retainVideoFrame.stats(), decoders: [...videoDecoders.values()] },
             video: { ...videoStats, qos: videoQos, encoder: videoEncoderStats, capture: videoCaptureStats, enabled: pipeOutput ? pipeVideoState.videoOn : false,

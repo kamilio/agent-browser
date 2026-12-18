@@ -1,0 +1,17 @@
+[package]
+name = "is"
+version = "0.12.1"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/algesten/str0m"
+[features]
+default = ["sha1"]
+sha1 = []
+pii = ["str0m-proto/pii"]
+_internal_test_exports = []
+[dependencies]
+str0m-proto = { path = "../str0m-proto" }
+tracing = { version = "=0.1.44", default-features = false, features = ["std"] }
+subtle = "=2.6.1"
+ring = "=0.17.14"
+crc32fast = "=1.5.3"

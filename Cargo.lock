@@ -24,6 +24,7 @@ name = "agent-browser"
 version = "0.1.0"
 dependencies = [
  "agent-browser-browsh",
+ "agent-browser-data-channel",
  "agent-browser-dom",
  "agent-browser-layout",
  "agent-browser-media",
@@ -40,6 +41,15 @@ version = "0.1.0"
 dependencies = [
  "agent-browser-dom",
  "agent-browser-layout",
+]
+
+[[package]]
+name = "agent-browser-data-channel"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "is",
+ "sctp-proto",
 ]
 
 [[package]]
@@ -431,6 +441,17 @@ checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
  "hashbrown",
+]
+
+[[package]]
+name = "is"
+version = "0.12.1"
+dependencies = [
+ "crc32fast",
+ "ring",
+ "str0m-proto",
+ "subtle",
+ "tracing",
 ]
 
 [[package]]
@@ -897,6 +918,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "sctp-proto"
+version = "0.10.9"
+dependencies = [
+ "bytes",
+ "log",
+ "ring",
+ "slab",
+]
+
+[[package]]
 name = "security-framework"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -986,6 +1017,13 @@ checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "str0m-proto"
+version = "0.8.0"
+dependencies = [
+ "fastrand",
 ]
 
 [[package]]

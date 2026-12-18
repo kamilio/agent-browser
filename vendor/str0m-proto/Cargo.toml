@@ -1,0 +1,11 @@
+[package]
+name = "str0m-proto"
+version = "0.8.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/algesten/str0m"
+[features]
+pii = []
+_internal_test_exports = []
+[dependencies]
+fastrand = "=2.5.0"

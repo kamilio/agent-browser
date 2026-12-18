@@ -1,7 +1,7 @@
 // Explicit live acceptance in the user-authorized room. Run with Bun and NODE_ENV=test.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { accessSync, constants, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -473,6 +473,7 @@ try {
     const stats = (await send(native, "Zoom.getAudioPlayoutStats")).stats;
     return {
       ...stats?.videoReceive,
+      transport: stats?.videoTransport,
       workers: stats?.workerHandoffs?.filter(
         (row) => row.worker === "video-decode" || row.worker === "video-network",
       ),
@@ -506,6 +507,8 @@ try {
     const encoderBefore = await Promise.all(sources.map((peer) => encoderStats(peer)));
     const before = await videoStats(),
       began = Date.now();
+    assert.equal(before.transport?.state, "open", "Native video transport did not open");
+    assert(before.transport.received > 0 && before.transport.sent > 0, "Native transport has no packets");
     stage = "received-video-continuity";
     report("received-video-baseline", {
       fullFrame,
@@ -579,6 +582,44 @@ try {
       report("received-video-failed", { fullFrame });
     }
   }
+  stage = "native-channel-recovery";
+  const recoveryBefore = await videoStats();
+  const children = [];
+  for (const pid of readdirSync("/proc").filter(name => /^\d+$/.test(name))) {
+    try {
+      if (readlinkSync(`/proc/${pid}/exe`) !== binary) continue;
+      const args = readFileSync(`/proc/${pid}/cmdline`).toString().split("\0");
+      if (args[1] !== "--zoom-data-channel") continue;
+      // Follow process parents rather than transient Rust/Bun worker threads.
+      let parent = Number(pid);
+      while (parent > 1 && parent !== native.browser.child.pid) {
+        const status = readFileSync(`/proc/${parent}/status`, "utf8");
+        parent = Number(status.match(/^PPid:\s+(\d+)/m)?.[1]);
+      }
+      if (parent === native.browser.child.pid) children.push(Number(pid));
+    } catch (error) {
+      if (error.code !== "ENOENT" && error.code !== "ESRCH" && error.code !== "EACCES") throw error;
+    }
+  }
+  assert.equal(children.length, 1, "Expected one transport child owned by the candidate");
+  const recoveryBegan = Date.now();
+  process.kill(children[0], "SIGTERM");
+  await wait(async () => {
+    const stats = await videoStats();
+    return stats.transport?.reconnects === recoveryBefore.transport.reconnects + 1 &&
+      stats.transport.state === "open" && stats.transport.received > recoveryBefore.transport.received;
+  }, 15000, "Native transport did not recover");
+  const recoveredMs = Date.now() - recoveryBegan;
+  await Bun.sleep(10000);
+  const recoveryAfter = await videoStats(), recoveryEnd = Date.now();
+  assert.deepEqual(recoveryAfter.workers.map(row => row.health.threadId),
+    recoveryBefore.workers.map(row => row.health.threadId), "Transport recovery restarted a media worker");
+  video.assertNativeReceivedVideo(recoveryBefore, recoveryAfter, (recoveryEnd - recoveryBegan) / 1000, recoveryEnd);
+  report("native-channel-recovered", {
+    milliseconds: recoveredMs,
+    ...recoveryAfter.transport,
+    maxGapMs: recoveryAfter.sources.map(source => source.maxGapMs),
+  });
   stage = "received-video-photo";
   try {
     const photo = await native.connection.capturePhoto(abort.signal);

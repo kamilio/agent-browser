@@ -2275,6 +2275,19 @@ fn print_top_level_help() {
 fn main() {
     reset_sigpipe();
     let raw_args: Vec<String> = env::args().skip(1).collect();
+    if raw_args
+        .first()
+        .is_some_and(|arg| arg == "--zoom-data-channel")
+    {
+        let result = raw_args
+            .get(1)
+            .ok_or_else(|| std::io::Error::other("Missing gateway"))
+            .and_then(|gateway| agent_browser_data_channel::run(gateway));
+        if result.is_err() {
+            process::exit(1);
+        }
+        return;
+    }
     let interactive_flag = raw_args.iter().any(|a| a == "-i" || a == "--interactive");
     let once_flag = raw_args.iter().any(|a| a == "--once");
 

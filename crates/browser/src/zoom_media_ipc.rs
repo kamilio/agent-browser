@@ -126,6 +126,10 @@ mod scheduling {
 // checkout must never change the publisher loaded by an installed browser.
 const SCRIPTS: &[(&str, &str)] = &[
     (
+        "zoom-data-channel.mjs",
+        include_str!("../../../scripts/zoom-data-channel.mjs"),
+    ),
+    (
         "zoom-participant-audio.mjs",
         include_str!("../../../scripts/zoom-participant-audio.mjs"),
     ),
