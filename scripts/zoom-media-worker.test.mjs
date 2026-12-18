@@ -172,7 +172,7 @@ test("a diagnostics failure does not prevent sending media", () => {
 	assert.equal(packets.length, 30);
 });
 
-test("video control recognition checks the full prefix without changing received payloads", () => {
+test("video controls reach the codec once without invented subscription replies", () => {
 	for (const prefix of ["66000001", "88000000", "1000000001000000", "1000000000000000"]) {
 		const probe = transport({ url: "wss://example.test/media?type=v" });
 		const payload = new Uint8Array([...Buffer.from(prefix, "hex"), ...new Uint8Array(128).fill(173)]);
@@ -181,7 +181,11 @@ test("video control recognition checks the full prefix without changing received
 		probe.socket.dispatchEvent(new MessageEvent("message", { data: payload }));
 		probe.flushTimeouts();
 		assert.equal(received[0], payload);
-		assert.equal(received.length, prefix === "1000000000000000" ? 1 : 6);
+		assert.equal(received.length, 1);
+		probe.advance(260);
+		const health = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
+		assert.equal(health.sockets[0].received, 1);
+		assert.equal(health.sockets[0].mediaReceived, 1);
 		assert.ok(probe.diagnostics.some(row => row.data?.startsWith("WS_RECV#1 ") && row.data.endsWith("kind=" + prefix.slice(0, 8))));
 		assert.ok(probe.diagnostics.every(row => !row.data?.includes("adad")));
 	}

@@ -147,43 +147,9 @@ globalThis.WebSocket = class extends __NativeWS {
 				}
 				row.lastMediaReceived = now;
 			}
-			// Control recognition needs at most eight bytes; avoid formatting the
-			// media payload on every packet merely to report a four-byte kind.
-			const head = u8 ? Array.from(u8.subarray(0, 8)).map(b => b.toString(16).padStart(2, "0")).join("") : "type=" + typeof ev.data;
 			if (__wsRecvCount <= 25 || __wsRecvCount % 50 === 0) {
-				postMessage({ status: 35, data: "WS_RECV#" + __wsRecvCount + " len=" + len + " kind=" + head.slice(0, 8) });
-			}
-			if (String(url).includes("type=v") && (head.startsWith("66000001") || head.startsWith("88000000") || head.startsWith("1000000001000000"))) {
-				const hexToBuf = h => {
-					const arr = new Uint8Array(h.length / 2);
-					for (let i = 0; i < arr.length; i++) arr[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
-					return arr.buffer;
-				};
-				const synthFrames = [
-					"1a00000001000000",
-					"1b00000000000000",
-					"0f0000000000000004000000",
-					"10000000000000000000010000000000",
-					"10000000000000000400010000000000",
-				];
-				__origST(() => {
-					for (const hex of synthFrames) {
-						try { this.dispatchEvent(new MessageEvent("message", { data: hexToBuf(hex) })); } catch {}
-					}
-					postMessage({ status: 35, data: "SYNTH_VIDEO_SUB_GRANTED" });
-				}, 60);
-				if (!this.__videoSubInjected) {
-					this.__videoSubInjected = true;
-					__origSI(() => {
-						try {
-							if (this.readyState === 1) {
-								for (const hex of synthFrames) {
-									this.dispatchEvent(new MessageEvent("message", { data: hexToBuf(hex) }));
-								}
-							}
-						} catch {}
-					}, 1500);
-				}
+				const head = u8 ? Array.from(u8.subarray(0, 4)).map(b => b.toString(16).padStart(2, "0")).join("") : "type=" + typeof ev.data;
+				postMessage({ status: 35, data: "WS_RECV#" + __wsRecvCount + " len=" + len + " kind=" + head });
 			}
 		});
 	}
