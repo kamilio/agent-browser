@@ -5248,6 +5248,37 @@ pub fn install_dom_bindings<'js>(
             dom.tree.set_inline_style_declarations(NodeId(id), declarations).map_err(|e| throw_dom_err(&ctx, e))
         })?)?;
     }
+    {
+        let st = state.clone();
+        host.set("stylesheetState", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, known: Option<u64>| -> JsResult<rquickjs::Value<'js>> {
+            match st.borrow_mut().tree.stylesheet_state(NodeId(id), known) {
+                None => Ok(rquickjs::Value::new_null(ctx)),
+                Some((_, None)) => Ok(rquickjs::Value::new_bool(ctx, true)),
+                Some(state) => rquickjs::IntoJs::into_js(rquickjs::convert::List(state), &ctx),
+            }
+        })?)?;
+        let st = state.clone();
+        host.set("setStylesheetText", Function::new(ctx.clone(), move |ctx: Ctx<'js>, id: u64, generation: u64, text: String| {
+            st.borrow_mut().tree.set_stylesheet_text(NodeId(id), generation, text).map_err(|e| throw_dom_err(&ctx, e))
+        })?)?;
+        fn rule_objects<'js>(ctx: &Ctx<'js>, rules: Vec<agent_browser_layout::cssom::Rule>) -> JsResult<Vec<Object<'js>>> {
+            rules.into_iter().map(|rule| {
+                let value = Object::new(ctx.clone())?;
+                value.set("kind", rule.kind)?;
+                value.set("header", rule.header)?;
+                value.set("text", rule.declarations)?;
+                value.set("children", rule_objects(ctx, rule.children)?)?;
+                Ok(value)
+            }).collect()
+        }
+        host.set("parseCssRules", Function::new(ctx.clone(), |ctx: Ctx<'js>, text: String, nested: bool| {
+            rule_objects(&ctx, agent_browser_layout::cssom::rules(&text, nested))
+        })?)?;
+        host.set("parseCssRule", Function::new(ctx.clone(), |ctx: Ctx<'js>, text: String, nested: bool| {
+            rule_objects(&ctx, agent_browser_layout::cssom::single_rule(&text, nested).into_iter().collect())
+        })?)?;
+        host.set("cssSelector", Function::new(ctx.clone(), |text: String, nested: bool| agent_browser_layout::cssom::selector(&text, nested))?)?;
+    }
     host.set("cssPropertyName", Function::new(ctx.clone(), css_property_name)?)?;
     host.set("fontLonghands", agent_browser_layout::FONT_LONGHANDS.to_vec())?;
     host.set("fontComponents", Function::new(ctx.clone(), |ctx: Ctx<'js>, source: String, defaults: Object<'js>| -> JsResult<_> {
@@ -7930,27 +7961,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
     };
 
     // 5. DOMParser, XMLSerializer, ResizeObserver, IntersectionObserver, Clipboard, Fullscreen, StyleSheets
-    globalThis.CSSStyleSheet = class CSSStyleSheet {
-        constructor() {
-            this.cssRules = [];
-            this._cssText = '';
-        }
-        replaceSync(text = '') {
-            this._cssText = String(text ?? '');
-        }
-        replace(text = '') {
-            this._cssText = String(text ?? '');
-            return Promise.resolve(this);
-        }
-        insertRule(rule, index = 0) {
-            const idx = Math.max(0, Math.min(Number(index) || 0, this.cssRules.length));
-            this.cssRules.splice(idx, 0, { cssText: String(rule ?? '') });
-            return idx;
-        }
-        deleteRule(index = 0) {
-            this.cssRules.splice(Number(index) || 0, 1);
-        }
-    };
     if (typeof Document !== 'undefined' && Document.prototype) {
         Object.defineProperty(Document.prototype, 'adoptedStyleSheets', {
             get() {
@@ -8382,108 +8392,6 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
         get() { return (this._visibilityState || 'visible') !== 'visible'; },
         configurable: true,
     });
-    function parseCssRulesBalanced(cssText) {
-        const text = String(cssText || '');
-        const rules = [];
-        let start = 0;
-        let depth = 0;
-        let inSingle = false;
-        let inDouble = false;
-        let inComment = false;
-        for (let i = 0; i < text.length; i++) {
-            const ch = text[i];
-            const next = text[i + 1];
-            if (inComment) {
-                if (ch === '*' && next === '/') {
-                    inComment = false;
-                    i++;
-                }
-                continue;
-            }
-            if (inSingle) {
-                if (ch === '\\') { i++; continue; }
-                if (ch === "'") inSingle = false;
-                continue;
-            }
-            if (inDouble) {
-                if (ch === '\\') { i++; continue; }
-                if (ch === '"') inDouble = false;
-                continue;
-            }
-            if (ch === '/' && next === '*') {
-                inComment = true;
-                i++;
-                continue;
-            }
-            if (ch === "'") { inSingle = true; continue; }
-            if (ch === '"') { inDouble = true; continue; }
-            if (ch === '{') {
-                depth++;
-            } else if (ch === '}') {
-                if (depth > 0) depth--;
-                if (depth === 0) {
-                    const chunk = text.slice(start, i + 1).trim();
-                    if (chunk) rules.push({ cssText: chunk });
-                    start = i + 1;
-                }
-            } else if (ch === ';' && depth === 0) {
-                const chunk = text.slice(start, i + 1).trim();
-                if (chunk) rules.push({ cssText: chunk });
-                start = i + 1;
-            }
-        }
-        const tail = text.slice(start).trim();
-        if (tail) {
-            rules.push({ cssText: depth > 0 ? tail + '}'.repeat(depth) : tail });
-        }
-        return rules;
-    }
-
-    function createStyleSheetForElement(styleEl) {
-        if (styleEl._sheetObj) return styleEl._sheetObj;
-        const parseRules = () => parseCssRulesBalanced(styleEl.textContent || '');
-        const sheetObj = {
-            ownerNode: styleEl,
-            disabled: false,
-            get cssRules() { return parseRules(); },
-            get rules() { return parseRules(); },
-            insertRule(rule, index = 0) {
-                const rules = parseRules().map(r => r.cssText);
-                const idx = Math.max(0, Math.min(rules.length, Number(index) || 0));
-                rules.splice(idx, 0, String(rule));
-                styleEl.textContent = rules.join('\n');
-                return idx;
-            },
-            deleteRule(index) {
-                const rules = parseRules().map(r => r.cssText);
-                rules.splice(Number(index) || 0, 1);
-                styleEl.textContent = rules.join('\n');
-            },
-        };
-        styleEl._sheetObj = sheetObj;
-        return sheetObj;
-    }
-
-    Object.defineProperty(Element.prototype, 'sheet', {
-        get() {
-            const tag = this.localName;
-            if (tag === 'style') return createStyleSheetForElement(this);
-            if (tag === 'link' && String(this.getAttribute('rel') || '').toLowerCase().includes('stylesheet')) {
-                return createStyleSheetForElement(this);
-            }
-            return null;
-        },
-        configurable: true,
-    });
-
-    Object.defineProperty(Document.prototype, 'styleSheets', {
-        get() {
-            const styleEls = this.querySelectorAll('style');
-            return styleEls.map(styleEl => createStyleSheetForElement(styleEl));
-        },
-        configurable: true,
-    });
-
     globalThis.__captureSsrState = function() {
         try {
             globalThis.__ssrProtectionEnabled = true;

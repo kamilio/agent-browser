@@ -31,11 +31,15 @@ prototype results do not establish support in the deployed browser.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
   color-function and container-query failures. In
   `css/css-nesting/nested-declarations-matching.html`, finish top-level specificity,
-  nested grouping declarations on pseudo-elements, nested `@scope` rules and
-  parent `selectorText` changes through nested `cssRules`; the other six assertions
-  pass on the current main candidate. Finish indexed inline shorthand expansion,
-  read-only transition aliases, stylesheet declaration objects and computed
-  styles for nodes excluded from the flat tree. Preserve nested layer/media
+  nested grouping declarations on pseudo-elements and nested `@scope` rules;
+  preserve the other seven assertions, including live nested selector edits.
+  Finish indexed inline shorthand expansion, read-only transition aliases,
+  remaining rule/list WebIDL and serialization, and computed styles for nodes
+  excluded from the flat tree. Close the namespace insertion, constructed/adopted
+  sheet application, imported child sheet and frame-realm failures in the focused
+  CSSOM sample. Preserve live rule/declaration identities, fetched-sheet edits,
+  unchanged DOM text/observer records, stale-rule isolation and detached-rule
+  editing. Preserve nested layer/media
   parsing, declaration order and selector specificity. Verify parsing, computed
   values, layout and paint independently.
 - [ ] Finish layer rollback across remaining shorthand grammar, including complex
@@ -401,9 +405,10 @@ prototype results do not establish support in the deployed browser.
   `elementsFromPoint-iframes.html`. Expanded coverage does not close the earlier
   incomplete pages. Preload static fixture dependencies before comparing results;
   fetching them on first request previously left helpers and a stylesheet missing.
-  `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
-  assertions because nested `cssRules` are missing. Complete this remaining
-  harness prerequisite and run its assertions.
+  `css/css-cascade/all-prop-revert-layer.html` now completes with 48/79 passing
+  assertions; close the remaining 31 declaration/cascade failures. Preserve all
+  199 individually matched passes in the focused 25-case CSSOM/cascade/nesting
+  comparison, including the 124 baseline passes and all 114 no-op layer variants.
 - [ ] Complete a 24-hour run through the Automations viewer on
   at least 1,000 distinct complex pages, with no failures or native process
   restarts. Keep failing native pages in the corpus.

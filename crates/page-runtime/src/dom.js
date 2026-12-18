@@ -1691,16 +1691,18 @@
         setStyleEntry(map,k,value,priority,cascade);
         return true;
     }
+    const declarationRules=new WeakMap();
     class CSSStyleDeclaration {
         constructor() { throw new TypeError('Illegal constructor'); }
         [Symbol.iterator]() { return Array.prototype.values.call(this); }
         get [Symbol.toStringTag]() { return 'CSSStyleDeclaration'; }
+        get parentRule() {return declarationRules.get(this)??null;}
     }
     globalThis.CSSStyleDeclaration = CSSStyleDeclaration;
-    function createStyleDeclaration(element) {
+    function createStyleDeclaration(element, rule) {
         const toKebab = prop => host.cssPropertyName(String(prop));
         let cachedText,cachedMap;
-        const parseMap = raw => {
+        const parseMap = element ? raw => {
             const fromAttribute=raw===undefined;
             if(fromAttribute)raw=element.getAttribute('style') || '';
             if(fromAttribute && raw===cachedText && cachedMap) return cachedMap;
@@ -1711,6 +1713,14 @@
             }
             else for(const [name,value,important] of host.parseDeclarations(raw).sort((a,b)=>Number(a[2])-Number(b[2]))) {
                 if(value || name.startsWith('--')) setStyleDeclaration(map,name,value,important?'important':'',true);
+            }
+            cachedText=raw;cachedMap=map;
+            return map;
+        } : (raw=rule.text) => {
+            if(raw===cachedText && cachedMap)return cachedMap;
+            const map=new Map();
+            for(const [name,value,important] of host.parseDeclarations(raw).sort((a,b)=>Number(a[2])-Number(b[2]))) {
+                if(value || name.startsWith('--'))setStyleDeclaration(map,name,value,important?'important':'',true);
             }
             cachedText=raw;cachedMap=map;
             return map;
@@ -1739,7 +1749,7 @@
             }
             return text;
         };
-        const writeMap=(map,previous=cachedText)=>{
+        const writeMap=element ? (map,previous=cachedText)=>{
             const next=serialize(map);
             if(previous!==next || map.pending) {
                 const observed=host.hasMutationObservers,oldValue=observed?element.getAttribute('style'):null;
@@ -1749,6 +1759,13 @@
                 if(observed)globalThis.__notifyMutation('attributes',element,{attributeName:'style',oldValue});
             }
             cachedText=next;cachedMap=map;
+        } : (map,previous=cachedText)=>{
+            const next=serialize(map);
+            cachedText=next;cachedMap=map;
+            if(previous!==next || map.pending) {
+                rule.text=next;
+                if(rule.sheet)writeSheet(rule.sheet);
+            }
         };
         const remove=(map,k)=>{
             if(k!=='font' && (fontLonghandSet.has(k) || k==='font-variant'))expandFont(map);
@@ -1775,7 +1792,7 @@
         const base = {
             __proto__: CSSStyleDeclaration.prototype,
             get cssText() { return serialize(parseMap()); },
-            set cssText(v) { const raw=String(v??''),previous=element.getAttribute('style');writeMap(parseMap(raw),previous); },
+            set cssText(v) { const raw=String(v??''),previous=element?element.getAttribute('style'):rule.text;writeMap(parseMap(raw),previous); },
             get length() {return names().length;},
             item(index) {return names()[Number(index)>>>0]??'';},
             getPropertyValue(prop) {
@@ -5924,6 +5941,199 @@
     globalThis.Comment = Comment;
     globalThis.DocumentType = DocumentType;
     globalThis.DocumentFragment = DocumentFragment;
+    const sheetData = new WeakMap(), ruleData = new WeakMap(), elementSheets = new WeakMap();
+    const cssomToken = {};
+    class CSSRuleList {
+        constructor(token, items) {
+            if(token!==cssomToken)throw new TypeError('Illegal constructor');
+            return new Proxy(this, {
+                get(target, key, receiver) {
+                    const index=arrayIndex(key);
+                    if(index>=0)return items()[index];
+                    if(key==='length')return items().length;
+                    if(key==='item')return index=>items()[Number(index)>>>0]??null;
+                    if(key===Symbol.iterator)return function*(){for(let i=0;i<items().length;i++)yield items()[i];};
+                    return Reflect.get(target,key,receiver);
+                },
+                has(target,key) {const index=arrayIndex(key);return index>=0?index<items().length:Reflect.has(target,key);},
+                ownKeys(target) {return items().map((_,i)=>String(i)).concat(Reflect.ownKeys(target));},
+                getOwnPropertyDescriptor(target,key) {
+                    const index=arrayIndex(key);
+                    if(index>=0)return index<items().length?{value:items()[index],writable:false,enumerable:true,configurable:true}:undefined;
+                    return Reflect.getOwnPropertyDescriptor(target,key);
+                },
+                set(target,key,value,receiver) {if(arrayIndex(key)>=0 || key==='length')return false;return Reflect.set(target,key,value,receiver);},
+                deleteProperty(target,key) {return arrayIndex(key)<0 && Reflect.deleteProperty(target,key);},
+            });
+        }
+        get [Symbol.toStringTag]() {return 'CSSRuleList';}
+    }
+    function ruleStyle(rule) {
+        const data=ruleData.get(rule);
+        if(!data.style) {
+            data.style=createStyleDeclaration(null,data);
+            declarationRules.set(data.style,rule);
+        }
+        return data.style;
+    }
+    function ruleText(rule) {
+        const d=ruleData.get(rule);
+        if(d.kind===17 || d.kind===3)return d.header+';';
+        if(d.kind===0)return ruleStyle(rule).cssText;
+        let body=d.kind===1 || d.kind===5?ruleStyle(rule).cssText:d.text;
+        for(const child of d.rules)body+=(body?' ':'')+ruleText(child);
+        return d.header+' {'+(body?' '+body+' ':'')+'}';
+    }
+    function writeSheet(sheet) {
+        const data=sheetData.get(sheet);
+        if(data.owner)host.setStylesheetText(data.owner[ID],data.generation,data.disabled?'':data.rules.map(ruleText).join('\n'));
+    }
+    function makeRule(parsed,sheet,parent) {
+        const prototype=parsed.kind===1?CSSStyleRule.prototype:parsed.kind===0?CSSNestedDeclarations.prototype:
+            parsed.kind===4?CSSMediaRule.prototype:parsed.kind===18?CSSLayerBlockRule.prototype:
+            parsed.kind===17?CSSLayerStatementRule.prototype:[12,0x100,0x101].includes(parsed.kind)?CSSGroupingRule.prototype:CSSRule.prototype;
+        const object=Object.create(prototype);
+        const data={...parsed,object,sheet,parent,rules:[]};
+        ruleData.set(object,data);
+        data.rules=parsed.children.map(child=>makeRule(child,sheet,object));
+        data.list=new CSSRuleList(cssomToken,()=>data.rules);
+        return object;
+    }
+    function detachRule(rule) {
+        const data=ruleData.get(rule);
+        data.parent=null;
+        function clearSheet(rule) {const d=ruleData.get(rule);d.sheet=null;for(const child of d.rules)clearSheet(child);}
+        clearSheet(rule);
+    }
+    function nestedContext(parent) {
+        while(parent) {const d=ruleData.get(parent);if(d.kind===1)return true;parent=d.parent;}
+        return false;
+    }
+    function insertCssRule(owner,text,index) {
+        const data=sheetData.get(owner)??ruleData.get(owner),isSheet=sheetData.has(owner);
+        index=Number(index)>>>0;
+        if(index>data.rules.length)throw new DOMException('Rule index exceeds length','IndexSizeError');
+        const parsed=host.parseCssRule(String(text),!isSheet && nestedContext(owner));
+        if(parsed.length!==1)throw new DOMException('Expected one CSS rule','SyntaxError');
+        if(!isSheet && [3,17].includes(parsed[0].kind))throw new DOMException('Rule not allowed here','HierarchyRequestError');
+        if(isSheet && data.constructed && parsed[0].kind===3)throw new DOMException('Constructed sheets cannot import','SyntaxError');
+        const sheet=isSheet?owner:data.sheet;
+        data.rules.splice(index,0,makeRule(parsed[0],sheet,isSheet?null:owner));
+        if(sheet)writeSheet(sheet);
+        return index;
+    }
+    function deleteCssRule(owner,index) {
+        const data=sheetData.get(owner)??ruleData.get(owner);
+        index=Number(index)>>>0;
+        if(index>=data.rules.length)throw new DOMException('Rule index exceeds length','IndexSizeError');
+        detachRule(data.rules.splice(index,1)[0]);
+        const sheet=sheetData.has(owner)?owner:data.sheet;
+        if(sheet)writeSheet(sheet);
+    }
+    class CSSRule {
+        constructor(){throw new TypeError('Illegal constructor');}
+        get type(){const kind=ruleData.get(this).kind;return kind>16?0:kind;}
+        get cssText(){return ruleText(this);}
+        set cssText(value){}
+        get parentRule(){return ruleData.get(this).parent;}
+        get parentStyleSheet(){return ruleData.get(this).sheet;}
+        get [Symbol.toStringTag](){return 'CSSRule';}
+    }
+    class CSSGroupingRule extends CSSRule {
+        get cssRules(){return ruleData.get(this).list;}
+        insertRule(text,index=0){return insertCssRule(this,text,index);}
+        deleteRule(index){deleteCssRule(this,index);}
+    }
+    class CSSStyleRule extends CSSGroupingRule {
+        get selectorText(){return ruleData.get(this).header;}
+        set selectorText(text){
+            const d=ruleData.get(this),selector=host.cssSelector(String(text),nestedContext(d.parent));
+            if(selector===null || selector===undefined)return;
+            d.header=selector;
+            if(d.sheet)writeSheet(d.sheet);
+        }
+        get style(){return ruleStyle(this);}
+        set style(text){this.style.cssText=text;}
+        get [Symbol.toStringTag](){return 'CSSStyleRule';}
+    }
+    class CSSNestedDeclarations extends CSSRule {
+        get style(){return ruleStyle(this);}
+        set style(text){this.style.cssText=text;}
+        get [Symbol.toStringTag](){return 'CSSNestedDeclarations';}
+    }
+    class CSSMediaRule extends CSSGroupingRule {
+        get conditionText(){return ruleData.get(this).header.slice(6).trim();}
+        get [Symbol.toStringTag](){return 'CSSMediaRule';}
+    }
+    class CSSLayerBlockRule extends CSSGroupingRule {
+        get name(){return ruleData.get(this).header.slice(6).trim();}
+        get [Symbol.toStringTag](){return 'CSSLayerBlockRule';}
+    }
+    class CSSLayerStatementRule extends CSSRule {
+        get nameList(){return ruleData.get(this).header.slice(6).split(',').map(s=>s.trim());}
+        get [Symbol.toStringTag](){return 'CSSLayerStatementRule';}
+    }
+    class CSSStyleSheet {
+        constructor() {
+            const data={owner:null,generation:0,constructed:true,disabled:false,rules:[]};
+            data.list=new CSSRuleList(cssomToken,()=>data.rules);
+            sheetData.set(this,data);
+        }
+        get cssRules(){return sheetData.get(this).list;}
+        get rules(){return this.cssRules;}
+        get ownerNode(){
+            const d=sheetData.get(this);
+            return d.owner && host.stylesheetState(d.owner[ID],d.generation)===true?d.owner:null;
+        }
+        get parentStyleSheet(){return null;}
+        get ownerRule(){return null;}
+        get href(){const owner=sheetData.get(this).owner;return owner?.localName==='link'?owner.href:null;}
+        get type(){return 'text/css';}
+        get disabled(){return sheetData.get(this).disabled;}
+        set disabled(value){sheetData.get(this).disabled=Boolean(value);writeSheet(this);}
+        insertRule(text,index=0){return insertCssRule(this,text,index);}
+        deleteRule(index){deleteCssRule(this,index);}
+        replaceSync(text) {
+            const d=sheetData.get(this);
+            if(!d.constructed)throw new DOMException('Only constructed sheets can be replaced','NotAllowedError');
+            const parsed=host.parseCssRules(String(text),false).filter(rule=>rule.kind!==3);
+            for(const rule of d.rules)detachRule(rule);
+            d.rules=parsed.map(rule=>makeRule(rule,this,null));
+        }
+        async replace(text){this.replaceSync(text);return this;}
+        get [Symbol.toStringTag](){return 'CSSStyleSheet';}
+    }
+    Object.assign(globalThis,{CSSRule,CSSRuleList,CSSGroupingRule,CSSStyleRule,CSSNestedDeclarations,CSSMediaRule,CSSLayerBlockRule,CSSLayerStatementRule,CSSStyleSheet});
+    for(const [name,value] of Object.entries({STYLE_RULE:1,IMPORT_RULE:3,MEDIA_RULE:4,FONT_FACE_RULE:5,KEYFRAMES_RULE:7,KEYFRAME_RULE:8,SUPPORTS_RULE:12})) {
+        Object.defineProperty(CSSRule,name,{value,enumerable:true});
+        Object.defineProperty(CSSRule.prototype,name,{value,enumerable:true});
+    }
+    Object.defineProperty(Element.prototype,'sheet',{
+        get(){
+            if(this.localName!=='style' && this.localName!=='link')return null;
+            const old=elementSheets.get(this);
+            const state=host.stylesheetState(this[ID],old?sheetData.get(old).generation:undefined);
+            if(!state)return null;
+            if(state===true)return old;
+            const sheet=new CSSStyleSheet(),data=sheetData.get(sheet);
+            data.owner=this;data.generation=state[0];data.constructed=false;
+            data.rules=host.parseCssRules(state[1],false).map(rule=>makeRule(rule,sheet,null));
+            elementSheets.set(this,sheet);
+            return sheet;
+        },configurable:true,
+    });
+    const documentSheets=new WeakMap();
+    Object.defineProperty(Document.prototype,'styleSheets',{
+        get(){
+            let list=documentSheets.get(this);
+            if(!list){
+                list=new CSSRuleList(cssomToken,()=>Array.from(this.querySelectorAll('style, link')).map(el=>el.sheet).filter(Boolean));
+                documentSheets.set(this,list);
+            }
+            return list;
+        },configurable:true,
+    });
+
     globalThis.Element = Element;
     globalThis.HTMLElement = HTMLElement;
     globalThis.HTMLHtmlElement = HTMLHtmlElement;

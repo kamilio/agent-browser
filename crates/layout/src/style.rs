@@ -718,6 +718,8 @@ pub fn compute_style_for_node_with_viewport(
 }
 
 struct CachedStylesheetEntry {
+    tree_id: u64,
+    source_revision: u64,
     vw_bits: u32,
     vh_bits: u32,
     coarse_pointer: bool,
@@ -748,6 +750,23 @@ fn cached_stylesheet_index(
         })
         .as_deref()
         == Some("true");
+    let tree_id = tree.tree_id();
+    let source_revision = tree.stylesheet_revision();
+    if let Some(hit) = STYLESHEET_INDEX_CACHE.with(|cache| {
+        cache
+            .borrow()
+            .iter()
+            .find(|entry| {
+                entry.tree_id == tree_id
+                    && entry.source_revision == source_revision
+                    && entry.vw_bits == vw_bits
+                    && entry.vh_bits == vh_bits
+                    && entry.coarse_pointer == coarse_pointer
+            })
+            .map(|entry| entry.index.clone())
+    }) {
+        return hit;
+    }
     let style_ids =
         DocumentQueries::query_selector_all(tree, tree.root(), "style, link").unwrap_or_default();
     let mut style_texts = Vec::with_capacity(style_ids.len());
@@ -770,9 +789,12 @@ fn cached_stylesheet_index(
         }
         let Ok(node) = tree.get(id) else { continue };
         let css = if node.tag_name == "link" {
-            tree.link_stylesheet(id).map(str::to_owned)
+            tree.link_stylesheet(id)
+                .map(|css| tree.stylesheet_override(id).unwrap_or(css).to_owned())
         } else {
-            tree.text_content(id).ok()
+            tree.stylesheet_override(id)
+                .map(str::to_owned)
+                .or_else(|| tree.text_content(id).ok())
         };
         if let Some(css) = css {
             let media = node.get_attribute("media").unwrap_or("").trim();
@@ -784,16 +806,20 @@ fn cached_stylesheet_index(
         }
     }
     if let Some(hit) = STYLESHEET_INDEX_CACHE.with(|cache| {
-        let borrow = cache.borrow();
+        let mut borrow = cache.borrow_mut();
         borrow
-            .iter()
+            .iter_mut()
             .find(|entry| {
                 entry.vw_bits == vw_bits
                     && entry.vh_bits == vh_bits
                     && entry.coarse_pointer == coarse_pointer
                     && entry.style_texts == style_texts
             })
-            .map(|entry| entry.index.clone())
+            .map(|entry| {
+                entry.tree_id = tree_id;
+                entry.source_revision = source_revision;
+                entry.index.clone()
+            })
     }) {
         return hit;
     }
@@ -817,6 +843,8 @@ fn cached_stylesheet_index(
             borrow.remove(0);
         }
         borrow.push(CachedStylesheetEntry {
+            tree_id,
+            source_revision,
             vw_bits,
             vh_bits,
             coarse_pointer,
@@ -827,7 +855,7 @@ fn cached_stylesheet_index(
     built
 }
 
-fn split_top_level_commas(input: &str) -> Vec<&str> {
+pub(crate) fn split_top_level_commas(input: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut paren_depth = 0usize;
     let mut bracket_depth = 0usize;
@@ -998,33 +1026,9 @@ fn parse_stylesheet_with_pointer(
             }
             continue;
         }
-        let mut depth = 1usize;
-        let mut idx = open_idx + 1;
-        let mut quote = None;
-        while idx < bytes.len() && depth > 0 {
-            if bytes[idx] == b'\\' {
-                idx = (idx + 2).min(bytes.len());
-                continue;
-            }
-            if let Some(delimiter) = quote {
-                if bytes[idx] == delimiter {
-                    quote = None;
-                }
-            } else if bytes[idx..].starts_with(b"/*") {
-                idx = css[idx + 2..].find("*/").map_or(bytes.len(), |end| idx + end + 4);
-                continue;
-            } else if matches!(bytes[idx], b'\'' | b'"') {
-                quote = Some(bytes[idx]);
-            } else if bytes[idx] == b'{' {
-                depth += 1;
-            } else if bytes[idx] == b'}' {
-                depth -= 1;
-            }
-            idx += 1;
-        }
-        let body_end = if depth == 0 { idx - 1 } else { idx };
+        let (body_end, end) = css_block_end(css, open_idx);
         let body = &css[open_idx + 1..body_end];
-        pos = idx;
+        pos = end;
         // Braces in a custom property's value are a component block, not a rule.
         if parent.is_some()
             && header.split_once(':').is_some_and(|(name, _)| {
@@ -1144,7 +1148,7 @@ fn append_style_rule(
     }
 }
 
-fn nested_selector(selector: &str, parent: &str) -> String {
+pub(crate) fn nested_selector(selector: &str, parent: &str) -> String {
     split_top_level_commas(selector)
         .into_iter()
         .map(|selector| {
@@ -1191,7 +1195,41 @@ fn layer_prelude(header: &str) -> Option<&str> {
     Some(rest.trim())
 }
 
-fn css_rule_boundary(css: &str, start: usize) -> Option<(usize, u8)> {
+pub(crate) fn css_block_end(css: &str, open: usize) -> (usize, usize) {
+    let bytes = css.as_bytes();
+    let mut depth = 1usize;
+    let mut index = open + 1;
+    let mut quote = None;
+    while index < bytes.len() {
+        if bytes[index] == b'\\' {
+            index = (index + 2).min(bytes.len());
+            continue;
+        }
+        if let Some(delimiter) = quote {
+            if bytes[index] == delimiter {
+                quote = None;
+            }
+        } else if bytes[index..].starts_with(b"/*") {
+            index = css[index + 2..]
+                .find("*/")
+                .map_or(bytes.len(), |end| index + end + 4);
+            continue;
+        } else if matches!(bytes[index], b'\'' | b'"') {
+            quote = Some(bytes[index]);
+        } else if bytes[index] == b'{' {
+            depth += 1;
+        } else if bytes[index] == b'}' {
+            depth -= 1;
+            if depth == 0 {
+                return (index, index + 1);
+            }
+        }
+        index += 1;
+    }
+    (index, index)
+}
+
+pub(crate) fn css_rule_boundary(css: &str, start: usize) -> Option<(usize, u8)> {
     let bytes = css.as_bytes();
     let mut index = start;
     let mut quote = None;
@@ -1223,7 +1261,7 @@ fn css_rule_boundary(css: &str, start: usize) -> Option<(usize, u8)> {
     None
 }
 
-fn strip_css_comments(css: &str) -> String {
+pub(crate) fn strip_css_comments(css: &str) -> String {
     let mut out = String::with_capacity(css.len());
     let mut chars = css.chars().peekable();
     let mut quote = None;

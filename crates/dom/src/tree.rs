@@ -455,6 +455,8 @@ pub struct DocumentTree {
     target_element: Option<NodeId>,
     closed: bool,
     close_callbacks: Vec<Box<dyn FnOnce()>>,
+    cssom_stylesheets: BTreeMap<NodeId, (u64, Option<String>)>,
+    stylesheet_revision: u64,
 }
 
 impl fmt::Debug for DocumentTree {
@@ -538,6 +540,8 @@ impl DocumentTree {
             template_documents: BTreeMap::new(),
             nodes,
             linked_stylesheets: BTreeMap::new(),
+            cssom_stylesheets: BTreeMap::new(),
+            stylesheet_revision: 0,
             inline_styles: BTreeMap::new(),
             canvas_bitmaps: BTreeMap::new(),
             canvas_placeholders: BTreeSet::new(),
@@ -616,7 +620,9 @@ impl DocumentTree {
             ));
         }
         self.text_code_units = self.text_code_units - old_units + new_units;
+        self.invalidate_stylesheet(id);
         self.linked_stylesheets.insert(id, (href, css));
+        self.stylesheet_revision += 1;
         self.revision += 1;
         Ok(())
     }
@@ -634,6 +640,114 @@ impl DocumentTree {
             return None;
         }
         Some(css)
+    }
+
+    /// A sheet's DOM source and CSSOM edits have separate lifetimes. Only sheets
+    /// exposed to script need a generation or an override.
+    pub fn stylesheet_state(
+        &mut self,
+        id: NodeId,
+        known: Option<u64>,
+    ) -> Option<(u64, Option<String>)> {
+        let linked = match self.get(id).ok()?.tag_name.as_str() {
+            "style" => false,
+            "link" => {
+                self.link_stylesheet(id)?;
+                true
+            }
+            _ => return None,
+        };
+        // DOM source changes and disconnection remove the registered generation.
+        // A cached sheet needs neither its DOM text nor another ancestor walk.
+        if let Some((generation, _)) = self.cssom_stylesheets.get(&id)
+            && known == Some(*generation)
+        {
+            return Some((*generation, None));
+        }
+        if !self.contains(self.node_document(id), id) {
+            return None;
+        }
+        let generation = self
+            .cssom_stylesheets
+            .entry(id)
+            .or_insert((self.revision, None))
+            .0;
+        let text = if let Some(css) = self.stylesheet_override(id) {
+            css.to_owned()
+        } else if linked {
+            self.link_stylesheet(id)?.to_owned()
+        } else {
+            self.text_content(id).ok()?
+        };
+        Some((generation, Some(text)))
+    }
+
+    pub fn set_stylesheet_text(
+        &mut self,
+        id: NodeId,
+        generation: u64,
+        css: String,
+    ) -> Result<(), DomError> {
+        self.ensure_open()?;
+        let Some((current, text)) = self.cssom_stylesheets.get_mut(&id) else {
+            return Ok(());
+        };
+        if *current != generation {
+            return Ok(());
+        }
+        let old_units = text.as_ref().map_or(0, |s| utf16_code_units(s));
+        let new_units = utf16_code_units(&css);
+        if self.text_code_units - old_units + new_units > self.limits.max_text_code_units {
+            return Err(DomError::ResourceLimit(
+                "Stylesheet text limit exceeded".into(),
+            ));
+        }
+        self.text_code_units = self.text_code_units - old_units + new_units;
+        *text = Some(css);
+        self.stylesheet_revision += 1;
+        self.revision += 1;
+        Ok(())
+    }
+
+    pub fn stylesheet_override(&self, id: NodeId) -> Option<&str> {
+        self.cssom_stylesheets.get(&id)?.1.as_deref()
+    }
+
+    fn invalidate_stylesheet(&mut self, id: NodeId) -> bool {
+        if let Some((_, css)) = self.cssom_stylesheets.remove(&id) {
+            if let Some(css) = css {
+                self.text_code_units -= utf16_code_units(&css);
+            }
+            true
+        } else {
+            false
+        }
+    }
+
+    // A moved subtree can contain sheets whose association must be recreated.
+    // Ordinary documents which never expose CSSOM take only the empty-map check.
+    fn invalidate_subtree_stylesheets(&mut self, root: NodeId) {
+        if self.cssom_stylesheets.is_empty() {
+            return;
+        }
+        let ids: Vec<_> = self
+            .cssom_stylesheets
+            .keys()
+            .copied()
+            .filter(|&id| {
+                let mut node = Some(id);
+                while let Some(id) = node {
+                    if id == root {
+                        return true;
+                    }
+                    node = self.nodes.get(&id).and_then(|n| n.parent);
+                }
+                false
+            })
+            .collect();
+        for id in ids {
+            self.invalidate_stylesheet(id);
+        }
     }
 
     /// One-based position immediately after a parser-inserted script's opening tag.
@@ -781,6 +895,9 @@ impl DocumentTree {
         Ok(())
     }
 
+    #[inline]
+    pub fn stylesheet_revision(&self) -> u64 { self.stylesheet_revision }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }
@@ -812,6 +929,7 @@ impl DocumentTree {
         self.closed = true;
         self.nodes.clear();
         self.linked_stylesheets.clear();
+        self.cssom_stylesheets.clear();
         self.inline_styles.clear();
         self.canvas_placeholders.clear();
         self.canvas_bitmaps.clear();
@@ -1710,6 +1828,13 @@ impl DocumentTree {
             && index.is_some_and(|i| node.attributes[i].1.eq_ignore_ascii_case("file"))
                 != value.eq_ignore_ascii_case("file");
         let ordinary_namespace = stored_namespace.is_none();
+        if !self.cssom_stylesheets.is_empty() && ordinary_namespace
+            && matches!(stored_name.as_str(), "disabled" | "href" | "rel") && node.tag_name == "link" {
+            self.invalidate_stylesheet(element);
+        }
+        if ordinary_namespace && matches!(stored_name.as_str(), "media" | "href" | "rel" | "disabled") {
+            self.stylesheet_revision += 1;
+        }
         if ordinary_namespace && stored_name == "style" {
             self.inline_styles.remove(&element);
         }
@@ -1985,6 +2110,13 @@ impl DocumentTree {
                 node.control.selected = Some(false);
             }
         }
+        if namespace.is_none() && matches!(name.as_str(), "media" | "href" | "rel" | "disabled") {
+            self.stylesheet_revision += 1;
+        }
+        if !self.cssom_stylesheets.is_empty() && namespace.is_none()
+            && matches!(name.as_str(), "disabled" | "href" | "rel") && node.tag_name == "link" {
+            self.invalidate_stylesheet(element);
+        }
         self.revision += 1;
         Ok(true)
     }
@@ -2038,8 +2170,10 @@ impl DocumentTree {
             if let Some(units) = self.unpaired_data.get_mut(&id) {
                 units.extend(data.encode_utf16());
             }
+            self.invalidate_stylesheet(parent);
             self.get_mut(id)?.data.push_str(data);
             self.text_code_units += added;
+            self.stylesheet_revision += 1;
             self.revision += 1;
             return Ok(());
         }
@@ -2064,6 +2198,14 @@ impl DocumentTree {
         }
         if node.data == data {
             if self.unpaired_data.remove(&node_id).is_some() {
+                self.stylesheet_revision += 1;
+                self.revision += 1;
+            }
+            let parent = node.parent;
+            if let Some(parent) = parent
+                && self.invalidate_stylesheet(parent)
+            {
+                self.stylesheet_revision += 1;
                 self.revision += 1;
             }
             return Ok(());
@@ -2080,8 +2222,10 @@ impl DocumentTree {
         self.unpaired_data.remove(&node_id);
         data.clone_into(&mut node.data);
         if let Some(id) = parent {
+            self.invalidate_stylesheet(id);
             self.clamp_textarea_selection(id)?;
         }
+        self.stylesheet_revision += 1;
         self.revision += 1;
         Ok(())
     }
@@ -2294,9 +2438,13 @@ impl DocumentTree {
                 && let Some(old_parent_node) = self.nodes.get_mut(&old_parent)
             {
                 old_parent_node.children.retain(|&c| c != inc_id);
+                self.invalidate_subtree_stylesheets(inc_id);
+                self.invalidate_stylesheet(old_parent);
                 self.clamp_textarea_selection(old_parent)?;
             }
             let parent_node = self.nodes.get_mut(&parent_id).unwrap();
+            let style_changed =
+                !self.cssom_stylesheets.is_empty() && parent_node.tag_name == "style";
             if let Some(before) = reference {
                 // Foster-parented nodes usually precede the last child (the open table).
                 let idx = if parent_node.children.last() == Some(&before) {
@@ -2312,7 +2460,11 @@ impl DocumentTree {
             } else {
                 parent_node.children.push(inc_id);
             }
+            if style_changed {
+                self.invalidate_stylesheet(parent_id);
+            }
         }
+        self.stylesheet_revision += 1;
         self.revision += 1;
         Ok(child_id)
     }
@@ -2325,6 +2477,10 @@ impl DocumentTree {
     // Return the following sibling while the removal index is known.
     fn detach(&mut self, child_id: NodeId) -> Result<Option<NodeId>, DomError> {
         let parent = self.get(child_id)?.parent;
+        if let Some(parent) = parent {
+            self.invalidate_subtree_stylesheets(child_id);
+            self.invalidate_stylesheet(parent);
+        }
         let mut next = None;
         if parent.is_some() && !self.iterators.is_empty() {
             self.adjust_iterators_before_removal(child_id);
@@ -2344,6 +2500,7 @@ impl DocumentTree {
         if let Some(child_node) = self.nodes.get_mut(&child_id) {
             child_node.parent = None;
         }
+        self.stylesheet_revision += 1;
         self.revision += 1;
         Ok(next)
     }
