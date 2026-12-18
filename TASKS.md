@@ -365,16 +365,19 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
-- [ ] Classify the intermittent forced Zoom video-channel recovery failure before
-  claiming reliable recovery. One live run passed all three two-source video
-  intervals, then failed with an unclassified operation error during recovery.
-  The instrumented repeat reconnected in 305 ms, kept the media workers, met the
-  frame/gap limits and passed photo, participant-audio and stored-PCM checks.
-  The unchanged `26167303` baseline also passed the instrumented live check.
-  Recovery checks now distinguish child discovery, reconnection and continuity,
-  and report transport state/counters without signaling contents. Reproduce and
-  classify the failed run; a later successful run does not explain it. Preserve
-  the 15-second reconnect deadline and existing video/audio acceptance limits.
+- [ ] Fix intermittent forced Zoom video-channel recovery continuity failures.
+  Two further live runs passed ordinary chat and all three two-source video
+  intervals, then failed the post-reconnect continuity gate. The measured run
+  reconnected in 609 ms and retained a ready decoder with zero errors, but
+  video gaps reached 978 and 923 ms against the 500 ms limit. Frame rate and
+  freshness recovered. Earlier passing candidate and unchanged-baseline runs
+  do not explain this variation. Recovery diagnostics now report reconnect
+  timing, frame deltas, gaps and freshness before assertion. A later candidate
+  passed three successive recoveries in 102, 309 and 204 ms, with video gaps
+  below 282 ms, followed by photo, participant-audio and stored-PCM acceptance.
+  The failed runs stopped at the first recovery. Identify and fix the intermittent
+  interruption before claiming reliable recovery.
+  Preserve the 15-second reconnect deadline and existing video/audio limits.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1
   with `LOGIN_FAILED` after two successful logins and renewals. Instrumented

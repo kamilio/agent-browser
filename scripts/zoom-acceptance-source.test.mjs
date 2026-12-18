@@ -43,9 +43,9 @@ test.skipIf(process.env.ZOOM_SOURCE_TEST !== "1")(
         assert(Date.now() < until, "Fixture navigation timed out");
         await Bun.sleep(20);
       }
-      await evaluate(`(${installZoomAcceptanceSource.toString()})()`);
+      // Select the initial stimulus before a timer can enqueue an animated frame.
+      await evaluate(`(${installZoomAcceptanceSource.toString()})(); __zoomAcceptance.fullFrame=false`);
       const result = await evaluate(`(async () => {
-      __zoomAcceptance.fullFrame=false;
       const stream = await navigator.mediaDevices.getUserMedia({audio:true,video:true});
       const context = new AudioContext({sampleRate:48000}); await context.resume();
       const input = context.createMediaStreamSource(stream), processor = context.createScriptProcessor(2048,1,1);
@@ -61,7 +61,10 @@ test.skipIf(process.env.ZOOM_SOURCE_TEST !== "1")(
         for(let i=0;i<a.length;i+=4) if(a[i]!==b[i] || a[i+1]!==b[i+1] || a[i+2]!==b[i+2]) count++;
         return count;
       };
-      await new Promise(resolve => setTimeout(resolve,200));
+      // Observe fresh captured frames, not the initial refresh frame, which can
+      // use a different pixel format from subsequent canvas captures.
+      const nextFrame = () => new Promise(resolve => video.requestVideoFrameCallback(resolve));
+      await nextFrame(); await nextFrame();
       const before=pixel();
       await __zoomAcceptance.play(${JSON.stringify(audio.playoutTonePcm(733, 2).toString("base64"))});
       await new Promise(resolve => setTimeout(resolve,200));
@@ -77,7 +80,7 @@ test.skipIf(process.env.ZOOM_SOURCE_TEST !== "1")(
     })()`);
       audio.assertContinuousTone(audio.toneStats([Buffer.from(result.pcm, "base64")], 733), 2);
       // A moving 32×40 patch changes at most its old and new positions.
-      assert(result.patchPixels > 0 && result.patchPixels <= 32 * 40 * 2);
+      assert(result.patchPixels > 0 && result.patchPixels <= 32 * 40 * 2, `Unexpected patch pixel count: ${result.patchPixels}`);
       assert(result.fullPixels > 640 * 360 * 0.95, "Full-frame stimulus must change the whole grid");
       assert(result.state.frames >= 60);
       assert.equal(result.state.audioState, "running");

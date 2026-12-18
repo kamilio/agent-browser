@@ -582,54 +582,69 @@ try {
       report("received-video-failed", { fullFrame });
     }
   }
-  stage = "native-channel-recovery";
-  const recoveryBefore = await videoStats();
-  assert.equal(recoveryBefore.transport?.state, "open", "Native transport must be open before recovery");
-  stage = "native-channel-child";
-  const children = [];
-  for (const pid of readdirSync("/proc").filter(name => /^\d+$/.test(name))) {
-    try {
-      if (readlinkSync(`/proc/${pid}/exe`) !== binary) continue;
-      const args = readFileSync(`/proc/${pid}/cmdline`).toString().split("\0");
-      if (args[1] !== "--zoom-data-channel") continue;
-      // Follow process parents rather than transient Rust/Bun worker threads.
-      let parent = Number(pid);
-      while (parent > 1 && parent !== native.browser.child.pid) {
-        const status = readFileSync(`/proc/${parent}/status`, "utf8");
-        parent = Number(status.match(/^PPid:\s+(\d+)/m)?.[1]);
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    stage = "native-channel-recovery";
+    const recoveryBefore = await videoStats();
+    assert.equal(recoveryBefore.transport?.state, "open", "Native transport must be open before recovery");
+    stage = "native-channel-child";
+    const children = [];
+    for (const pid of readdirSync("/proc").filter(name => /^\d+$/.test(name))) {
+      try {
+        if (readlinkSync(`/proc/${pid}/exe`) !== binary) continue;
+        const args = readFileSync(`/proc/${pid}/cmdline`).toString().split("\0");
+        if (args[1] !== "--zoom-data-channel") continue;
+        // Follow process parents rather than transient Rust/Bun worker threads.
+        let parent = Number(pid);
+        while (parent > 1 && parent !== native.browser.child.pid) {
+          const status = readFileSync(`/proc/${parent}/status`, "utf8");
+          parent = Number(status.match(/^PPid:\s+(\d+)/m)?.[1]);
+        }
+        if (parent === native.browser.child.pid) children.push(Number(pid));
+      } catch (error) {
+        if (error.code !== "ENOENT" && error.code !== "ESRCH" && error.code !== "EACCES") throw error;
       }
-      if (parent === native.browser.child.pid) children.push(Number(pid));
-    } catch (error) {
-      if (error.code !== "ENOENT" && error.code !== "ESRCH" && error.code !== "EACCES") throw error;
     }
+    assert.equal(children.length, 1, "Expected one transport child owned by the candidate");
+    const recoveryBegan = Date.now();
+    process.kill(children[0], "SIGTERM");
+    stage = "native-channel-reconnect";
+    let lastRecovery;
+    await wait(async () => {
+      const stats = await videoStats();
+      const state = JSON.stringify(stats.transport);
+      if (state !== lastRecovery) {
+        lastRecovery = state;
+        report("native-channel-recovery-state", { attempt, ...stats.transport });
+      }
+      return stats.transport?.reconnects === recoveryBefore.transport.reconnects + 1 &&
+        stats.transport.state === "open" && stats.transport.received > recoveryBefore.transport.received;
+    }, 15000, "Native transport did not recover");
+    const recoveredMs = Date.now() - recoveryBegan;
+    stage = "native-channel-continuity";
+    await Bun.sleep(10000);
+    const recoveryAfter = await videoStats(), recoveryEnd = Date.now();
+    report("native-channel-recovery-measured", {
+      attempt,
+      milliseconds: recoveredMs,
+      seconds: (recoveryEnd - recoveryBegan) / 1000,
+      ready: recoveryAfter.ready,
+      errors: recoveryAfter.errors,
+      sources: recoveryAfter.sources.map(source => ({
+        frames: source.frames - recoveryBefore.sources.find(prior => prior.id === source.id)?.frames,
+        maxGapMs: source.maxGapMs,
+        ageMs: recoveryEnd - source.lastFrameAt,
+      })),
+    });
+    assert.deepEqual(recoveryAfter.workers.map(row => row.health.threadId),
+      recoveryBefore.workers.map(row => row.health.threadId), "Transport recovery restarted a media worker");
+    video.assertNativeReceivedVideo(recoveryBefore, recoveryAfter, (recoveryEnd - recoveryBegan) / 1000, recoveryEnd);
+    report("native-channel-recovered", {
+      attempt,
+      milliseconds: recoveredMs,
+      ...recoveryAfter.transport,
+      maxGapMs: recoveryAfter.sources.map(source => source.maxGapMs),
+    });
   }
-  assert.equal(children.length, 1, "Expected one transport child owned by the candidate");
-  const recoveryBegan = Date.now();
-  process.kill(children[0], "SIGTERM");
-  stage = "native-channel-reconnect";
-  let lastRecovery;
-  await wait(async () => {
-    const stats = await videoStats();
-    const state = JSON.stringify(stats.transport);
-    if (state !== lastRecovery) {
-      lastRecovery = state;
-      report("native-channel-recovery-state", stats.transport);
-    }
-    return stats.transport?.reconnects === recoveryBefore.transport.reconnects + 1 &&
-      stats.transport.state === "open" && stats.transport.received > recoveryBefore.transport.received;
-  }, 15000, "Native transport did not recover");
-  const recoveredMs = Date.now() - recoveryBegan;
-  stage = "native-channel-continuity";
-  await Bun.sleep(10000);
-  const recoveryAfter = await videoStats(), recoveryEnd = Date.now();
-  assert.deepEqual(recoveryAfter.workers.map(row => row.health.threadId),
-    recoveryBefore.workers.map(row => row.health.threadId), "Transport recovery restarted a media worker");
-  video.assertNativeReceivedVideo(recoveryBefore, recoveryAfter, (recoveryEnd - recoveryBegan) / 1000, recoveryEnd);
-  report("native-channel-recovered", {
-    milliseconds: recoveredMs,
-    ...recoveryAfter.transport,
-    maxGapMs: recoveryAfter.sources.map(source => source.maxGapMs),
-  });
   stage = "received-video-photo";
   try {
     const photo = await native.connection.capturePhoto(abort.signal);
