@@ -370,17 +370,22 @@ prototype results do not establish support in the deployed browser.
 ## Full-suite and live-site coverage
 
 - [ ] Fix intermittent forced Zoom video-channel recovery continuity failures.
-  Two further live runs passed ordinary chat and all three two-source video
-  intervals, then failed the post-reconnect continuity gate. The measured run
-  reconnected in 609 ms and retained a ready decoder with zero errors, but
-  video gaps reached 978 and 923 ms against the 500 ms limit. Frame rate and
-  freshness recovered. Earlier passing candidate and unchanged-baseline runs
-  do not explain this variation. Recovery diagnostics now report reconnect
-  timing, frame deltas, gaps and freshness before assertion. A later candidate
-  passed three successive recoveries in 102, 309 and 204 ms, with video gaps
-  below 282 ms, followed by photo, participant-audio and stored-PCM acceptance.
-  The failed runs stopped at the first recovery. Identify and fix the intermittent
-  interruption before claiming reliable recovery.
+  The current candidate reconnected in 608 ms on a slower endpoint but still
+  produced 863/877 ms decoded-frame gaps. The first native packet arrived at
+  529 ms; offer preparation took 2 ms, while ICE, DTLS and SCTP each consumed
+  one or more roughly 70 ms network round trips. The same candidate passed a
+  full live run on a faster endpoint, including three restarts in 305, 307 and
+  104 ms, gaps below 276 ms, photo, participant audio and stored PCM. The separate
+  receive-batch race that discarded a handshake after a successful ICE response
+  is fixed and has a failing-before/passing-after regression; it does not explain
+  these measured handshake times. Restore continuity through slow handshakes,
+  not just eventual reconnection. A two-second retry delay let WebSocket video
+  resume only after roughly a second and still produced 958/981 ms gaps; that
+  delay was reverted. Diagnostics now retain per-attempt phase timings, source
+  progress and socket counters; a continuity failure still fails the run while
+  allowing later restarts and independent media checks to complete. Socket
+  counters include the legacy synthetic
+  control events, so use actual decoded frames to establish fallback progress.
   Preserve the 15-second reconnect deadline and existing video/audio limits.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1

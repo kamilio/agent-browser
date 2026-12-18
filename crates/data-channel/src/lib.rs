@@ -31,9 +31,47 @@ fn output(kind: u8, data: &[u8]) -> io::Result<()> {
     out.flush()
 }
 
+// Fixed phase IDs and elapsed milliseconds only; never include signaling data.
+fn phase(id: u8, started: Instant) -> io::Result<()> {
+    let mut bytes = [0; 5];
+    bytes[0] = id;
+    bytes[1..].copy_from_slice(&(started.elapsed().as_millis() as u32).to_le_bytes());
+    output(4, &bytes)
+}
+
+fn receive_packet(
+    ice: &mut IceAgent,
+    dtls: &mut dtls::Peer,
+    destination: Option<SocketAddr>,
+    now: Instant,
+    local: SocketAddr,
+    source: SocketAddr,
+    bytes: &[u8],
+) {
+    if bytes.first().is_some_and(|b| *b < 2) {
+        if let Ok(message) = StunMessage::parse(bytes) {
+            ice.handle_packet(
+                now,
+                StunPacket {
+                    proto: Protocol::Udp,
+                    source,
+                    destination: local,
+                    message,
+                },
+            );
+        }
+    } else if destination == Some(source) || ice.has_viable_remote_candidate(source) {
+        // Connectivity can succeed earlier in this batch, before its queued
+        // nomination event updates the send destination. Keep the peer's first
+        // handshake packet instead of forcing a retransmission.
+        dtls.receive(bytes);
+    }
+}
+
 /// Private child-process protocol used by the Zoom media publisher. No page or
 /// browser engine is started. The parent owns signaling, lifetime and fallback.
 pub fn run(gateway: &str) -> io::Result<()> {
+    let started = Instant::now();
     let route = (gateway, 443)
         .to_socket_addrs()?
         .find(SocketAddr::is_ipv4)
@@ -44,6 +82,7 @@ pub fn run(gateway: &str) -> io::Result<()> {
     drop(routing);
     socket.set_nonblocking(true)?;
     let local = socket.local_addr()?;
+    phase(0, started)?;
     let mut ice = IceAgent::new(IceCreds::new());
     ice.set_controlling(true);
     let candidate = Candidate::host(local, "udp").map_err(|_| invalid())?;
@@ -67,6 +106,7 @@ pub fn run(gateway: &str) -> io::Result<()> {
         candidate.to_sdp_string()
     );
     output(3, offer.as_bytes())?;
+    phase(1, started)?;
     let mut header = [0; 5];
     let mut stdin = io::stdin().lock();
     stdin.read_exact(&mut header)?;
@@ -76,6 +116,7 @@ pub fn run(gateway: &str) -> io::Result<()> {
     }
     let mut answer = vec![0; size];
     stdin.read_exact(&mut answer)?;
+    phase(2, started)?;
     drop(stdin);
     let answer = std::str::from_utf8(&answer).map_err(|_| invalid())?;
     let field = |name: &str| {
@@ -131,6 +172,7 @@ pub fn run(gateway: &str) -> io::Result<()> {
     let stream_id = if active { 0 } else { 1 };
     let mut channel_requested = false;
     let mut opened = false;
+    let mut received = false;
     let mut buf = [0; 65536];
     let start = Instant::now();
     loop {
@@ -147,22 +189,15 @@ pub fn run(gateway: &str) -> io::Result<()> {
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) => return Err(e),
             };
-            let bytes = &buf[..len];
-            if bytes.first().is_some_and(|b| *b < 2) {
-                if let Ok(message) = StunMessage::parse(bytes) {
-                    ice.handle_packet(
-                        now,
-                        StunPacket {
-                            proto: Protocol::Udp,
-                            source,
-                            destination: local,
-                            message,
-                        },
-                    );
-                }
-            } else if destination == Some(source) {
-                dtls.receive(bytes);
-            }
+            receive_packet(
+                &mut ice,
+                &mut dtls,
+                destination,
+                now,
+                local,
+                source,
+                &buf[..len],
+            );
         }
         ice.handle_timeout(now);
         while let Some(p) = ice.poll_transmit() {
@@ -173,7 +208,12 @@ pub fn run(gateway: &str) -> io::Result<()> {
                 IceAgentEvent::NominatedSend {
                     destination: remote,
                     ..
-                } => destination = Some(remote),
+                } => {
+                    if destination.is_none() {
+                        phase(3, started)?;
+                    }
+                    destination = Some(remote);
+                }
                 IceAgentEvent::IceConnectionStateChange(state) if state.is_disconnected() => {
                     return Err(io::Error::new(
                         io::ErrorKind::ConnectionAborted,
@@ -191,6 +231,7 @@ pub fn run(gateway: &str) -> io::Result<()> {
             if dtls.ready() {
                 if sctp.is_none() {
                     dtls.check_peer(fingerprint);
+                    phase(4, started)?;
                     sctp = Some(sctp::Sctp::new(active));
                 }
                 let s = sctp.as_mut().unwrap();
@@ -201,10 +242,12 @@ pub fn run(gateway: &str) -> io::Result<()> {
                     dtls.write(&packet);
                 }
                 if s.connected && !channel_requested {
+                    phase(5, started)?;
                     s.open(stream_id, "ZoomWebclientVideoDataChannel");
                     channel_requested = true;
                 }
                 if !opened && s.opened.contains(&stream_id) {
+                    phase(6, started)?;
                     opened = true;
                     output(2, b"open")?;
                 }
@@ -221,6 +264,10 @@ pub fn run(gateway: &str) -> io::Result<()> {
                     if id != stream_id || ppi != Ppi::Binary {
                         return Err(invalid());
                     }
+                    if !received {
+                        phase(7, started)?;
+                        received = true;
+                    }
                     output(1, &data)?;
                 }
             }
@@ -235,6 +282,68 @@ pub fn run(gateway: &str) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn handshake_follows_ice_response_in_the_same_receive_batch() {
+        let local = "127.0.0.1:10000".parse().unwrap();
+        let remote = "127.0.0.1:10001".parse().unwrap();
+        let mut ice = IceAgent::new(IceCreds::new());
+        let mut peer = IceAgent::new(IceCreds::new());
+        ice.set_controlling(true);
+        peer.set_controlling(false);
+        ice.set_remote_credentials(peer.local_credentials().clone());
+        peer.set_remote_credentials(ice.local_credentials().clone());
+        let ours = Candidate::host(local, "udp").unwrap();
+        let theirs = Candidate::host(remote, "udp").unwrap();
+        ice.add_local_candidate(ours.clone());
+        ice.add_remote_candidate(theirs.clone());
+        peer.add_local_candidate(theirs);
+        peer.add_remote_candidate(ours);
+        let now = Instant::now();
+        ice.handle_timeout(now);
+        let check = ice.poll_transmit().expect("initial connectivity check");
+        peer.handle_packet(
+            now,
+            StunPacket {
+                proto: Protocol::Udp,
+                source: local,
+                destination: remote,
+                message: StunMessage::parse(&check.contents).unwrap(),
+            },
+        );
+        let reply = peer.poll_transmit().expect("connectivity response");
+        let mut server = dtls::Peer::new(false);
+        let mut client = dtls::Peer::new(true);
+        client.handshake();
+        let hello = client.drain();
+        assert!(!hello.is_empty());
+
+        // A UDP receive batch can contain the connectivity response followed
+        // immediately by ClientHello. NominatedSend is still queued until the
+        // batch has drained, so the application has not set its destination.
+        receive_packet(
+            &mut ice,
+            &mut server,
+            None,
+            now,
+            local,
+            remote,
+            &reply.contents,
+        );
+        assert!(ice.has_viable_remote_candidate(remote));
+        for packet in hello {
+            receive_packet(&mut ice, &mut server, None, now, local, remote, &packet);
+        }
+        assert!(
+            std::iter::from_fn(|| ice.poll_event())
+                .any(|event| matches!(event, IceAgentEvent::NominatedSend { .. }))
+        );
+        server.handshake();
+        assert!(
+            !server.drain().is_empty(),
+            "ClientHello was discarded before nomination was polled"
+        );
+    }
 
     #[test]
     fn native_channel_preserves_fragmented_messages_and_datagram_boundaries() {

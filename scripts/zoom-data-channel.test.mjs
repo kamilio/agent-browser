@@ -20,10 +20,16 @@ test("a failed child closes Zoom signaling before reconnecting and shutdown rele
 		`#!${process.execPath}
 import { MediaDecoder, mediaWriter } from ${JSON.stringify(protocol)};
 const write = mediaWriter(process.stdout);
+write(4, Buffer.from([0, 1, 0, 0, 0]));
 write(3, String(process.pid));
 const decoder = new MediaDecoder((kind, data) => {
-  if (kind === 3) write(2, "open");
-  else write(1, data);
+  if (kind === 3) {
+    write(4, Buffer.from([6, 2, 0, 0, 0]));
+    write(2, "open");
+  } else {
+    write(4, Buffer.from([7, 3, 0, 0, 0]));
+    write(1, data);
+  }
 });
 process.stdin.on("data", bytes => decoder.push(bytes));
 process.stdin.on("end", () => process.exit());
@@ -69,8 +75,20 @@ process.stdin.on("end", () => process.exit());
 			() => {},
 		);
 		await wait(() => transport.stats.state === "open");
+		expect(transport.stats.timing.native).toEqual({ route: 1, open: 2 });
+		worker.dispatchEvent(new MessageEvent("message", {
+			data: { __agentBrowserDataChannel: { kind: "data", data: new Uint8Array([42]) } },
+		}));
+		await wait(() => packets.length === 1);
+		expect(transport.stats.timing.native.firstData).toBe(3);
+		expect(transport.stats.timing.firstData).toBeGreaterThanOrEqual(transport.stats.timing.open);
+		packets.length = 0;
 		process.kill(pids[0]);
 		await wait(() => pids.length === 2 && transport.stats.state === "open");
+		expect(transport.stats.timing.native).toEqual({ route: 1, open: 2 });
+		expect(transport.stats.timing.firstData).toBeUndefined();
+		expect(transport.stats.timing.answer).toBeGreaterThanOrEqual(transport.stats.timing.offer);
+		expect(transport.stats.timing.open).toBeGreaterThanOrEqual(transport.stats.timing.answer);
 		expect(events).toEqual([
 			"offer",
 			"open",

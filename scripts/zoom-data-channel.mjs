@@ -69,13 +69,18 @@ export function zoomDataChannel(binary, gateway, worker, offer, closed, log) {
 		reconnects: 0,
 		offers: 0,
 		answers: 0,
+		timing: {},
 	};
+	const phases = ["route", "offer", "answer", "ice", "dtls", "sctp", "open", "firstData"];
+	let started;
 	const post = (kind, data) =>
 		worker.postMessage({ __agentBrowserDataChannel: { kind, data } });
 	const start = () => {
 		if (stopped) return;
 		opened = false;
 		stats.state = "connecting";
+		started = performance.now();
+		stats.timing = { native: {} };
 		let offered = false;
 		const process = (child = spawn(binary, ["--zoom-data-channel", gateway], {
 			stdio: ["pipe", "pipe", "ignore"],
@@ -83,18 +88,23 @@ export function zoomDataChannel(binary, gateway, worker, offer, closed, log) {
 		write = mediaWriter(process.stdin);
 		const decoder = new MediaDecoder((kind, bytes) => {
 			if (kind === 3) {
+				stats.timing.offer = performance.now() - started;
 				offered = true;
 				stats.offers++;
 				offer(bytes.toString());
 			} else if (kind === 2 && bytes.toString() === "open") {
+				stats.timing.open = performance.now() - started;
 				clearTimeout(deadline);
 				opened = true;
 				stats.state = "open";
 				post("open");
 				log("native video data channel opened");
 			} else if (kind === 1 && opened) {
+				stats.timing.firstData ??= performance.now() - started;
 				stats.received++;
 				post("data", bytes);
+			} else if (kind === 4 && bytes.length === 5 && bytes[0] < phases.length) {
+				stats.timing.native[phases[bytes[0]]] = bytes.readUInt32LE(1);
 			} else throw Error("Invalid data-channel response");
 		});
 		process.stdout.on("data", (bytes) => {
@@ -163,6 +173,7 @@ export function zoomDataChannel(binary, gateway, worker, offer, closed, log) {
 			if (!opened && write) {
 				try {
 					write(3, sdp);
+					stats.timing.answer = performance.now() - started;
 					stats.answers++;
 				} catch {
 					child?.kill();

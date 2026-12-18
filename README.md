@@ -329,8 +329,11 @@ its existing encoded packets. SDP travels over the authenticated Zoom signaling
 connection. The SDK network worker retains packet routing and bandwidth feedback;
 its WebSocket transport remains the fallback when the data channel closes.
 `stats.videoTransport` reports connection state, packet counts, offer/answer
-counts and reconnects. The transport runs as an owned browser subprocess and
-reconnects without replacing the audio publisher.
+counts and reconnects. Its `timing` fields measure elapsed milliseconds from
+spawning the helper; `timing.native` measures route lookup, offer, answer, ICE,
+DTLS, SCTP, channel opening and first packet from the helper's entry point.
+Both sets reset on each connection attempt. The transport runs as an owned
+browser subprocess and reconnects without replacing the audio publisher.
 This is Zoom's video packet transport, not a general `RTCPeerConnection` page
 API. It currently uses IPv4 UDP candidates, SHA-256 fingerprints and SCTP port
 5000. Networks that cannot establish that UDP path retain the SDK's WebSocket

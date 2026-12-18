@@ -611,10 +611,17 @@ try {
     let lastRecovery;
     await wait(async () => {
       const stats = await videoStats();
-      const state = JSON.stringify(stats.transport);
+      const state = JSON.stringify([stats.transport, stats.sources.map(source => source.frames)]);
       if (state !== lastRecovery) {
         lastRecovery = state;
-        report("native-channel-recovery-state", { attempt, ...stats.transport });
+        report("native-channel-recovery-state", { attempt, milliseconds: Date.now() - recoveryBegan,
+          ...stats.transport,
+          sources: stats.sources.map(source => ({
+            frames: source.frames - recoveryBefore.sources.find(prior => prior.id === source.id)?.frames,
+            ageMs: Date.now() - source.lastFrameAt,
+          })),
+          sockets: stats.workers.find(row => row.worker === "video-network")?.health.sockets,
+        });
       }
       return stats.transport?.reconnects === recoveryBefore.transport.reconnects + 1 &&
         stats.transport.state === "open" && stats.transport.received > recoveryBefore.transport.received;
@@ -629,6 +636,7 @@ try {
       seconds: (recoveryEnd - recoveryBegan) / 1000,
       ready: recoveryAfter.ready,
       errors: recoveryAfter.errors,
+      transport: recoveryAfter.transport,
       sources: recoveryAfter.sources.map(source => ({
         frames: source.frames - recoveryBefore.sources.find(prior => prior.id === source.id)?.frames,
         maxGapMs: source.maxGapMs,
@@ -637,13 +645,20 @@ try {
     });
     assert.deepEqual(recoveryAfter.workers.map(row => row.health.threadId),
       recoveryBefore.workers.map(row => row.health.threadId), "Transport recovery restarted a media worker");
-    video.assertNativeReceivedVideo(recoveryBefore, recoveryAfter, (recoveryEnd - recoveryBegan) / 1000, recoveryEnd);
-    report("native-channel-recovered", {
-      attempt,
-      milliseconds: recoveredMs,
-      ...recoveryAfter.transport,
-      maxGapMs: recoveryAfter.sources.map(source => source.maxGapMs),
-    });
+    try {
+      video.assertNativeReceivedVideo(recoveryBefore, recoveryAfter, (recoveryEnd - recoveryBegan) / 1000, recoveryEnd);
+      report("native-channel-recovered", {
+        attempt,
+        milliseconds: recoveredMs,
+        ...recoveryAfter.transport,
+        maxGapMs: recoveryAfter.sources.map(source => source.maxGapMs),
+      });
+    } catch (error) {
+      // Keep the run failed, but still measure later restarts and independent
+      // photo, audio and stored-PCM gates, as with ordinary video intervals.
+      failure ??= error;
+      report("native-channel-continuity-failed", { attempt, workersRetained: true });
+    }
   }
   stage = "received-video-photo";
   try {

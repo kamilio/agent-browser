@@ -43,7 +43,8 @@ async function run(active) {
 		exited = new Promise((resolve) => native.on("close", resolve));
 		native.on("error", () => fail(Error("candidate could not start")));
 		const write = mediaWriter(native.stdin),
-			received = [];
+			received = [],
+			phases = [];
 		const sizes = [1, 300, 1100, 4096, 32768];
 		const decoder = new MediaDecoder((kind, data) => {
 			if (kind === 3) offer.resolve(data.toString());
@@ -53,6 +54,12 @@ async function run(active) {
 				assert(data.every((b) => b === data.length % 251));
 				received.push(data.length);
 				if (received.length === 5) done.resolve();
+			} else if (kind === 4) {
+				assert.equal(data.length, 5);
+				assert.equal(data[0], phases.length);
+				const milliseconds = data.readUInt32LE(1);
+				assert(milliseconds >= (phases.at(-1) ?? 0));
+				phases.push(milliseconds);
 			}
 		});
 		native.stdout.on("data", (b) => {
@@ -98,6 +105,7 @@ async function run(active) {
 		assert(!r.exceptionDetails);
 		write(3, r.result.value);
 		await done.promise;
+		assert.equal(phases.length, 8);
 		assert.deepEqual(
 			received.sort((a, b) => a - b),
 			sizes,
