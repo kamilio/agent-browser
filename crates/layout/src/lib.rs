@@ -2185,112 +2185,126 @@ fn eval_supports_declaration(decl: &str) -> bool {
     supports_css_property(prop)
 }
 
-/// Property names exposed by the native CSS interfaces, independent of values.
-pub fn supports_css_property(prop: &str) -> bool {
-    let canonical = canonical_css_property(prop);
-    if FONT_LONGHANDS.contains(&canonical) {
-        return true;
-    }
-    matches!(
-        canonical,
-        "display"
-            | "visibility"
-            | "position"
-            | "top"
-            | "right"
-            | "bottom"
-            | "left"
-            | "width"
-            | "height"
-            | "min-width"
-            | "max-width"
-            | "min-height"
-            | "max-height"
-            | "margin"
-            | "margin-top"
-            | "margin-right"
-            | "margin-bottom"
-            | "margin-left"
-            | "padding"
-            | "padding-top"
-            | "padding-right"
-            | "padding-bottom"
-            | "padding-left"
-            | "border"
-            | "border-width"
-            | "border-style"
-            | "border-color"
-            | "border-top"
-            | "border-right"
-            | "border-bottom"
-            | "border-left"
-            | "border-top-width"
-            | "border-right-width"
-            | "border-bottom-width"
-            | "border-left-width"
-            | "border-top-style"
-            | "border-right-style"
-            | "border-bottom-style"
-            | "border-left-style"
-            | "border-top-color"
-            | "border-right-color"
-            | "border-bottom-color"
-            | "border-left-color"
-            | "border-radius"
-            | "caption-side"
-            | "border-collapse"
-            | "border-spacing"
-            | "outline"
-            | "outline-width"
-            | "outline-style"
-            | "outline-color"
-            | "outline-offset"
-            | "color"
-            | "background"
-            | "background-color"
-            | "background-image"
-            | "background-position"
-            | "opacity"
-            | "font"
-            | "font-variant"
-            | "font-size"
-            | "font-weight"
-            | "font-family"
-            | "line-height"
-            | "text-align"
-            | "text-transform"
-            | "text-indent"
-            | "text-decoration"
-            | "text-decoration-line"
-            | "text-decoration-color"
-            | "text-decoration-thickness"
-            | "text-underline-offset"
-            | "word-spacing"
-            | "overflow"
-            | "overflow-x"
-            | "overflow-y"
-            | "overflow-wrap"
-            | "direction"
-            | "unicode-bidi"
-            | "float"
-            | "clear"
-            | "transform"
-            | "animation-name"
-            | "flex"
-            | "flex-direction"
-            | "justify-content"
-            | "align-items"
-            | "gap"
-            | "grid-template-columns"
-            | "box-sizing"
-            | "pointer-events"
-            | "cursor"
-            | "accent-color"
-            | "caret-color"
-            | "list-style"
-            | "list-style-type"
-            | "content"
-    )
+// Keep reflection and membership on the same property registry. The generated
+// match retains the existing constant-string lookup on ordinary style reads.
+macro_rules! css_properties {
+    (longhands: [$($longhand:literal),* $(,)?], shorthands: [$($shorthand:literal),* $(,)?]) => {
+        pub fn supports_css_property(prop: &str) -> bool {
+            let canonical = canonical_css_property(prop);
+            FONT_LONGHANDS.contains(&canonical)
+                || matches!(canonical, $($longhand)|* | $($shorthand)|*)
+        }
+
+        pub fn computed_css_properties() -> &'static [&'static str] {
+            static NAMES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+                let mut names = vec![$($longhand),*];
+                names.extend(FONT_LONGHANDS);
+                names.sort_unstable();
+                names
+            });
+            &NAMES
+        }
+    };
+}
+
+css_properties! {
+    longhands: [
+        "accent-color",
+        "align-items",
+        "animation-name",
+        "background-color",
+        "background-image",
+        "border-bottom-color",
+        "border-bottom-style",
+        "border-bottom-width",
+        "border-collapse",
+        "border-left-color",
+        "border-left-style",
+        "border-left-width",
+        "border-right-color",
+        "border-right-style",
+        "border-right-width",
+        "border-spacing",
+        "border-top-color",
+        "border-top-style",
+        "border-top-width",
+        "bottom",
+        "box-sizing",
+        "caption-side",
+        "caret-color",
+        "clear",
+        "color",
+        "content",
+        "cursor",
+        "direction",
+        "display",
+        "flex-direction",
+        "float",
+        "grid-template-columns",
+        "height",
+        "justify-content",
+        "left",
+        "list-style-type",
+        "margin-bottom",
+        "margin-left",
+        "margin-right",
+        "margin-top",
+        "max-height",
+        "max-width",
+        "min-height",
+        "min-width",
+        "opacity",
+        "outline-color",
+        "outline-offset",
+        "outline-style",
+        "outline-width",
+        "overflow-wrap",
+        "overflow-x",
+        "overflow-y",
+        "padding-bottom",
+        "padding-left",
+        "padding-right",
+        "padding-top",
+        "pointer-events",
+        "position",
+        "right",
+        "text-align",
+        "text-decoration-color",
+        "text-decoration-line",
+        "text-decoration-thickness",
+        "text-indent",
+        "text-transform",
+        "text-underline-offset",
+        "top",
+        "transform",
+        "unicode-bidi",
+        "visibility",
+        "width",
+        "word-spacing",
+    ],
+    shorthands: [
+        "background",
+        "background-position",
+        "border",
+        "border-bottom",
+        "border-color",
+        "border-left",
+        "border-radius",
+        "border-right",
+        "border-style",
+        "border-top",
+        "border-width",
+        "flex",
+        "font",
+        "font-variant",
+        "gap",
+        "list-style",
+        "margin",
+        "outline",
+        "overflow",
+        "padding",
+        "text-decoration",
+    ]
 }
 
 #[derive(Clone, Debug, PartialEq)]

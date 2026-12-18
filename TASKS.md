@@ -30,9 +30,12 @@ prototype results do not establish support in the deployed browser.
   replacement, Trusted Types default policies/reporting, and report-only CSP.
 - [ ] Close remaining dynamic stylesheet/CSSOM, imported/adopted sheet, nested
   color-function and container-query failures. In
-  `css/css-nesting/nested-declarations-matching.html`, finish nested grouping
-  declarations on pseudo-elements and parent `selectorText` changes through
-  nested `cssRules`; the other nine assertions pass. Preserve nested layer/media
+  `css/css-nesting/nested-declarations-matching.html`, finish top-level specificity,
+  nested grouping declarations on pseudo-elements, nested `@scope` rules and
+  parent `selectorText` changes through nested `cssRules`; the other six assertions
+  pass on the current main candidate. Finish indexed inline shorthand expansion,
+  read-only transition aliases, stylesheet declaration objects and computed
+  styles for nodes excluded from the flat tree. Preserve nested layer/media
   parsing, declaration order and selector specificity. Verify parsing, computed
   values, layout and paint independently.
 - [ ] Finish layer rollback across remaining shorthand grammar, including complex
@@ -362,6 +365,16 @@ prototype results do not establish support in the deployed browser.
 
 ## Full-suite and live-site coverage
 
+- [ ] Classify the intermittent forced Zoom video-channel recovery failure before
+  claiming reliable recovery. One live run passed all three two-source video
+  intervals, then failed with an unclassified operation error during recovery.
+  The instrumented repeat reconnected in 305 ms, kept the media workers, met the
+  frame/gap limits and passed photo, participant-audio and stored-PCM checks.
+  The unchanged `26167303` baseline also passed the instrumented live check.
+  Recovery checks now distinguish child discovery, reconnection and continuity,
+  and report transport state/counters without signaling contents. Reproduce and
+  classify the failed run; a later successful run does not explain it. Preserve
+  the 15-second reconnect deadline and existing video/audio acceptance limits.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1
   with `LOGIN_FAILED` after two successful logins and renewals. Instrumented
@@ -386,10 +399,8 @@ prototype results do not establish support in the deployed browser.
   incomplete pages. Preload static fixture dependencies before comparing results;
   fetching them on first request previously left helpers and a stylesheet missing.
   `css/css-cascade/all-prop-revert-layer.html` currently aborts before producing
-  assertions because nested `cssRules` are missing. Variant `?include=0` of
-  `all-prop-revert-layer-noop.html` produces 15 failures because computed styles
-  lack indexed enumeration and iteration. Complete these harness prerequisites
-  and run every variant.
+  assertions because nested `cssRules` are missing. Complete this remaining
+  harness prerequisite and run its assertions.
 - [ ] Complete a 24-hour run through the Automations viewer on
   at least 1,000 distinct complex pages, with no failures or native process
   restarts. Keep failing native pages in the corpus.

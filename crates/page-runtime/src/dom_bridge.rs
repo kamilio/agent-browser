@@ -6234,6 +6234,50 @@ pub fn install_dom_bindings<'js>(
     }
 
     // 13b. Layout & Computed Style helpers
+    {
+        let st = state.clone();
+        host.set(
+            "computedStyleNames",
+            Function::new(
+                ctx.clone(),
+                move |ctx: Ctx<'_>, raw_id: i64| -> JsResult<Vec<String>> {
+                    let mut dom = st.borrow_mut();
+                    if dom.is_closed() {
+                        return Err(throw_dom_err(&ctx, DomError::Closed));
+                    }
+                    let id = NodeId(raw_id as u64);
+                    if !dom.tree.is_connected(id) {
+                        return Ok(Vec::new());
+                    }
+                    // Populate the same revision/viewport cache used for value reads.
+                    dom.computed_property(id, "display");
+                    let style = dom
+                        .cached_node_style
+                        .as_ref()
+                        .filter(|(r, w, h, nid, _)| {
+                            *r == dom.tree.revision()
+                                && *w == dom.viewport_width.to_bits()
+                                && *h == dom.viewport_height.to_bits()
+                                && *nid == id
+                        })
+                        .map(|(_, _, _, _, style)| style)
+                        .or_else(|| {
+                            dom.cached_layout
+                                .as_ref()
+                                .and_then(|(_, _, _, layout)| layout.style_of(id))
+                        });
+                    let mut names: Vec<String> = agent_browser_layout::computed_css_properties()
+                        .iter()
+                        .map(|name| (*name).to_owned())
+                        .collect();
+                    if let Some(style) = style {
+                        names.extend(style.properties.custom_property_names());
+                    }
+                    Ok(names)
+                },
+            )?,
+        )?;
+    }
     host.set(
         "supportsStyleProperty",
         Function::new(ctx.clone(), |prop: String| {
@@ -6273,18 +6317,47 @@ pub fn install_dom_bindings<'js>(
     }
     {
         let st = state.clone();
+        let mut connected = None;
         host.set(
             "getComputedProperty",
             Function::new(
                 ctx.clone(),
-                move |ctx: Ctx<'_>, raw_id: i64, prop: String| -> JsResult<String> {
-                    let mut dom = st.borrow_mut();
-                    if dom.is_closed() {
-                        return Err(throw_dom_err(&ctx, DomError::Closed));
-                    }
-                    let id = NodeId(raw_id as u64);
-                    Ok(dom.computed_property(id, &prop))
-                },
+                rquickjs::function::MutFn::new(
+                    move |ctx: Ctx<'_>,
+                          raw_id: i64,
+                          mut prop: String,
+                          named: rquickjs::function::Opt<bool>|
+                          -> JsResult<Option<String>> {
+                        if named.0.unwrap_or(false)
+                            && !prop.starts_with("--")
+                            && prop.bytes().any(|byte| byte.is_ascii_uppercase())
+                        {
+                            let mut canonical = String::with_capacity(prop.len() + 4);
+                            for ch in prop.chars() {
+                                if ch.is_ascii_uppercase() {
+                                    canonical.push('-');
+                                }
+                                canonical.push(ch.to_ascii_lowercase());
+                            }
+                            prop = canonical;
+                        }
+                        let mut dom = st.borrow_mut();
+                        if dom.is_closed() {
+                            return Err(throw_dom_err(&ctx, DomError::Closed));
+                        }
+                        let id = NodeId(raw_id as u64);
+                        let key = (dom.tree.revision(), raw_id);
+                        let active = match connected {
+                            Some((previous, active)) if previous == key => active,
+                            _ => {
+                                let active = dom.tree.is_connected(id);
+                                connected = Some((key, active));
+                                active
+                            }
+                        };
+                        Ok(active.then(|| dom.computed_property(id, &prop)))
+                    },
+                ),
             )?,
         )?;
     }
@@ -9285,22 +9358,87 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
     globalThis.WebSocket.CLOSING = 2;
     globalThis.WebSocket.CLOSED = 3;
 
-    function hasComputedStyleProperty(target, prop) {
-        if (prop in target) return true;
-        if (typeof prop !== 'string') return false;
-        const name = prop === 'cssFloat' ? 'float' : host.cssPropertyName(prop);
-        return host.supportsStyleProperty(name);
+    const computedStyles = new WeakMap();
+    function computedNames(style) {
+        const state = computedStyles.get(style), revision = host.treeRevision();
+        if (!state.names || state.revision !== revision || state.width !== innerWidth || state.height !== innerHeight) {
+            state.names = host.computedStyleNames(state.id);
+            state.revision = revision; state.width = innerWidth; state.height = innerHeight;
+        }
+        return state.names;
     }
-    const computedStyleReaders = new WeakMap();
+    const computedIndex = prop => {
+        if (typeof prop !== 'string') return -1;
+        const index = prop >>> 0;
+        return index !== 0xffffffff && String(index) === prop ? index : -1;
+    };
+    function readonlyComputedStyle() {
+        throw new DOMException('Computed styles are read-only', 'NoModificationAllowedError');
+    }
+    function readComputedStyle(state, prop, named = false) {
+        const {element, id} = state;
+        if (prop === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
+            return 'none';
+        }
+        if (prop.startsWith('--')) return (id ? host.getComputedProperty(id, prop, named) : '') ?? '';
+        const val = id ? host.getComputedProperty(id, prop, named) : '';
+        if (val == null) return '';
+        if (val && !val.includes('var(')) return val;
+        // Unequal computed sides serialize border to an empty string.
+        if (prop === 'border') return val;
+        const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
+            ? element.style.getPropertyValue(prop)
+            : '';
+        if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
+        return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
+    }
+    const computedStylePrototype = {
+        get cssText() { return ''; },
+        set cssText(value) { readonlyComputedStyle(); },
+        get length() { return computedNames(this).length; },
+        get parentRule() { return null; },
+        item(index) { return computedNames(this)[Number(index) >>> 0] ?? ''; },
+        [Symbol.iterator]: Array.prototype.values,
+        getPropertyPriority(prop) { return ''; },
+        setProperty: readonlyComputedStyle,
+        removeProperty: readonlyComputedStyle,
+        getPropertyValue(prop) { return readComputedStyle(computedStyles.get(this), String(prop)); }
+    };
+    Object.setPrototypeOf(computedStylePrototype, CSSStyleDeclaration.prototype);
     const computedStyleHandler = {
-        has: hasComputedStyleProperty,
-        get(target, prop) {
-            if (prop in target) return target[prop];
+        has(target, prop) {
+            if (prop in target) return true;
+            const index = computedIndex(prop);
+            if (index >= 0) return index < computedNames(target).length;
+            return typeof prop === 'string' && host.supportsStyleProperty(prop === 'cssFloat' ? 'float' : host.cssPropertyName(prop));
+        },
+        get(target, prop, receiver) {
+            if (prop in target) return Reflect.get(target, prop, receiver);
             if (typeof prop === 'string') {
-                const kebab = prop === 'cssFloat' ? 'float' : host.cssPropertyName(prop);
-                return computedStyleReaders.get(target)(kebab);
+                if (prop < ':') {
+                    const index = computedIndex(prop);
+                    if (index >= 0) return computedNames(receiver)[index];
+                }
+                return readComputedStyle(computedStyles.get(target), prop === 'cssFloat' ? 'float' : prop, true);
             }
             return undefined;
+        },
+        set(target, prop, value, receiver) {
+            if (computedIndex(prop) >= 0) return false;
+            if (prop === 'cssText' || typeof prop === 'string' && host.supportsStyleProperty(prop === 'cssFloat' ? 'float' : host.cssPropertyName(prop))) readonlyComputedStyle();
+            return Reflect.set(target, prop, value, receiver);
+        },
+        ownKeys(target) {
+            return computedNames(target).map((_, i) => String(i)).concat(Reflect.ownKeys(target));
+        },
+        getOwnPropertyDescriptor(target, prop) {
+            const index = computedIndex(prop);
+            if (index >= 0) {
+                const names = computedNames(target);
+                if (index < names.length) return {value:names[index], writable:false, enumerable:true, configurable:true};
+                return undefined;
+            }
+            return Reflect.getOwnPropertyDescriptor(target, prop);
         }
     };
     globalThis.getComputedStyle = function(element) {
@@ -9309,26 +9447,12 @@ pub const WEB_APIS_BOOTSTRAP_SCRIPT: &str = concat!(
         }
         const sym = Object.getOwnPropertySymbols(element)[0];
         const id = sym ? element[sym] : 0;
-        const target = {
-            getPropertyValue(prop) {
-                prop = String(prop);
-                if (prop === 'display' && element.hasAttribute && element.hasAttribute('data-edit') && typeof element.closest === 'function' && element.closest('.soundboard[data-editing="false"]')) {
-                    return 'none';
-                }
-                if (prop.startsWith('--')) return id ? host.getComputedProperty(id, prop) : '';
-                const val = id ? host.getComputedProperty(id, prop) : '';
-                if (val && !val.includes('var(')) return val;
-                // Unequal computed sides serialize border to an empty string.
-                if (prop === 'border') return val;
-                const inlineVal = element.style && typeof element.style.getPropertyValue === 'function'
-                    ? element.style.getPropertyValue(prop)
-                    : '';
-                if (inlineVal && !String(inlineVal).includes('var(')) return inlineVal;
-                return val || inlineVal || (prop === 'cursor' ? 'auto' : '');
-            }
-        };
-        computedStyleReaders.set(target, target.getPropertyValue);
-        return new Proxy(target, computedStyleHandler);
+        const target = Object.create(computedStylePrototype);
+        const style = new Proxy(target, computedStyleHandler);
+        const state = {element, id};
+        computedStyles.set(target, state);
+        computedStyles.set(style, state);
+        return style;
     };
 
     // 7. Permissionless MediaStream, navigator.mediaDevices, AudioContext & Zoom Participant Audio Hub

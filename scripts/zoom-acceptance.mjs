@@ -584,6 +584,8 @@ try {
   }
   stage = "native-channel-recovery";
   const recoveryBefore = await videoStats();
+  assert.equal(recoveryBefore.transport?.state, "open", "Native transport must be open before recovery");
+  stage = "native-channel-child";
   const children = [];
   for (const pid of readdirSync("/proc").filter(name => /^\d+$/.test(name))) {
     try {
@@ -604,12 +606,20 @@ try {
   assert.equal(children.length, 1, "Expected one transport child owned by the candidate");
   const recoveryBegan = Date.now();
   process.kill(children[0], "SIGTERM");
+  stage = "native-channel-reconnect";
+  let lastRecovery;
   await wait(async () => {
     const stats = await videoStats();
+    const state = JSON.stringify(stats.transport);
+    if (state !== lastRecovery) {
+      lastRecovery = state;
+      report("native-channel-recovery-state", stats.transport);
+    }
     return stats.transport?.reconnects === recoveryBefore.transport.reconnects + 1 &&
       stats.transport.state === "open" && stats.transport.received > recoveryBefore.transport.received;
   }, 15000, "Native transport did not recover");
   const recoveredMs = Date.now() - recoveryBegan;
+  stage = "native-channel-continuity";
   await Bun.sleep(10000);
   const recoveryAfter = await videoStats(), recoveryEnd = Date.now();
   assert.deepEqual(recoveryAfter.workers.map(row => row.health.threadId),

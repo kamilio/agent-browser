@@ -1691,6 +1691,12 @@
         setStyleEntry(map,k,value,priority,cascade);
         return true;
     }
+    class CSSStyleDeclaration {
+        constructor() { throw new TypeError('Illegal constructor'); }
+        [Symbol.iterator]() { return Array.prototype.values.call(this); }
+        get [Symbol.toStringTag]() { return 'CSSStyleDeclaration'; }
+    }
+    globalThis.CSSStyleDeclaration = CSSStyleDeclaration;
     function createStyleDeclaration(element) {
         const toKebab = prop => host.cssPropertyName(String(prop));
         let cachedText,cachedMap;
@@ -1712,20 +1718,26 @@
         const serialize = map => {
             const stored=map.get('font');
             if(stored && map.size===1)return `font: ${stored.value}${stored.priority?' !important':''};`;
-            const parts=[],font=stored?'':fontValue(map),variant=stored?'':fontVariantValue(map);
+            const font=stored?'':fontValue(map),variant=stored?'':fontVariantValue(map);
+            let text='';
             let emittedFont=false,emittedVariant=false;
             for(const [k,entry] of map) {
+                let declaration;
                 if(font && fontLonghandSet.has(k)) {
-                    if(!emittedFont) parts.push(`font: ${font}${entry.priority?' !important':''};`);
-                    emittedFont=true;continue;
+                    if(emittedFont)continue;
+                    declaration=`font: ${font}${entry.priority?' !important':''};`;
+                    emittedFont=true;
+                } else if(variant && fontVariants.includes(k)) {
+                    if(emittedVariant)continue;
+                    declaration=`font-variant: ${variant}${entry.priority?' !important':''};`;
+                    emittedVariant=true;
+                } else {
+                    if(entry.value==='' && !entry.pending && !k.startsWith('--'))continue;
+                    declaration=`${k}: ${entry.value}${entry.priority?' !important':''};`;
                 }
-                if(variant && fontVariants.includes(k)) {
-                    if(!emittedVariant) parts.push(`font-variant: ${variant}${entry.priority?' !important':''};`);
-                    emittedVariant=true;continue;
-                }
-                if(entry.value!=='' || entry.pending || k.startsWith('--')) parts.push(`${k}: ${entry.value}${entry.priority?' !important':''};`);
+                text+=(text?' ':'')+declaration;
             }
-            return parts.join(' ');
+            return text;
         };
         const writeMap=(map,previous=cachedText)=>{
             const next=serialize(map);
@@ -1761,6 +1773,7 @@
             return [...keys];
         };
         const base = {
+            __proto__: CSSStyleDeclaration.prototype,
             get cssText() { return serialize(parseMap()); },
             set cssText(v) { const raw=String(v??''),previous=element.getAttribute('style');writeMap(parseMap(raw),previous); },
             get length() {return names().length;},
@@ -1798,24 +1811,26 @@
                 if(remove(map,k))writeMap(map);return prev;
             },
         };
-        const boundStyleMethods = new Map();
         return new Proxy(base, {
-            get(target, prop) {
-                if (Object.prototype.hasOwnProperty.call(target, prop)) {
-                    return target[prop];
+            has(target, prop) {
+                const index = arrayIndex(prop);
+                if (index >= 0) return index < names().length;
+                return prop in target || typeof prop === 'string' && host.supportsStyleProperty(toKebab(prop));
+            },
+            ownKeys(target) {
+                return names().map((_, i) => String(i)).concat(Reflect.ownKeys(target));
+            },
+            getOwnPropertyDescriptor(target, prop) {
+                const index = arrayIndex(prop);
+                if (index >= 0) {
+                    const keys = names();
+                    if (index < keys.length) return {value:keys[index], writable:false, enumerable:true, configurable:true};
+                    return undefined;
                 }
-                if (prop in target) {
-                    const v = target[prop];
-                    if (typeof v === 'function') {
-                        let b = boundStyleMethods.get(v);
-                        if (!b) {
-                            b = v.bind(target);
-                            boundStyleMethods.set(v, b);
-                        }
-                        return b;
-                    }
-                    return v;
-                }
+                return Reflect.getOwnPropertyDescriptor(target, prop);
+            },
+            get(target, prop, receiver) {
+                if (prop in target) return Reflect.get(target, prop, receiver);
                 if (typeof prop === 'string' && /^(0|[1-9][0-9]*)$/.test(prop)) return names()[Number(prop)];
                 if (typeof prop === 'string') {
                     return target.getPropertyValue(prop);

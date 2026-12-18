@@ -101,6 +101,10 @@ impl StyleProperties {
         self.get(name).is_some()
     }
 
+    pub fn custom_property_names(&self) -> Vec<String> {
+        self.custom.flatten().into_keys().collect()
+    }
+
     pub fn insert(&mut self, name: String, value: String) -> Option<String> {
         if name.starts_with("--") {
             self.set_custom(name, Some(value))

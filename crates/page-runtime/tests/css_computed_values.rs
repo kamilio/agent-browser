@@ -271,7 +271,10 @@ fn computed_style_views_keep_property_names_and_follow_later_element_edits() {
         p.style.width='100px';check(other.width==='100px' && view.width==='60px','independent elements');
         const read=view.getPropertyValue;view.getPropertyValue=()=> 'overridden';
         check(view.width==='60px' && view.getPropertyValue('width')==='overridden','method override leaves property reads intact');
-        s.width='80px';check(read('width')==='80px' && view.width==='80px','borrowed reader remains live');
+        s.width='80px';check(read.call(view,'width')==='80px' && view.width==='80px','borrowed reader remains live');
+        check(read.call(other,'width')==='100px','borrowed reader uses its receiver');
+        let error;try{read('width')}catch(e){error=e.name}
+        check(error==='TypeError','unbound reader requires a declaration receiver');
         "#,
     );
 }
