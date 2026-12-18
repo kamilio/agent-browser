@@ -380,6 +380,9 @@ prototype results do not establish support in the deployed browser.
   notification and selects its fallback, but that alone does not establish
   continuous video. A previous two-second retry delay produced 958/981 ms gaps
   and was reverted; preserve immediate retry after an opened helper dies.
+  Reissuing unchanged subscriptions on channel close also failed the gate:
+  the first two restarts produced gaps up to 941/1,012 ms. Later measurements
+  coincided with heavy host contention; that experiment was reverted.
   Socket counters now exclude fabricated subscription replies. Use decoded
   frames to establish fallback progress, retain phase/source/socket diagnostics,
   and preserve the 15-second reconnect deadline and existing video/audio limits.
@@ -390,12 +393,14 @@ prototype results do not establish support in the deployed browser.
   subscription state; canvas draws alone do not establish transmitted video.
   That run failed before the restart checks. The next run with the identical
   candidate passed all three normal video intervals; retain the failed case.
-- [ ] Resolve intermittent received-audio continuity failures. One live run's
-  8.23-second tones had received spans of 8.44/8.69 seconds and maximum gaps
-  of 40/50 ms; isolated participant spans were 8.43/8.72 seconds. The later
-  candidate run passed mixed audio, isolated audio and stored PCM with no
-  measured gaps. Classify the earlier stretching/dropout and preserve the
-  limits: at most 200 ms lost audio, 40 ms interior gaps and 150 ms stretching.
+- [ ] Resolve intermittent received-audio continuity failures. A normal run
+  passed mixed audio, isolated audio and stored PCM with no measured gaps.
+  A subsequent CPU-contended run stretched 8.23-second tones to 8.65/8.56
+  seconds in the mix and 8.57/8.74 seconds in isolated capture, with a maximum
+  60 ms gap. Source wall/audio clocks also diverged. Measure reference capture
+  alongside native playout to locate the stretching and dropout; host load alone
+  does not classify the cause. Preserve the limits: at most 200 ms lost audio,
+  40 ms interior gaps and 150 ms stretching.
 - [ ] Classify the intermittent native Okta worker failure before claiming
   unattended reliability. A three-attempt campaign reproduced worker exit 1
   with `LOGIN_FAILED` after two successful logins and renewals. Instrumented

@@ -8,6 +8,7 @@ use std::{sync::Arc, time::Instant};
 
 pub struct Sctp {
     association: Association,
+    opening: Vec<u16>,
     pub connected: bool,
     pub opened: Vec<u16>,
     pub messages: Vec<(u16, Ppi, Vec<u8>)>,
@@ -32,6 +33,7 @@ impl Sctp {
             .unwrap();
         Self {
             association,
+            opening: vec![],
             connected: false,
             opened: vec![],
             messages: vec![],
@@ -72,12 +74,21 @@ impl Sctp {
                                 self.opened.push(id);
                             } else {
                                 DcepAck::try_from(data.as_slice()).unwrap();
-                                stream
-                                    .set_reliability_params(true, ReliabilityType::Rexmit, 0)
-                                    .unwrap();
-                                self.opened.push(id);
                             }
-                        } else {
+                        }
+                        // RFC 8832 section 6: peer data also confirms the OPEN.
+                        // An unordered message can overtake the reliable ACK.
+                        if (chunks.ppi != Ppi::Dcep || data.first() == Some(&2))
+                            && let Some(index) =
+                                self.opening.iter().position(|pending| *pending == id)
+                        {
+                            self.opening.swap_remove(index);
+                            stream
+                                .set_reliability_params(true, ReliabilityType::Rexmit, 0)
+                                .unwrap();
+                            self.opened.push(id);
+                        }
+                        if chunks.ppi != Ppi::Dcep {
                             self.messages.push((id, chunks.ppi, data));
                         }
                     }
@@ -105,6 +116,7 @@ impl Sctp {
         let len = open.marshal_to(&mut data);
         let mut stream = self.association.open_stream(id, Ppi::Binary).unwrap();
         stream.write_with_ppi(&data[..len], Ppi::Dcep).unwrap();
+        self.opening.push(id);
     }
     pub fn write(&mut self, id: u16, ppi: Ppi, data: &[u8]) {
         self.association
@@ -118,6 +130,46 @@ impl Sctp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn data_before_channel_ack_opens_once_and_preserves_the_message() {
+        let mut left = Sctp::new();
+        let mut right = Sctp::new();
+        let now = Instant::now();
+        for _ in 0..8 {
+            for packet in left.poll(now) {
+                right.receive(packet.to_vec(), now);
+            }
+            for packet in right.poll(now) {
+                left.receive(packet.to_vec(), now);
+            }
+        }
+        assert!(left.connected && right.connected);
+        left.open(0, "reordered");
+        for packet in left.poll(now) {
+            right.receive(packet.to_vec(), now);
+        }
+        let delayed_ack = right.poll(now);
+        assert_eq!(right.opened, [0]);
+        right.write(0, Ppi::Binary, b"before ack");
+        for packet in right.poll(now) {
+            left.receive(packet.to_vec(), now);
+        }
+        left.poll(now);
+        assert_eq!(left.opened, [0], "peer data confirms channel establishment");
+        assert_eq!(left.messages, [(0, Ppi::Binary, b"before ack".to_vec())]);
+        left.write(0, Ppi::Binary, b"reply");
+        for packet in left.poll(now) {
+            right.receive(packet.to_vec(), now);
+        }
+        right.poll(now);
+        assert_eq!(right.messages, [(0, Ppi::Binary, b"reply".to_vec())]);
+        for packet in delayed_ack {
+            left.receive(packet.to_vec(), now);
+        }
+        left.poll(now);
+        assert_eq!(left.opened, [0], "late ACK must not reopen the channel");
+    }
 
     #[test]
     fn delayed_initial_packet_does_not_close_an_established_channel() {
