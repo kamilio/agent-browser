@@ -81,12 +81,14 @@ process.stdin.on("end", () => process.exit());
 		}));
 		await wait(() => packets.length === 1);
 		expect(transport.stats.timing.native.firstData).toBe(3);
+		expect(transport.stats.receivedKinds).toEqual({ 42: 1 });
 		expect(transport.stats.timing.firstData).toBeGreaterThanOrEqual(transport.stats.timing.open);
 		packets.length = 0;
 		process.kill(pids[0]);
 		await wait(() => pids.length === 2 && transport.stats.state === "open");
 		expect(transport.stats.timing.native).toEqual({ route: 1, open: 2 });
 		expect(transport.stats.timing.firstData).toBeUndefined();
+		expect(transport.stats.receivedKinds).toEqual({});
 		expect(transport.stats.timing.answer).toBeGreaterThanOrEqual(transport.stats.timing.offer);
 		expect(transport.stats.timing.open).toBeGreaterThanOrEqual(transport.stats.timing.answer);
 		expect(events).toEqual([

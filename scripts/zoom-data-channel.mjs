@@ -81,6 +81,7 @@ export function zoomDataChannel(binary, gateway, worker, offer, closed, log) {
 		stats.state = "connecting";
 		started = performance.now();
 		stats.timing = { native: {} };
+		stats.receivedKinds = {};
 		let offered = false;
 		const process = (child = spawn(binary, ["--zoom-data-channel", gateway], {
 			stdio: ["pipe", "pipe", "ignore"],
@@ -102,6 +103,7 @@ export function zoomDataChannel(binary, gateway, worker, offer, closed, log) {
 			} else if (kind === 1 && opened) {
 				stats.timing.firstData ??= performance.now() - started;
 				stats.received++;
+				if (bytes.length) stats.receivedKinds[bytes[0]] = (stats.receivedKinds[bytes[0]] || 0) + 1;
 				post("data", bytes);
 			} else if (kind === 4 && bytes.length === 5 && bytes[0] < phases.length) {
 				stats.timing.native[phases[bytes[0]]] = bytes.readUInt32LE(1);

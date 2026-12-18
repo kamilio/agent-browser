@@ -334,6 +334,10 @@ spawning the helper; `timing.native` measures route lookup, offer, answer, ICE,
 DTLS, SCTP, channel opening and first packet from the helper's entry point.
 Both sets reset on each connection attempt. The transport runs as an owned
 browser subprocess and reconnects without replacing the audio publisher.
+`receivedKinds` counts packets by their first byte and resets on each attempt;
+worker socket health exposes the same counts for WebSockets, resetting with
+worker health. Video packet types 103 and 104 distinguish video traffic from
+keepalives and controls, but only decoded-frame measurements establish continuity.
 Both peers initiate SCTP independently of their DTLS role; channel numbers
 still follow that role. Local channels can send immediately after queuing OPEN;
 messages stay ordered until an acknowledgment or peer data confirms opening.

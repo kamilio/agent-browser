@@ -459,7 +459,7 @@ const breakoutState = {
 				enable720p: false,
 				enableOptCopyFrame: false,
 				isPreviewMode: false,
-				platformType: 1,
+				platformType: 0, // SDK desktop platform.
 				rendererType: 1,
 				graphicalname: "ANGLE",
 				vendorname: "Google",
@@ -489,7 +489,10 @@ const breakoutState = {
 				videoWorker.postMessage({ command: 136, workerType: "0" });
 				videoWorker.postMessage(videoStart);
 			}
-			receiveStart = { ...videoStart, sendvideo: false, websocket_ip_address: wsUrl.replace("mode=2","mode=5") };
+			receiveStart = {
+				...videoStart, sendvideo: false, mtu_size: 0,
+				websocket_ip_address: wsUrl.replace("mode=2", "mode=5"),
+			};
 			startVideoReceive();
 		}
 

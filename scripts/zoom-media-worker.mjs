@@ -72,6 +72,7 @@ self.addEventListener("message", event => {
 		row.sent = row.received = row.sendGapMs = row.receiveGapMs = row.bufferedBytes = 0;
 		row.mediaReceived = row.mediaReceiveGapMs = 0;
 		row.mediaReceiveGapAt = null;
+		row.receivedKinds = {};
 		row.lastSent = row.lastReceived = row.lastMediaReceived = undefined;
 	}
 });
@@ -119,7 +120,7 @@ globalThis.WebSocket = class extends __NativeWS {
 		const mode = new URL(url).searchParams.get("mode");
 		this.__health = { mode: /^[0-9]{1,2}$/.test(mode || "") ? Number(mode) : null,
 			sent: 0, received: 0, sendGapMs: 0, receiveGapMs: 0, bufferedBytes: 0,
-			mediaReceived: 0, mediaReceiveGapMs: 0, mediaReceiveGapAt: null };
+			mediaReceived: 0, mediaReceiveGapMs: 0, mediaReceiveGapAt: null, receivedKinds: {} };
 		__socketHealth.add(this.__health);
 		try { postMessage({ status: 35, data: "WS_MODE=" + new URL(url).searchParams.get("mode") }); } catch {}
 		this.addEventListener("close", ev => {
@@ -137,6 +138,8 @@ globalThis.WebSocket = class extends __NativeWS {
 			__wsRecvCount++;
 			const len = ev.data?.byteLength ?? ev.data?.length ?? 0;
 			const u8 = ev.data instanceof ArrayBuffer ? new Uint8Array(ev.data) : (ev.data instanceof Uint8Array ? ev.data : null);
+			// Only the packet type byte, never payload or routing identifiers.
+			if (u8?.length) row.receivedKinds[u8[0]] = (row.receivedKinds[u8[0]] || 0) + 1;
 			// The SDK echoes packets beginning with zero as keepalives. Those
 			// can remain healthy while actual media delivery pauses.
 			if (u8?.length && u8[0] !== 0) {

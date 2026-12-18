@@ -193,6 +193,11 @@ async function encoderStats(peer, enable = false) {
   );
   if (enable) return;
   const active = samples.filter((sample) => sample.encoder);
+  if (active.length !== 1 || Date.now() - active[0].encoder.at >= 5000)
+    report("source-encoder-unavailable", {
+      encoders: active.length,
+      agesMs: active.map((sample) => Date.now() - sample.encoder.at),
+    });
   assert.equal(active.length, 1, "Expected one measured reference encoder");
   const sample = active[0];
   assert(Date.now() - sample.encoder.at < 5000, "Stale reference encoder counters");
@@ -504,9 +509,11 @@ try {
     const sourceBefore = await Promise.all(
       sources.map((peer) => evaluate(peer, "__zoomAcceptance.snapshot()")),
     );
+    stage = "source-encoder-baseline";
     const encoderBefore = await Promise.all(sources.map((peer) => encoderStats(peer)));
     const before = await videoStats(),
       began = Date.now();
+    stage = "native-transport-baseline";
     assert.equal(before.transport?.state, "open", "Native video transport did not open");
     assert(before.transport.received > 0 && before.transport.sent > 0, "Native transport has no packets");
     stage = "received-video-continuity";
@@ -535,7 +542,9 @@ try {
         ageMs: Date.now() - s.lastFrameAt,
       })),
     });
+    stage = "source-encoder-sample";
     const encoderAfter = await Promise.all(sources.map((peer) => encoderStats(peer)));
+    stage = "source-encoder-interval";
     report("source-encoder-counts", {
       fullFrame,
       workers: { before: before.workers, after: after.workers },
@@ -558,6 +567,8 @@ try {
           frames,
           milliseconds,
           fps: (frames * 1000) / milliseconds,
+          frameRateInput: sample.encoder.frameRateInput,
+          capture: { before: start.capture ?? null, after: sample.capture ?? null },
           receivedFrames,
           receivedFps: (receivedFrames * 1000) / (ended - began),
           width: sample.encoder.frameWidthSent,
@@ -567,6 +578,7 @@ try {
         };
       }),
     });
+    stage = "source-camera-sample";
     const sourceAfter = await Promise.all(
       sources.map((peer) => evaluate(peer, "__zoomAcceptance.snapshot()")),
     );
@@ -574,6 +586,7 @@ try {
       fullFrame,
       frames: sourceAfter.map((state, i) => state.frames - sourceBefore[i].frames),
     });
+    stage = "received-video-continuity";
     try {
       video.assertNativeReceivedVideo(before, after, (ended - began) / 1000, ended);
       report("received-video-passed", { fullFrame, sources: 2 });

@@ -142,6 +142,8 @@ test("keepalives do not conceal a media delivery pause", () => {
 	assert.equal(health.maxTimerLateMs, 0);
 	assert.equal(health.sockets[0].receiveGapMs, 20);
 	assert.equal(health.sockets[0].mediaReceived, 2);
+	assert.equal(health.sockets[0].receivedKinds[1], 2);
+	assert.ok(health.sockets[0].receivedKinds[0] >= 30);
 	assert.equal(health.sockets[0].mediaReceiveGapMs, 600);
 	assert.equal(health.sockets[0].mediaReceiveGapAt, 1600);
 	assert.ok(health.sockets[0].lastMediaReceiveAgeMs >= 180);
@@ -149,6 +151,8 @@ test("keepalives do not conceal a media delivery pause", () => {
 	for (let i = 0; i < 15; i++) probe.advance(20);
 	const reset = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
 	assert.equal(reset.sockets[0].mediaReceived, 0);
+	assert.equal(reset.sockets[0].receivedKinds[1], undefined);
+	assert.equal(Object.keys(reset.sockets[0].receivedKinds).length, 0);
 	assert.equal(reset.sockets[0].mediaReceiveGapAt, null);
 	assert.equal(reset.sockets[0].lastMediaReceiveAgeMs, null);
 });
@@ -186,6 +190,8 @@ test("video controls reach the codec once without invented subscription replies"
 		const health = probe.diagnostics.filter(row => row.__agentBrowserWorkerHealth).at(-1).__agentBrowserWorkerHealth;
 		assert.equal(health.sockets[0].received, 1);
 		assert.equal(health.sockets[0].mediaReceived, 1);
+		assert.equal(health.sockets[0].receivedKinds[payload[0]], 1);
+		assert.equal(Object.keys(health.sockets[0].receivedKinds).length, 1);
 		assert.ok(probe.diagnostics.some(row => row.data?.startsWith("WS_RECV#1 ") && row.data.endsWith("kind=" + prefix.slice(0, 8))));
 		assert.ok(probe.diagnostics.every(row => !row.data?.includes("adad")));
 	}
